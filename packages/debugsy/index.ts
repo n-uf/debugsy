@@ -41,6 +41,12 @@ export {
 // === RENDER HIGHLIGHT ===
 export { highlightRenders } from "./src/debugsy-highlight";
 
+// === REACT WARNING CAPTURE ===
+export {
+  captureReactWarnings,
+  type ReactWarningKind,
+} from "./src/debugsy-react";
+
 // === DEBUG LOGGING SYSTEM ===
 export {
   captureHealthSnapshot,
