@@ -50,6 +50,7 @@ import { getPointEmoji } from "../config";
 import { useRenderTracker } from "../debugsy-deps";
 import { useDebugsySubscription } from "../debugsy-logs/hooks/debugsy-notifications";
 import { useDebugsy } from "../debugsy-logs/use-debugsy";
+import { captureReactWarnings } from "../debugsy-react/react-capture";
 import type { DebugLogEntry, DebugPoint } from "../debugsy-space";
 import {
   processObjectForDisplay,
@@ -90,6 +91,13 @@ export interface DebugsyLookProps {
    * tokens on `.dbg-root`.
    */
   theme?: DebugsyTheme;
+  /**
+   * Capture React's render warnings into the `react` point, and uncaught
+   * errors and unhandled rejections into `errors`, while the panel is
+   * mounted: `captureReactWarnings(true)` on mount, `(false)` on unmount.
+   * Development only. Default `false`.
+   */
+  captureReactWarnings?: boolean;
 }
 
 /** Copy state 0 / 1 / 2 as a progress value */
@@ -107,7 +115,15 @@ const DebugsyLookInternal: React.FC<DebugsyLookProps> = ({
   initialVisible = false,
   initialIsCompact = true,
   theme = "dark",
+  captureReactWarnings: captureWarnings = false,
 }) => {
+  // React's warnings in the panel, while it's mounted
+  useEffect(() => {
+    if (!captureWarnings) return;
+    captureReactWarnings(true);
+    return () => captureReactWarnings(false);
+  }, [captureWarnings]);
+
   // Enhanced tracking
   useRenderTracker("DebugsyLook", {
     renderThreshold: 15,
