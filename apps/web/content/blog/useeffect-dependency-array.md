@@ -127,7 +127,7 @@ Object.is("music", "music"); // true
 Object.is({ id: 1 }, { id: 1 }); // false: two objects with identical contents
 ```
 
-What makes a component render in the first place is covered in [when does React re-render](/blog/when-does-react-re-render).
+What makes a component render in the first place is covered in [when does React re-render](/blog/when-does-react-re-render). {{live:/blog/useeffect-not-running}}An effect that doesn't run at all, for example after you edit an array in place, is covered in the guide to [useEffect not running](/blog/useeffect-not-running).{{/live}}
 
 ## Objects in the dependency array
 
