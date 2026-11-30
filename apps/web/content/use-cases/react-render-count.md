@@ -98,7 +98,7 @@ Start here. It needs no change to your code. [React's DevTools page](https://rea
 2. Type the five characters, then stop.
 3. Click a row component in the Flamegraph or Ranked view. Its details list every commit it rendered in under "Rendered at:", each with the commit's time and duration (like `12.3s for 0.4ms`). A component that never rendered in the session says "Did not render on the client during this profiling session."
 
-Count the entries and you have the React DevTools render count for that component. For a rough look without recording, switch on "Highlight updates when components render" in the General settings and watch which rows flash as you type.
+Count the entries and you have the React DevTools render count for that component. For a rough look without recording, switch on "Highlight updates when components render" in the General settings and watch which rows flash as you type. {{live:/blog/highlight-react-re-renders}}There's more on [that render highlight setting](/blog/highlight-react-re-renders), including why a render and a DOM change aren't the same thing.{{/live}}
 
 The Profiler covers only the session you record, and you read the number by eye, so a test can't check it. Tick "Record why each component rendered while profiling" in the Profiler settings first, and the same session also says [why a component rendered](/use-cases/why-did-this-component-render).
 
