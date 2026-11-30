@@ -53,6 +53,12 @@ sources:
   - title: "React: StrictMode"
     url: "https://react.dev/reference/react/StrictMode"
     checked: 2026-11-29
+  - title: "debugsy 26.11.7: package README"
+    url: "https://github.com/n-uf/debugsy/blob/v26.11.7/packages/debugsy/README.md"
+    checked: 2026-11-29
+  - title: "debugsy 26.11.7: changelog"
+    url: "https://github.com/n-uf/debugsy/blob/v26.11.7/packages/debugsy/CHANGELOG.md"
+    checked: 2026-11-29
 related:
   - /blog/too-many-re-renders
   - /blog/maximum-update-depth-exceeded
@@ -196,9 +202,27 @@ function Cart({ items, onTotal }) {
 
 Now watch what the parent passes. A set function has a stable identity, as the useState page says, but an inline `onTotal={(t) => setSaved(t)}` is a new function on each parent render. With one, our effect ran twice on mount and again after an unrelated parent update. With the callback wrapped in `useCallback(..., [])`, it ran once in total. When the inline callback stored a new object each time, the run printed "Maximum update depth exceeded" and kept looping until our cap stopped it. That is a [useEffect infinite loop](/blog/useeffect-infinite-loop), a separate bug. The guide to [how React compares an effect's dependencies](/blog/useeffect-dependency-array) covers why functions count as new.
 
-React's message and its stack are what find the bad call. debugsy 26.11.6 doesn't: with `useRenderTracker` and `useWhyDidYouUpdate` in the broken `Cart`, its log had no entry about it in our run.
+debugsy can keep React's warning in the [React debug panel](/), next to your own logs. Turn capture on at the top level of a module your app imports before its first render:
 
-It helps with the next question, why the new effect runs again. In the [React debug panel](/), `useWhyDidYouUpdate` logs which of the values you pass it changed between renders. We passed `total` and `onTotal`, switched its point on with `dsy.enable("dependencies")`, and with the inline callback it listed `onTotal` as a changed function each time the parent rendered again. `total` got no line. Install debugsy with `npm i @n-uf/debugsy`. It needs React 19, and you keep it out of production builds by guarding the import or the mount. debugsy is independent and not affiliated with Meta or the React team.
+```tsx
+"use client";
+
+import { captureReactWarnings, DebugsyLook } from "@n-uf/debugsy";
+
+captureReactWarnings(true);
+
+export function DebugPanel() {
+  return <DebugsyLook />;
+}
+```
+
+With debugsy 26.11.7, the broken `Cart` produced one `warn` entry under the built-in `react` point, which opting in switches on. Its line is debugsy's short form, `Cannot update CheckoutPage while rendering Cart`, and its data holds both names, a count and React's full message. React's own `console.error` call still ran first, with the same four arguments, and debugsy then echoed its line with `console.log`.
+
+A repeat with the same two names raises the count instead of adding an entry. React had printed the message once for `Cart` and didn't again, so the count stayed at 1 through more renders and a remount. When we sent the same arguments to `console.error` twice more ourselves, there was still one entry, now ending in `(×3)`.
+
+React's message and its stack are still what find the bad call. debugsy decodes the names and groups repeats, and our entry held no stack. Capture is development only: our `NODE_ENV=production` run logged no entry, while the same script in development logged one. The prop form, `<DebugsyLook captureReactWarnings />`, captures only while the panel is mounted. In our runs it caught the warning when the page rendered after the panel, even when an effect showed the page right after mount. It missed it when the panel and the broken page mounted in the same render, and since React didn't print the message again, later renders added no entry. That's why the snippet calls `captureReactWarnings(true)` at the top of the module.
+
+debugsy also helps with the next question, why the new effect runs again. `useWhyDidYouUpdate` logs which of the values you pass it changed between renders. We passed `total` and `onTotal`, switched its point on with `dsy.enable("dependencies")`, and with the inline callback it listed `onTotal` as a changed function each time the parent rendered again. `total` got no line. Install debugsy with `npm i @n-uf/debugsy`. It needs React 19, and you keep it out of production builds by guarding the import or the mount. debugsy is independent and not affiliated with Meta or the React team.
 
 ### A store write during render
 
