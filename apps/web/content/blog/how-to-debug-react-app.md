@@ -225,7 +225,7 @@ Two things catch people out:
 - **State is a snapshot.** React's `useState` page says calling a set function doesn't change the variable in code that's already running. A `console.log(count)` right after `setCount(count + 1)` prints the old value, so save `const nextCount = count + 1` and log that.
 - **Strict Mode doubles things in development.** React calls your component function twice and runs one extra setup and cleanup for every Effect, so a log that shows up twice on mount isn't a second bug. With React DevTools installed, `console.log` calls from the second render are dimmed.
 
-For levels, namespaces and a way to switch logs off, see [how logging libraries for React compare](/blog/react-logging-library). {{live:/blog/react-state-not-updating}}If the old value right after a setter is what puzzles you, [why React state doesn't update right away](/blog/react-state-not-updating) has the fixes.{{/live}}
+For levels, namespaces and a way to switch logs off, see [how logging libraries for React compare](/blog/react-logging-library). {{live:/blog/react-state-not-updating}}If the old value right after a setter is what puzzles you, [why React state doesn't update right away](/blog/react-state-not-updating) has the fixes.{{/live}} {{live:/blog/react-stale-closure}}If a timer or listener keeps logging an old value long after the state changed, suspect [a stale closure](/blog/react-stale-closure), a callback left over from an earlier render.{{/live}}
 
 ### When the question is what changed between renders
 
