@@ -25,6 +25,7 @@ export {
   useWhyDidYouUpdate,
   type ComponentLifecycleInfo,
   type DependencyChangeInfo,
+  type HighlightRef,
   type MountRateInfo,
   type RenderRateInfo,
   type RenderTrackerOptions,
