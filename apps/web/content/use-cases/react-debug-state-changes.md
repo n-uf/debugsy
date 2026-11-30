@@ -181,7 +181,7 @@ export function Cart() {
 }
 ```
 
-With `useState` it's the same idea: log in the handler, then call the setter. Don't log the state variable right after the setter. [State as a Snapshot](https://react.dev/learn/state-as-a-snapshot) says setting state only changes it for the next render, so you'd print the old value.
+With `useState` it's the same idea: log in the handler, then call the setter. Don't log the state variable right after the setter. [State as a Snapshot](https://react.dev/learn/state-as-a-snapshot) says setting state only changes it for the next render, so you'd print the old value. {{live:/blog/react-state-not-updating}}For the fixes in helper functions, effects and back-to-back updates, see [React state that doesn't update right away](/blog/react-state-not-updating).{{/live}}
 
 We ran this in a jsdom test (React 19.3.1, 2026-11-03). Three clicks wrote these lines (printed as text here).
 

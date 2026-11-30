@@ -107,7 +107,7 @@ function Counter() {
 }
 ```
 
-React batches updates. It updates the screen after all the event handlers have run and called their set functions, so one click doesn't cause several re-renders. `useReducer`'s `dispatch` works the same way.
+React batches updates. It updates the screen after all the event handlers have run and called their set functions, so one click doesn't cause several re-renders. `useReducer`'s `dispatch` works the same way. {{live:/blog/react-state-not-updating}}A set function also leaves the variable you're already holding unchanged, which is why a log on the next line prints the old value; the article on [React state not updating immediately](/blog/react-state-not-updating) covers the fixes.{{/live}}
 
 A set call can also render nothing. If the new value is identical to the current state under `Object.is`, React skips the component and its children. The `useState` page adds that React may still need to call your component before it skips the children. A mutated object counts as identical, because it is the same object:
 
