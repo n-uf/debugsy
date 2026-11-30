@@ -164,7 +164,7 @@ A key that shows up on every render is your loop. Either it's created fresh each
 
 ### An effect with no dependency array that sets state
 
-This is the classic React useEffect infinite loop. With no dependency array, react.dev says, an effect runs after every commit. If it also sets state to a new value, the render runs the effect, the effect causes a render, and round it goes.
+This is the classic React useEffect infinite loop. With no dependency array, react.dev says, an effect runs after every commit. If it also sets state to a new value, the render runs the effect, the effect causes a render, and round it goes. {{live:/blog/useeffect-infinite-loop}}When the effect fetches data first and sets state once the response arrives, the guide to a [useEffect infinite loop](/blog/useeffect-infinite-loop) covers that version and its fix.{{/live}}
 
 ```jsx
 function Panel() {
