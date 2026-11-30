@@ -234,7 +234,7 @@ function ProfileForm({ user }) {
 }
 ```
 
-The same page sets two limits. The set call has to sit inside a condition, and something inside that condition has to make it false, or the component loops until it crashes. And you can only update the state of the component that is rendering.
+The same page sets two limits. The set call has to sit inside a condition, and something inside that condition has to make it false, or the component loops until it crashes. And you can only update the state of the component that is rendering. {{live:/blog/cannot-update-a-component-while-rendering}}Set another component's state during render and React logs a different message, [Cannot update a component while rendering a different component](/blog/cannot-update-a-component-while-rendering), which has its own guide.{{/live}}
 
 ## How to debug Too many re-renders
 
