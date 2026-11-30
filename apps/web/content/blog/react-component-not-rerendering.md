@@ -152,7 +152,7 @@ In our run, **Add** left the list showing only "milk". **Theme** then showed "eg
 | Replace | `items[0] = x`, `splice` | `map` |
 | Sort or reverse | `items.sort()`, `items.reverse()` | `[...items].sort()`, `[...items].reverse()` |
 
-An updater function doesn't make mutation safe. We ran `setTodos((prev) => { prev.push("eggs"); return prev; })` and the screen didn't change, because the function returned the array it was given. Return `[...prev, "eggs"]`.
+An updater function doesn't make mutation safe. We ran one that pushed `"eggs"` into `prev` and returned `prev`. The screen didn't change, because the function returned the array it was given. Return `[...prev, "eggs"]`.
 
 The same applies to objects inside a copied array. `[...todos]` is a new list of the old items, so `todos[0].done = true` still edits state. Replace the item with `map`: return `{ ...todo, done: true }` for the one that changes and `todo` for the rest.
 
@@ -427,7 +427,7 @@ export const todoStore = {
 };
 ```
 
-Read it with `useSyncExternalStore(todoStore.subscribe, todoStore.getSnapshot)`. In our run, `addBroken` notified the subscriber and the screen stayed the same. `addFixed` updated it.
+Read it with `useSyncExternalStore`, passing `todoStore.subscribe` and `todoStore.getSnapshot`. In our run, `addBroken` notified the subscriber and the screen stayed the same. `addFixed` updated it.
 
 Don't fix this by building a fresh array inside `getSnapshot`. The page says repeated calls must return the same value while the store is unchanged, or you get a loop. Create the new value when the data changes. And a module variable that a component reads with no subscription at all won't render anything when it changes.
 
