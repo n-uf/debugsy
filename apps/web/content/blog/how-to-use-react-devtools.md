@@ -233,7 +233,7 @@ The settings button in the DevTools toolbar has the tooltip "View settings". Its
 
 The last one is about how [React renders twice in development](/blog/when-does-react-re-render). React's StrictMode page says that with DevTools installed, `console.log` calls from the second render appear slightly dimmed, and that DevTools has a setting, off by default, to hide them.
 
-Try the highlight first. Type in the cart's note field and watch what flashes. A row that flashes on every keystroke when nothing about it changed is a lead.
+Try the highlight first. Type in the cart's note field and watch what flashes. A row that flashes on every keystroke when nothing about it changed is a lead. {{live:/blog/highlight-react-re-renders}}If nothing is highlighted, or you want to know what a highlight leaves out, read the guide to [Highlight updates when components render](/blog/highlight-react-re-renders).{{/live}}
 
 ## How to use the React DevTools Profiler
 
