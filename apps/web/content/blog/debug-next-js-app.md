@@ -6,7 +6,7 @@ mainKeyword: "debug next js app"
 kind: how-to
 published: 2026-11-30
 updated: 2026-11-30
-draft: true
+draft: false
 author: n-uf
 takeaways:
   - "Next.js's debugging guide (v16.4.5, last updated August 25, 2026) covers browser code in Chrome or Firefox DevTools, server code with the --inspect flag, and VS Code through a .vscode/launch.json file."
