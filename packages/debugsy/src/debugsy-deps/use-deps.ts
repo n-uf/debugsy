@@ -279,7 +279,9 @@ export interface RenderTrackerOptions {
   /**
    * Flash an outline on this component's node at each committed render, labelled with the instance's render
    * count and, when `useWhyDidYouUpdate` with the same name found changes in that commit, the keys that changed
-   * (`Card ×7 · onClick, items`). Put the returned `highlightRef` on the node. Development only; all highlights
+   * (`Card ×7 · onClick, items`). Changes are matched by name, in either hook order: instances sharing a name
+   * that flash in the same frame share the list, so give a list's rows their own names to tell them apart.
+   * Put the returned `highlightRef` on the node. Development only; all highlights
    * follow `highlightRenders(on)` (on by default) and the panel's Flash word. Default: false.
    */
   highlight?: boolean;

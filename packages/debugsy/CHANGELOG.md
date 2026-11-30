@@ -28,8 +28,7 @@ within the month), the same scheme as `@n-uf/hypr-tiling`.
   in the system module, tagged by kind. Thrown ones carry the component's
   name from React's own report. Repeats of a kind with the same names raise
   a count on one entry instead of adding lines, and one error seen by two
-  routes (the window and an error boundary's report) counts once. Opting in
-  turns the `react` and `errors` points on.
+  routes (the window and an error boundary's report) counts once.
 - The `errors` point now listens: while capture is on it logs the page's
   uncaught errors (`window` `error`) and unhandled rejections, grouped the
   same way. React's own errors go to `react` only.
@@ -45,7 +44,19 @@ within the month), the same scheme as `@n-uf/hypr-tiling`.
   installs once per page, so HMR and a second copy of debugsy don't wrap
   twice; `captureReactWarnings(false)` restores both methods and removes the
   listeners (if something wrapped the console since, debugsy's wrapper stays
-  in its chain as a pass-through).
+  in its chain as a pass-through; if something puts the original back, the
+  next `captureReactWarnings(true)` wraps it again). Only calls whose text
+  names one of the three messages, or that pass an `Error`, are read, and no
+  argument is serialised.
+- Thrown errors are read from React's default `onUncaughtError` and
+  `onCaughtError` reports. A root created with its own handlers doesn't
+  report them, so they aren't captured there; the console warnings still
+  are.
+- Opting in turns the `react` and `errors` points on once; turning capture
+  off and on again leaves a point you switched off alone. A repeat of a
+  warning whose point is off isn't counted.
+- The highlight's changed props are matched by component name: instances
+  with the same name that render in the same frame share the list.
 
 ## 26.11.6
 

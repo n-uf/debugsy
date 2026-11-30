@@ -79,7 +79,8 @@ no module registered warns once in the console.
   true })` hands back `highlightRef`; put it on the component's element and
   each committed render flashes an outline there with the render count. When
   `useWhyDidYouUpdate` runs under the same name, the label names the props
-  that changed in that commit: `Card ×7 · onClick, items`. The outlines sit
+  that changed in that commit: `Card ×7 · onClick, items` (matched by name,
+  so same-named instances that render together share the list). The outlines sit
   in one click-through layer drawn once per frame, so the page itself isn't
   re-rendered or re-laid out to show them. `highlightRenders(false)` (or the
   panel's Flash word) turns all of them off; the choice is saved. Development
@@ -92,7 +93,10 @@ no module registered warns once in the console.
   The `errors` point gets the page's uncaught errors and unhandled
   rejections. Both points turn on when you opt in. The console still prints
   everything first, unchanged; `captureReactWarnings(false)` puts it back.
-  Development only.
+  Thrown errors are read from React's default reports, so a root created
+  with its own `onUncaughtError` or `onCaughtError` (some frameworks and
+  error reporters set these) won't show them; the console warnings still
+  show. Development only.
 - **An ES module** with type definitions, for bundlers (Node 22.12+ can also
   `require()` it). The package exports its root, `/core` (logging without
   the panel) and `/styles` (an empty file kept for older setups).
