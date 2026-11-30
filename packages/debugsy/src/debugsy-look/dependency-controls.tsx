@@ -3,8 +3,10 @@
 import { Word } from "../ui";
 import React, { useState } from "react";
 import { ProbeReRenderDetection } from "./probe-rerender-detection";
+import { highlightRenders, isHighlightOn } from "../debugsy-highlight/highlight-overlay";
 import { useDepsSettings } from "../debugsy-space/debugsy-space-settings";
 import { setDebugDisplayContent } from "../shared/debug-display-state";
+import { isDevelopment } from "../shared/dev-mode";
 import { DependencyAdvancedPanel } from "./dependency-advanced-panel";
 
 export interface DependencyControlsProps {
@@ -37,8 +39,8 @@ const FILTER_LABEL: Record<string, string> = {
 /**
  * DependencyControls - the dependency-tracking words in the control tray:
  * on/off, level (Quiet → Normal → Verbose), filter (All → Func → Obj →
- * Unstable), the re-render probe and the Adv word that opens the advanced
- * strip.
+ * Unstable), the re-render probe, the render highlight switch (Flash,
+ * development only) and the Adv word that opens the advanced strip.
  */
 export const DependencyControls: React.FC<DependencyControlsProps> = ({
   className = "",
@@ -158,6 +160,16 @@ export const DependencyControls: React.FC<DependencyControlsProps> = ({
     });
   };
 
+  const highlightOn = isHighlightOn();
+  const handleHighlightToggle = () => {
+    highlightRenders(!highlightOn);
+    setDebugDisplayContent({
+      message: highlightOn ? "Render highlight off" : "Render highlight on",
+      type: highlightOn ? "info" : "success",
+      duration: 1500,
+    });
+  };
+
   const handleAdvancedToggle = () => {
     const newValue = !showAdvanced;
     if (externalShowAdvanced === undefined) {
@@ -215,6 +227,21 @@ export const DependencyControls: React.FC<DependencyControlsProps> = ({
           >
             Probe
           </Word>
+          {isDevelopment() && (
+            <Word
+              lamp={highlightOn ? "on" : "off"}
+              active={highlightOn}
+              ariaPressed={highlightOn}
+              onClick={handleHighlightToggle}
+              title={
+                highlightOn
+                  ? "Render highlight is on: components tracked with { highlight: true } flash at each render. Click to turn it off (highlightRenders(false))"
+                  : "Render highlight is off. Click to flash components tracked with { highlight: true } at each render (highlightRenders(true))"
+              }
+            >
+              Flash
+            </Word>
+          )}
           <Word
             pill
             active={showAdvanced}
