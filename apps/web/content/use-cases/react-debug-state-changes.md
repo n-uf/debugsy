@@ -318,7 +318,7 @@ An entry also keeps a reference to the object you pass, not a copy. State you re
 
 Look for a gap between the action and the change.
 
-An action with no change entry after it means the state wasn't replaced. [React's useState page](https://react.dev/reference/react/useState) says React ignores an update when the next state equals the previous one under `Object.is`, and that this usually happens when you change an object or array in state directly and pass it back. React skips the re-render, so neither hook gets to log. Copy instead: `setItems([...items, item])`.
+An action with no change entry after it means the state wasn't replaced. [React's useState page](https://react.dev/reference/react/useState) says React ignores an update when the next state equals the previous one under `Object.is`, and that this usually happens when you change an object or array in state directly and pass it back. React skips the re-render, so neither hook gets to log. Copy instead: `setItems([...items, item])`. {{live:/blog/react-component-not-rerendering}}For nested objects, Sets, Maps and stores that change their own data, see the fixes for a [component that doesn't re-render](/blog/react-component-not-rerendering).{{/live}}
 
 One entry for two actions is batching, or the throttle above. Its `from` is the value at the previous check.
 
