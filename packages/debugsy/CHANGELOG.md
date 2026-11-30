@@ -3,6 +3,50 @@
 Versions are calendar versions, `YY.M.R` (year, month of the release, counter
 within the month), the same scheme as `@n-uf/hypr-tiling`.
 
+## Unreleased
+
+### Added
+
+- Render highlight. `useRenderTracker(name, { highlight: true })` now
+  returns `highlightRef` (a stable callback ref; the options form only).
+  Put it on the component's element: each committed render flashes an
+  outline there, labelled with the instance's render count, and, when
+  `useWhyDidYouUpdate` with the same name found changes in that commit, the
+  props that changed (`Card ×7 · onClick, items`). A Strict Mode mount
+  counts once. The outlines are one fixed, click-through layer on
+  `document.body`, plain DOM, drawn in one animation frame per batch (every
+  rect read, then every box written); nothing runs when nothing rendered.
+- `highlightRenders(on)`, from the root and `/core`, turns every highlight
+  on or off; the panel's new Flash word does the same. On by default in
+  development. The choice is saved and holds through HMR and for every copy
+  of debugsy on the page.
+- `captureReactWarnings(on)`, from the root and `/core`, and
+  `<DebugsyLook captureReactWarnings />` (while the panel is mounted): React's
+  "Cannot update a component while rendering a different component" (both
+  names), "Too many re-renders" and "Maximum update depth exceeded" (thrown,
+  and the `useEffect` variant React logs) go to a new built-in `react` point,
+  in the system module, tagged by kind. Thrown ones carry the component's
+  name from React's own report. Repeats of a kind with the same names raise
+  a count on one entry instead of adding lines, and one error seen by two
+  routes (the window and an error boundary's report) counts once. Opting in
+  turns the `react` and `errors` points on.
+- The `errors` point now listens: while capture is on it logs the page's
+  uncaught errors (`window` `error`) and unhandled rejections, grouped the
+  same way. React's own errors go to `react` only.
+
+### Notes
+
+- Both features are development only (the check `exposeConsole` uses): in a
+  production build `highlightRef` does nothing, `highlightRenders` and
+  `captureReactWarnings` do nothing, and no layer, wrapper or listener is
+  made.
+- Capture wraps `console.error` and `console.warn`. The original is always
+  called first with the same arguments; nothing is swallowed. Capture
+  installs once per page, so HMR and a second copy of debugsy don't wrap
+  twice; `captureReactWarnings(false)` restores both methods and removes the
+  listeners (if something wrapped the console since, debugsy's wrapper stays
+  in its chain as a pass-through).
+
 ## 26.11.6
 
 ### Changed

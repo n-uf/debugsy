@@ -75,9 +75,37 @@ no module registered warns once in the console.
   `exposeConsole(false)` takes it off. Logging, the hooks and the panel work
   either way. It hides the log from casual reach only: the log stays in the
   page's memory, so don't log secrets in production.
+- **Render highlight that says why.** `useRenderTracker(name, { highlight:
+  true })` hands back `highlightRef`; put it on the component's element and
+  each committed render flashes an outline there with the render count. When
+  `useWhyDidYouUpdate` runs under the same name, the label names the props
+  that changed in that commit: `Card ×7 · onClick, items`. The outlines sit
+  in one click-through layer drawn once per frame, so the page itself isn't
+  re-rendered or re-laid out to show them. `highlightRenders(false)` (or the
+  panel's Flash word) turns all of them off; the choice is saved. Development
+  only: in a production build the ref does nothing and no layer is made.
+- **React's warnings in the panel.** `captureReactWarnings(true)` (or
+  `<DebugsyLook captureReactWarnings />`) puts React's "Cannot update a
+  component (`X`) while rendering a different component (`Y`)", "Too many
+  re-renders" and "Maximum update depth exceeded" in the `react` point, with
+  the components' names. A warning that repeats is one entry with a count.
+  The `errors` point gets the page's uncaught errors and unhandled
+  rejections. Both points turn on when you opt in. The console still prints
+  everything first, unchanged; `captureReactWarnings(false)` puts it back.
+  Development only.
 - **An ES module** with type definitions, for bundlers (Node 22.12+ can also
   `require()` it). The package exports its root, `/core` (logging without
   the panel) and `/styles` (an empty file kept for older setups).
+
+```tsx
+import { useRenderTracker, useWhyDidYouUpdate } from "@n-uf/debugsy";
+
+function Card(props: { items: string[]; onClick: () => void }) {
+  useWhyDidYouUpdate("Card", props);
+  const { highlightRef } = useRenderTracker("Card", { highlight: true });
+  return <div ref={highlightRef} onClick={props.onClick}>{props.items.length}</div>;
+}
+```
 
 Licence: PolyForm Perimeter 1.0.1 (source-available). Third-party notices:
 THIRD_PARTY_NOTICES.md.
