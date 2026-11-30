@@ -287,7 +287,7 @@ So 25 extra passes run, and React throws instead of starting the 26th. The count
 
 ## How it differs from the useEffect loop
 
-This error is thrown inside one render, before React commits anything. The other loop error comes from updates that keep arriving after commits, usually from an effect that sets state. That one is mostly about the dependency array, and it has a different message and a different limit. The guide to the [Maximum update depth exceeded in React](/blog/maximum-update-depth-exceeded) error covers it. Knowing which one you have tells you where to look: here, at what runs while the component renders; there, at what runs after.
+This error is thrown inside one render, before React commits anything. The other loop error comes from updates that keep arriving after commits, usually from an effect that sets state. That one is mostly about the dependency array, and it has a different message and a different limit. The guide to the [Maximum update depth exceeded in React](/blog/maximum-update-depth-exceeded) error covers it. Knowing which one you have tells you where to look: here, at what runs while the component renders; there, at what runs after. {{live:/blog/useeffect-infinite-loop}}If an effect keeps running and the console stays quiet, here's how to [stop a useEffect loop](/blog/useeffect-infinite-loop).{{/live}}
 
 ## What debugsy can show, and what it can't
 
