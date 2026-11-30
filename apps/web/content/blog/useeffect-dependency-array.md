@@ -114,7 +114,7 @@ A constant declared outside the component isn't a dependency. If an effect calls
 
 A mutable value such as `location.pathname` or `ref.current` can't be a dependency either. Changing it doesn't trigger a render, so React would never notice.
 
-Leave something out and you get a stale closure: the effect keeps using an outdated value. The lint rule, covered below, catches that.
+Leave something out and you get a stale closure: the effect keeps using an outdated value. The lint rule, covered below, catches that. {{live:/blog/react-stale-closure}}For examples with an interval, a listener and an async handler, see [how a stale closure happens and how to fix it](/blog/react-stale-closure).{{/live}}
 
 ## How React compares dependencies
 
