@@ -16,6 +16,11 @@
  *   `window` `error` event) followed by `console.warn("An error occurred in the <X> component.")`. Under an error
  *   boundary it goes to `onCaughtError`, by default `console.error("%o\n\n%s\n\n%s\n", error, "The above error
  *   occurred in the <X> component.", …)`. Either way the component's name comes from that second message.
+ *   A root created with its own `onUncaughtError` / `onCaughtError` (some frameworks and error reporters set
+ *   them) reports neither, so its thrown errors aren't captured; the console.error warnings still are.
+ *
+ * Only calls whose text names one of those messages (or that pass an Error) are read; no argument is ever
+ * serialised, so logging a big object costs nothing extra.
  *
  * The console wrappers always call the original first, with the same arguments, and never swallow a call; what
  * they read is recorded a microtask later, outside React's render. The wrappers, the listeners and the grouping
@@ -116,14 +121,27 @@ export function formatConsoleArgs(args: readonly unknown[]): string {
   return extra.length > 0 ? `${filled} ${extra.join(" ")}` : filled;
 }
 
+/**
+ * A cheap stand-in for one argument: strings and errors as text, primitives with String, every other object as
+ * its tag only. Never serialises an object, so the app's big states and getters (`toJSON`, proxies) aren't run.
+ */
 function describe(value: unknown): string {
   if (typeof value === "string") return value;
   if (value instanceof Error) return `${value.name}: ${value.message}`;
-  try {
-    return typeof value === "object" && value !== null ? JSON.stringify(value) : String(value);
-  } catch {
-    return String(value);
+  if ((typeof value === "object" && value !== null) || typeof value === "function") {
+    return Object.prototype.toString.call(value);
   }
+  return String(value);
+}
+
+/** Words every message capture reads contains: anything else is left alone before any formatting */
+const WORTH_READING = /Cannot update|Too many re-renders|Maximum update depth|error occurred in/;
+
+function worthReading(args: readonly unknown[]): boolean {
+  const first = args[0];
+  return typeof first === "string" && WORTH_READING.test(first)
+    ? true
+    : args.some((arg) => typeof arg === "string" && WORTH_READING.test(arg));
 }
 
 const UPDATE_WHILE_RENDERING =
@@ -200,9 +218,12 @@ function record(
   tags: string[]
 ): void {
   const space = getDebugsy();
+  // The same gates as any log call, repeats included
+  if (globalThis.__DEBUGSY_EMERGENCY_STOP?.active || !space.isEnabled(point)) return;
   const state = space.getDebugState() as { logs: DebugLogEntry[] };
   const known = h.groups.get(key);
-  if (known && state.logs.lastIndexOf(known) !== -1) {
+  if (known && state.logs.lastIndexOf(known) === -1) h.groups.delete(key); // cleared or trimmed away
+  else if (known) {
     const count = ((known.data as { count?: number } | undefined)?.count ?? 1) + 1;
     const updated: DebugLogEntry = {
       ...known,
@@ -211,6 +232,7 @@ function record(
       data: { ...(known.data as object), ...data, count },
     };
     state.logs = [...state.logs.filter((entry) => entry !== known), updated];
+    h.groups.delete(key); // re-inserted: the Map keeps the most recent last
     h.groups.set(key, updated);
     notifySubscribers();
     return;
@@ -221,10 +243,17 @@ function record(
   } finally {
     h.busy = false;
   }
-  const logged = state.logs[state.logs.length - 1];
-  if (logged && logged.point === point && logged.message === message) h.groups.set(key, logged);
-  else h.groups.delete(key);
+  const logs = (space.getDebugState() as { logs: DebugLogEntry[] }).logs;
+  const logged = logs[logs.length - 1];
+  if (logged && logged.point === point && logged.message === message) {
+    h.groups.set(key, logged);
+    // A storm of distinct errors can't grow the map without end: the oldest groups go first
+    while (h.groups.size > MAX_GROUPS) h.groups.delete(h.groups.keys().next().value!);
+  }
 }
+
+/** Groups remembered for counting repeats */
+const MAX_GROUPS = 200;
 
 function recordReact(h: CaptureHolder, warning: ReactWarning, route: string, thrown: boolean): void {
   const key = `react|${warning.kind}|${warning.updated ?? ""}|${warning.component ?? ""}`;
@@ -293,7 +322,8 @@ function later(h: CaptureHolder, run: () => void): void {
 function createHandlers(h: CaptureHolder): Handlers {
   return {
     consoleError(args) {
-      const thrown = args.find((arg) => arg instanceof Error || (isObject(arg) && "message" in arg && "stack" in arg));
+      const thrown = args.find((arg) => arg instanceof Error);
+      if (thrown === undefined && !worthReading(args)) return;
       const message = formatConsoleArgs(args);
       if (thrown !== undefined) {
         // An error boundary's report (onCaughtError), or the app logging an error it caught
@@ -312,6 +342,7 @@ function createHandlers(h: CaptureHolder): Handlers {
       if (warning) later(h, () => recordReact(h, warning, "console.error", false));
     },
     consoleWarn(args) {
+      if (h.pending.length === 0 || !worthReading(args)) return;
       const component = componentNote(formatConsoleArgs(args));
       if (component) nameLatestPending(h, component);
     },
@@ -393,10 +424,15 @@ function install(h: CaptureHolder): void {
     h.originalError = console.error;
     h.wrappedError = wrap(h, h.originalError, (handlers) => handlers.consoleError);
     console.error = h.wrappedError;
+  } else if (console.error === h.originalError) {
+    // Something put the original back over ours (a devtool, a test helper): wrap it again
+    console.error = h.wrappedError;
   }
   if (!h.wrappedWarn) {
     h.originalWarn = console.warn;
     h.wrappedWarn = wrap(h, h.originalWarn, (handlers) => handlers.consoleWarn);
+    console.warn = h.wrappedWarn;
+  } else if (console.warn === h.originalWarn) {
     console.warn = h.wrappedWarn;
   }
   if (typeof window !== "undefined" && !h.onError) {
@@ -410,8 +446,8 @@ function install(h: CaptureHolder): void {
     window.addEventListener("unhandledrejection", h.onRejection);
   }
   h.active = true;
-  // Visible without extra clicks: opting in turns both points on, once per debug space (a call again while on,
-  // as from HMR, leaves a point the user turned off since alone)
+  // Visible without extra clicks: opting in turns both points on, once per debug space (a later call, as from HMR
+  // or a remount, leaves a point the user turned off since alone)
   const space = getDebugsy();
   if (h.shownIn !== space) {
     h.shownIn = space;
@@ -440,7 +476,8 @@ function restore(h: CaptureHolder): void {
   h.onError = undefined;
   h.onRejection = undefined;
   h.pending = [];
-  h.shownIn = undefined;
+  // shownIn stays: turning capture off and on again (a panel remounting, Strict Mode) doesn't turn a point back
+  // on that the user switched off
 }
 
 /**
