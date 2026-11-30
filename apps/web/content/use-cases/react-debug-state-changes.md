@@ -322,7 +322,7 @@ An action with no change entry after it means the state wasn't replaced. [React'
 
 One entry for two actions is batching, or the throttle above. Its `from` is the value at the previous check.
 
-If a change follows the wrong action and nothing you dispatched sits right above it, look for an effect or a store that sets the value. And if the value changes over and over with no clicks at all, it's a loop; this guide to [stopping a render loop](/blog/maximum-update-depth-exceeded) covers that.
+If a change follows the wrong action and nothing you dispatched sits right above it, look for an effect or a store that sets the value. And if the value changes over and over with no clicks at all, it's a loop; this guide to [stopping a render loop](/blog/maximum-update-depth-exceeded) covers that. {{live:/blog/useeffect-infinite-loop}}When an effect sets that value each time round, see [why the effect won't stop](/blog/useeffect-infinite-loop).{{/live}}
 
 If the changed value is an effect's dependency, [see which dependency an effect reacted to](/use-cases/useeffect-which-dependency-changed) with the same hook. For what makes a component render at all, read [the rules for a re-render](/blog/when-does-react-re-render). For breakpoints and the rest of the toolbox, see how to [debug a React app](/blog/how-to-debug-react-app).
 

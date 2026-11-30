@@ -181,7 +181,7 @@ With `useMemo`, the object is recreated only when its inputs change:
 const params = useMemo(() => ({ query, pageSize }), [query, pageSize]);
 ```
 
-The `useMemo` page says it returns the value it already calculated when no dependency changed under `Object.is`. It also says to rely on it only as a performance optimization: if your code doesn't work without it, fix the underlying problem first.
+The `useMemo` page says it returns the value it already calculated when no dependency changed under `Object.is`. It also says to rely on it only as a performance optimization: if your code doesn't work without it, fix the underlying problem first. {{live:/blog/useeffect-infinite-loop}}If the effect keeps looping after that, the guide to a [useEffect infinite loop](/blog/useeffect-infinite-loop) covers default values, guards and callbacks from a parent.{{/live}}
 
 ## Can a useEffect dependency be a function?
 
