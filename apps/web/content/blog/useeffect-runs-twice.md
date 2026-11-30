@@ -268,7 +268,7 @@ Then read the order:
 | `cleanup {42}`, `setup {42}`, and the component's state reset | A remount. Look at keys and conditional rendering |
 | Setup after every render | No array, or a dependency that is new each render |
 
-To confirm Strict Mode, run a production build or remove the wrapper for a minute. If the double run goes away, it was the development check. A component that renders more often than you expect is a different question: what [triggers a render](/blog/when-does-react-re-render).
+To confirm Strict Mode, run a production build or remove the wrapper for a minute. If the double run goes away, it was the development check. A component that renders more often than you expect is a different question: what [triggers a render](/blog/when-does-react-re-render). {{live:/blog/useeffect-not-running}}If the setup never shows up in the log when you expect it, work through the checks for a [useEffect that isn't firing](/blog/useeffect-not-running).{{/live}}
 
 ## See the sequence in debugsy
 
