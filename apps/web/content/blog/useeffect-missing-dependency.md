@@ -126,7 +126,7 @@ Switch to another user while `Profile` stays mounted, and it keeps showing the f
 }, [userId]);
 ```
 
-react.dev says the same of its own `roomId` example: the linter is right, because the value may change over time. If you wanted the effect to run once on mount, the lint page still recommends including the dependency (a ref guard is its fallback). And with Strict Mode on, React runs setup and cleanup one extra time in development, so even `[]` doesn't mean once there (see [why useEffect runs twice](/blog/useeffect-runs-twice)).
+react.dev says the same of its own `roomId` example: the linter is right, because the value may change over time. If you wanted the effect to run once on mount, the lint page still recommends including the dependency (a ref guard is its fallback). And with Strict Mode on, React runs setup and cleanup one extra time in development, so even `[]` doesn't mean once there (see [why useEffect runs twice](/blog/useeffect-runs-twice)). {{live:/blog/react-stale-closure}}When the outdated value sits in an interval or an event listener instead of a fetch, our guide to the [React stale closure](/blog/react-stale-closure) compares the fixes.{{/live}}
 
 ## When the missing dependency is a function
 
