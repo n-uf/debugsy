@@ -13,7 +13,7 @@ takeaways:
   - "A render is React calling your component, and React changes DOM nodes only where the result differs. In our run, a child rendered five times with no DOM change."
   - "Setting state to an identical value, or mutating an array and setting it again, is skipped or ignored by React, so check that a render happened before blaming the highlighter."
   - "React Performance tracks put component render durations on the browser's Performance panel. react.dev says they work only in development and profiling builds."
-  - "debugsy's useWhyDidYouUpdate hook logs which of the values you pass it changed between renders. In our run it listed a new object with the same contents as a change."
+  - "In development, debugsy 26.11.7 outlines components that carry its ref, labelled with a render count. With useWhyDidYouUpdate under the same name, the label adds changed props; in our run, a new object with equal contents counted as changed."
 faq:
   - q: "Does a highlighted re-render mean the DOM changed?"
     a: "Don't assume it does. The setting's label is about components rendering, and react.dev defines rendering as React calling your components. React changes DOM nodes only where the new result differs from the last one. To check what the browser repainted, Chrome has a separate option on its Rendering tab, called paint flashing."
@@ -71,6 +71,12 @@ sources:
     checked: 2026-11-29
   - title: "Rendering performance, DevTools Rendering tab (Chrome for Developers)"
     url: "https://developer.chrome.com/docs/devtools/rendering/performance"
+    checked: 2026-11-29
+  - title: "debugsy 26.11.7: package README"
+    url: "https://github.com/n-uf/debugsy/blob/v26.11.7/packages/debugsy/README.md"
+    checked: 2026-11-29
+  - title: "debugsy 26.11.7: changelog"
+    url: "https://github.com/n-uf/debugsy/blob/v26.11.7/packages/debugsy/CHANGELOG.md"
     checked: 2026-11-29
 related:
   - /blog/how-to-use-react-devtools
@@ -151,7 +157,7 @@ Chrome has a different visual aid that's easy to mix up with this one. Its [Rend
 
 ## When nothing is highlighted
 
-Work from the top. The first rows are about DevTools reaching your app, the rest about whether there was a render to show.
+Work from the top: first whether DevTools reaches your app, then whether anything rendered.
 
 | What you see | What to check |
 |---|---|
@@ -185,7 +191,7 @@ If the log in the body does print, the panels are there and you still see no hig
 
 ## Other ways to visualize re-renders in React
 
-A highlighter is one kind of React re-render visualizer. Others show a recording, a timeline or a tree.
+DevTools' isn't the only React re-render visualizer. Some tools also highlight in the page; others show a recording, a timeline or a tree.
 
 | Tool | Where you look | What its source says you get | Setup |
 |---|---|---|---|
@@ -194,7 +200,7 @@ A highlighter is one kind of React re-render visualizer. Others show a recording
 | React Performance tracks | Browser's Performance panel | Render durations on a timeline | Development or profiling build, record a trace |
 | React Scan | Your page, with a toolbar | Highlights of components to optimize | `init` command or script tag |
 | React Render Tracker | In-page UI, devtools tab or another tab | Component tree over time and an event log | One script before the app |
-| debugsy | Panel in your app | A log of changed values you pass in | Install from npm, mount, call the hook, switch on its point |
+| debugsy | Your page and a panel in your app | Flashing outlines on components given its ref; a log of changed values | Install from npm, mount, add hooks and a ref; the log needs its point on |
 
 ### The React DevTools Profiler
 
@@ -207,8 +213,6 @@ React 19.2 added these [custom entries on the Performance panel](https://react.d
 The Components track is a flamegraph: each entry is how long a component's render took, including its descendants. In development builds you can click a render entry and inspect potential changes in props, which react.dev says helps identify unnecessary renders. The Scheduler track shows work by priority and the phases of each render pass.
 
 If the tracks or your component are missing, check the build. They exist only in development builds, where they're on by default, and profiling builds. A profiling build enables only the Scheduler tracks by default, and its Components track lists only components under `<Profiler>`, unless you have the React DevTools extension enabled. Production builds leave this instrumentation off by default.
-
-Use the tracks when the question is about time, or when you want React's work next to network requests and JavaScript execution.
 
 ### React Scan
 
@@ -228,21 +232,30 @@ It makes sense when you want highlights across the page from a setup that lives 
 
 [why-did-you-render](https://github.com/welldone-software/why-did-you-render) is a different sort of tool: its README says it patches React to notify you about potentially avoidable re-renders. If you're weighing it up, we cover [choosing a why did you render alternative](/blog/why-did-you-render-alternative) separately.
 
-## Which value changed?
+### debugsy's render highlight
 
-Once you know `PriceTag` renders on each keystroke, the next question is which prop did it. debugsy can log that. It's an in-process [React debug panel](/) by n-uf that you mount inside your app.
+debugsy is an in-process [React debug panel](/) by n-uf that you mount inside your app. Since 26.11.7 it can also outline components in your page. Here's `PriceTag` with two hooks and a ref:
 
 ```tsx
-// the PriceTag from above, with one hook added
-import { useWhyDidYouUpdate } from "@n-uf/debugsy";
+// the PriceTag from above, watched by debugsy
+import { useRenderTracker, useWhyDidYouUpdate } from "@n-uf/debugsy";
 
 const PriceTag = memo(function PriceTag({ amount, format }: Props) {
   useWhyDidYouUpdate("PriceTag", { amount, format });
-  return <b>{new Intl.NumberFormat("en-US", format).format(amount)}</b>;
+  const { highlightRef } = useRenderTracker("PriceTag", { highlight: true });
+  return <b ref={highlightRef}>{new Intl.NumberFormat("en-US", format).format(amount)}</b>;
 });
 ```
 
-With the broken parent and debugsy 26.11.6, three input events spaced 150 ms apart logged these four lines for the first two changes, and a similar pair for the third:
+Put `highlightRef` on the component's element. Each committed render flashes an outline there with that instance's render count. With `useWhyDidYouUpdate` under the same name, the label also names the changed props, as in the README's `Card ×7 · onClick, items`.
+
+With the broken parent, our run's label read `PriceTag ×1` at mount, then `×2 · format` through `×4 · format` over three input events, with no DOM change on `<b>`. With `USD`, no new label followed the mount. The label named `format` with the `dependencies` debug point off and no panel mounted. We read the labels from the DOM in happy-dom, which does no layout, so we gave elements a made-up size; we didn't try a browser. `highlightRenders(false)` or the panel's **Flash** word turns highlights off.
+
+With the extension, the DevTools setting needs no code change, so it's the simpler first look. debugsy needs `useRenderTracker` and the ref in each component you choose; without the ref there's no outline, and the label can't name a prop you didn't pass to `useWhyDidYouUpdate`. Changed props are matched by component name, so same-named instances that render together share them: when one of three `Row`s changed, all three labels named its prop. It's development only, and our production-build run made no highlight layer.
+
+## Which value changed?
+
+For a changed prop's from and to values, switch on the `dependencies` debug point, and `useWhyDidYouUpdate` writes to debugsy's log. With the broken parent and debugsy 26.11.7, three input events spaced 150 ms apart logged these four lines for the first two changes, and a similar pair for the third:
 
 ```text
 🔄 [PriceTag] Dependencies changed:
@@ -251,9 +264,7 @@ With the broken parent and debugsy 26.11.6, three input events spaced 150 ms apa
 📦 [PriceTag] format: object changed (#2) 🚀 📋 INIT
 ```
 
-`amount` isn't listed because it stayed 49. `format` is listed although its contents matched each time: the object was new. The mount wrote no change line. With the constant `USD`, nothing was logged, and before the `dependencies` debug point was on, the hook logged nothing at all.
-
-debugsy 26.11.6 doesn't mark components on the page. It logs, and only in the components where you call `useWhyDidYouUpdate`, for the values you pass it.
+`amount` isn't listed because it stayed 49. `format` is listed although its contents matched each time: the object was new. The mount wrote no change line. With the constant `USD`, nothing was logged.
 
 Install debugsy with `npm i @n-uf/debugsy`. It needs React 19. Mount `<DebugsyLook />` from a client component, press ⌘+D (Ctrl+D) to show the panel, and switch the point on with `dsy.enable("dependencies")` in code; in development you can also run `window.debugsy.enable("dependencies")` in the console. Load debugsy only in development to keep it out of production builds. For other ways to get this answer, including DevTools alone, see how to [find what causes a re-render in React](/use-cases/why-did-this-component-render).
 
@@ -272,7 +283,7 @@ The same page calls `memo` completely useless when a prop is always different, s
 - You want to know how long React's work took, beside everything else the browser did: React Performance tracks.
 - You want on-page highlights set up in the project, with a toolbar: React Scan.
 - You want to replay what mounted, updated and unmounted: React Render Tracker.
-- You want from and to values of chosen props in a log inside your app: debugsy.
+- You want outlines that name changed props on chosen components, with from and to values in a log: debugsy.
 
 For breakpoints, network panels and the rest, see our list of [debugging tools for React](/blog/react-debugging-tools).
 
