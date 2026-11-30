@@ -184,6 +184,40 @@ describe("render highlight", () => {
     expect(labels()).toEqual(["WhyCard ×4"]);
   });
 
+  it("names the changes whichever hook comes first", () => {
+    function TrackerFirst(props: { value: number; label: string }) {
+      const { highlightRef } = useRenderTracker("TrackerFirst", { highlight: true });
+      useWhyDidYouUpdate("TrackerFirst", props);
+      return <div ref={highlightRef}>{props.value}</div>;
+    }
+    render(<TrackerFirst value={1} label="a" />);
+    flushFrame();
+    render(<TrackerFirst value={2} label="a" />);
+    flushFrame();
+    expect(labels()).toEqual(["TrackerFirst ×2 · value"]);
+  });
+
+  it("matches changes by name: same-named instances flashing together share them (documented)", () => {
+    function Row(props: { value: number }) {
+      useWhyDidYouUpdate("Row", props);
+      const { highlightRef } = useRenderTracker("Row", { highlight: true });
+      return <div ref={highlightRef}>{props.value}</div>;
+    }
+    function Rows(props: { first: number; tick: number }) {
+      return (
+        <div data-tick={props.tick}>
+          <Row value={props.first} />
+          <Row value={7} />
+        </div>
+      );
+    }
+    render(<Rows first={1} tick={1} />);
+    flushFrame();
+    render(<Rows first={2} tick={2} />);
+    flushFrame();
+    expect(labels()).toEqual(["Row ×2 · value", "Row ×2 · value"]);
+  });
+
   it("batches a commit's flashes into one frame: every rect read before any box is written", () => {
     function Three(props: { tick: number }) {
       return (
