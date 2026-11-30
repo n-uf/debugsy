@@ -95,7 +95,7 @@ Open the Profiler, start recording, do the slow thing once (type one character) 
 
 "Why did this render? The parent component rendered." means the component's own props, state, hooks and context were all the same, so the render came from above. React's [Render and Commit](https://react.dev/learn/render-and-commit) page explains it: a state update in a component, or in one of its ancestors, renders everything nested inside it by default.
 
-The Profiler names the prop, not the line where the new value was created. It covers only the session you recorded, and the DevTools changelog says recording the reasons adds a small amount of overhead.
+The Profiler names the prop, not the line where the new value was created. It covers only the session you recorded, and the DevTools changelog says recording the reasons adds a small amount of overhead. {{live:/blog/highlight-react-re-renders}}To look at renders outside a recording, start with [Highlight updates when components render](/blog/highlight-react-re-renders) and the other views beside it.{{/live}}
 
 ## A hook of your own that logs the changed keys
 
