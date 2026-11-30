@@ -355,6 +355,7 @@ useEffect(() => {
 A plain variable declared with `let` doesn't render anything when you assign to it. And a state setter given the current value lets React skip the update: in our run, `setCount(0)` while the count was 0 ran no effect. react.dev notes that React may sometimes still call your component before skipping its children, so a `render` log alone doesn't mean the effect should have run.
 
 A change can also cancel itself. We called `setCount(1)` and then `setCount(0)` in the same timer callback. React rendered once with 0, and the effect on `[count]` didn't run. If something must happen on every click, even when the value stays put, call it from the click handler. For the other reasons a component does or doesn't update, see [what makes React render again](/blog/when-does-react-re-render). {{live:/blog/react-component-not-rerendering}}If it's the screen that stays old, work through the causes of a [React component not rerendering when state changes](/blog/react-component-not-rerendering).{{/live}}
+
 ### A prop was copied into state
 
 For a useEffect not triggering on a prop change, look for `useState(props.something)`. React ignores that initial value after the first render, so the state keeps the old prop:
