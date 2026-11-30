@@ -90,7 +90,10 @@ describe("reading React's messages", () => {
       "Cannot update a component (`Parent`) while rendering a different component (`Child`)"
     );
     expect(formatConsoleArgs(["%c styled %s %d%%", "color:red", "x", 4.7])).toBe(" styled x 4%");
-    expect(formatConsoleArgs(["a", 1, { b: 2 }])).toBe("a 1 {\"b\":2}");
+    // Objects are never serialised: their getters and toJSON don't run
+    const toJSON = vi.fn(() => "x");
+    expect(formatConsoleArgs(["a", 1, { b: 2, toJSON }])).toBe("a 1 [object Object]");
+    expect(toJSON).not.toHaveBeenCalled();
   });
 
   it("recognises the three warnings, with the names they carry", () => {
@@ -248,6 +251,78 @@ describe("captureReactWarnings", () => {
     expect(() => console.error("x")).toThrow("console failed");
   });
 
+  it("doesn't capture debugsy's own console echo of an entry, and doesn't loop", async () => {
+    getDebugsy().setConsoleEnabled(true);
+    captureReactWarnings(true);
+    window.dispatchEvent(new ErrorEvent("error", { error: new Error("echoed"), message: "echoed" }));
+    await settle();
+    await settle();
+    // debugsy echoed its entry through the (wrapped) console.error, once
+    const echoes = pageError.mock.calls.filter((args) => String(args[0]).includes("[errors]"));
+    expect(echoes).toHaveLength(1);
+    expect(entries("errors")).toHaveLength(1);
+    expect((entries("errors")[0]!.data as { count: number }).count).toBe(1);
+  });
+
+  it("doesn't read console calls that can't be React's", () => {
+    captureReactWarnings(true);
+    const big = { toJSON: vi.fn(() => ({})) };
+    console.error("app failed to save", big);
+    console.warn("deprecated", big);
+    expect(big.toJSON).not.toHaveBeenCalled();
+    expect(pageError).toHaveBeenCalledWith("app failed to save", big);
+  });
+
+  it("doesn't count a repeat while its point is off, and starts a new entry after a clear", async () => {
+    captureReactWarnings(true);
+    console.error(MAX_DEPTH_EFFECT);
+    await settle();
+    getDebugsy().disable("react");
+    console.error(MAX_DEPTH_EFFECT);
+    await settle();
+    getDebugsy().enable("react");
+    expect((entries("react")[0]!.data as { count: number }).count).toBe(1);
+
+    getDebugsy().clearLogs();
+    console.error(MAX_DEPTH_EFFECT);
+    await settle();
+    expect(entries("react")).toHaveLength(1);
+    expect(entries("react")[0]!.message).toBe("Maximum update depth exceeded");
+  });
+
+  it("keeps a repeated entry newest, after entries logged in between", async () => {
+    captureReactWarnings(true);
+    console.error(MAX_DEPTH_EFFECT);
+    console.error(UPDATE_FORMAT, "A", "B", "B");
+    await settle();
+    console.error(MAX_DEPTH_EFFECT);
+    await settle();
+    expect(entries("react").map((entry) => entry.message)).toEqual([
+      "Cannot update A while rendering B",
+      "Maximum update depth exceeded (×2)",
+    ]);
+  });
+
+  it("wraps again when something put the original console back", async () => {
+    captureReactWarnings(true);
+    console.error = pageError; // a devtool or test helper restoring "its" original
+    captureReactWarnings(true);
+    expect(console.error).not.toBe(pageError);
+    console.error(MAX_DEPTH_EFFECT);
+    await settle();
+    expect(pageError).toHaveBeenCalledTimes(1);
+    expect(entries("react")).toHaveLength(1);
+  });
+
+  it("leaves a point the user switched off alone when capture goes off and on again", () => {
+    captureReactWarnings(true);
+    getDebugsy().disable("react");
+    captureReactWarnings(false);
+    captureReactWarnings(true);
+    expect(getDebugsy().isEnabled("react")).toBe(false);
+    getDebugsy().enable("react");
+  });
+
   it("turns the react and errors points on, so entries show without a click", () => {
     getDebugsy().disable("react");
     getDebugsy().disable("errors");
@@ -355,7 +430,9 @@ describe("captureReactWarnings", () => {
     vi.stubEnv("NODE_ENV", "production");
     vi.resetModules();
     const prod = await import("../src/debugsy-react/react-capture");
+    const listen = vi.spyOn(window, "addEventListener");
     prod.captureReactWarnings(true);
+    expect(listen).not.toHaveBeenCalled();
     expect(console.error).toBe(pageError);
     expect(console.warn).toBe(pageWarn);
     expect(prod.isCapturingReactWarnings()).toBe(false);
