@@ -4,7 +4,7 @@
  * Modules that ship with debugsy itself — always registered,
  * independent of any consuming application.
  *
- * - system: debugsy self-diagnostics, an errors channel, health
+ * - system: debugsy self-diagnostics, errors, React's warnings, health
  * - perf:   performance monitoring and React dependency tracking
  */
 
@@ -28,9 +28,40 @@ const SYSTEM_MODULE: DebugModuleDef = {
     errors: {
       emoji: "💥",
       label: "Errors",
-      // A channel for the app's own error logs: debugsy doesn't listen for
-      // uncaught errors or unhandled rejections.
-      description: 'Errors your app logs here: dsy.error("errors", …)',
+      description:
+        'Uncaught errors and unhandled rejections while captureReactWarnings(true) is on, and errors your app logs here: dsy.error("errors", …)',
+      tags: {
+        uncaught: {
+          icon: "💥",
+          description: "An uncaught error (a window error event)",
+        },
+        "unhandled-rejection": {
+          icon: "⏳",
+          description: "A promise rejected with no handler",
+        },
+      },
+    },
+    react: {
+      emoji: "⚛️",
+      label: "React",
+      description:
+        "React's own render warnings and errors while captureReactWarnings(true) is on: setState while rendering another component, too many re-renders, maximum update depth",
+      tags: {
+        "update-while-rendering": {
+          icon: "✍️",
+          description:
+            "Cannot update a component while rendering a different component: setState during render",
+        },
+        "too-many-re-renders": {
+          icon: "🔁",
+          description: "Too many re-renders: setState during render on every render",
+        },
+        "max-update-depth": {
+          icon: "♾️",
+          description:
+            "Maximum update depth exceeded: setState in an effect or componentDidUpdate on every update",
+        },
+      },
     },
     health: {
       emoji: "🏥",
