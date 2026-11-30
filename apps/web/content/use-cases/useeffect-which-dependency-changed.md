@@ -248,7 +248,7 @@ The page on [why a component re-rendered](/use-cases/why-did-this-component-rend
 
 ## Does useEffect deep-compare its dependencies?
 
-No. The `useEffect` reference says React compares each dependency with its previous value using `Object.is`, and it lists no setting for another comparison. A new object with the same contents is a change.
+No. The `useEffect` reference says React compares each dependency with its previous value using `Object.is`, and it lists no setting for another comparison. A new object with the same contents is a change. {{live:/blog/useeffect-not-running}}An object or array edited in place has the opposite result, no change at all, which is one reason for a [useEffect that doesn't run](/blog/useeffect-not-running).{{/live}}
 
 If you can't get rid of the object, you can compare by content instead. Each way has a cost.
 
