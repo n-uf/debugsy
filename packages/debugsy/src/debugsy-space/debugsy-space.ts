@@ -5,6 +5,7 @@ import {
 } from "../debugsy-cli/cli-interface";
 import { notifySubscribers } from "../debugsy-logs/hooks/debugsy-notifications";
 import { captureHealthSnapshot as captureHealthSnapshotCore } from "../debugsy-logs/logic/health-snapshot";
+import { isDevelopment } from "../shared/dev-mode";
 import { registerSuperjsonCustomSerializers } from "../shared/superjson-config";
 import {
   getDebugPointEmoji,
@@ -20,13 +21,7 @@ import {
 import { getAllPointKeys, isKnownPoint } from "../config";
 import { applyConsole, consoleExposed, readSpace, rememberConsoleExposed, writeSpace } from "./space-holder";
 
-const IS_DEVELOPMENT = (() => {
-  try {
-    return process.env.NODE_ENV !== "production";
-  } catch {
-    return false; // no bundler-provided process.env
-  }
-})();
+const IS_DEVELOPMENT = isDevelopment();
 
 /** Unknown point keys already warned about: each warns once */
 const warnedUnknownPoints = new Set<string>();
