@@ -323,7 +323,7 @@ The other lever is `key`. The Preserving and Resetting State page says a differe
 
 That isn't a re-render of the same component. When the key changes, React recreates `Chat` from scratch, including any state in the tree below it. Use it when you want a reset.
 
-What you can't do is make React render "just because". A component's output follows its props, state and context, so one of those has to change.
+What you can't do is make React render "just because". A component's output follows its props, state and context, so one of those has to change. {{live:/blog/react-component-not-rerendering}}If you meant to change one of them and the screen stayed the same, work through the causes of a [React component not rerendering when state changes](/blog/react-component-not-rerendering).{{/live}}
 
 ## Summary table: what re-renders what
 
