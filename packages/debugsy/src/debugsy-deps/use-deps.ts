@@ -24,12 +24,21 @@
  * - Unstable prop changes
  */
 
-import { useEffect, useRef } from "react";
+import { useCallback, useEffect, useRef } from "react";
+import {
+  isHighlightOn,
+  isHighlightTracked,
+  queueFlash,
+  recordChangedKeys,
+  releaseNode,
+  trackHighlightName,
+} from "../debugsy-highlight/highlight-overlay";
 import {
   enterRenderPhase,
   exitRenderPhase,
 } from "../debugsy-logs/hooks/debugsy-notifications";
 import { setDebugDisplayContent } from "../shared/debug-display-state";
+import { isDevelopment } from "../shared/dev-mode";
 import {
   DEPS_CONFIG_DEFAULTS,
   getMountRateSeverity,
@@ -267,12 +276,42 @@ export interface RenderTrackerOptions {
   onExcessiveRenders?: (info: RenderRateInfo) => void;
   /** Callback for excessive mount events */
   onExcessiveMounts?: (info: MountRateInfo) => void;
+  /**
+   * Flash an outline on this component's node at each committed render, labelled with the instance's render
+   * count and, when `useWhyDidYouUpdate` with the same name found changes in that commit, the keys that changed
+   * (`Card ×7 · onClick, items`). Put the returned `highlightRef` on the node. Development only; all highlights
+   * follow `highlightRenders(on)` (on by default) and the panel's Flash word. Default: false.
+   */
+  highlight?: boolean;
 }
+
+/** A callback ref: put it on the element whose box the highlight outlines */
+export type HighlightRef = (node: Element | null) => void;
 
 // Combined lifecycle information returned by useRenderTracker
 export interface ComponentLifecycleInfo {
   render: RenderRateInfo;
   mount: MountRateInfo;
+  /**
+   * The ref for `highlight: true`: `<div ref={highlightRef}>`. Stable for the instance's lifetime. Does nothing
+   * without `highlight: true` or in a production build.
+   */
+  highlightRef: HighlightRef;
+}
+
+/** highlightRef where nothing is highlighted */
+const NO_HIGHLIGHT: HighlightRef = () => {};
+
+/** The keys whose values differ between two prop objects */
+function changedKeys(
+  previous: Record<string, any>,
+  current: Record<string, any>
+): string[] {
+  const keys: string[] = [];
+  for (const key of Object.keys({ ...previous, ...current })) {
+    if (previous[key] !== current[key]) keys.push(key);
+  }
+  return keys;
 }
 
 /**
@@ -343,9 +382,25 @@ export function useWhyDidYouUpdate(
     changeTypes: [],
     frequentChangeTypes: [],
   });
+  // Props at the last commit, for the render highlight's label (kept apart
+  // from previousProps: it follows every commit, not the deps throttle)
+  const highlightProps = useRef<Record<string, any> | undefined>(undefined);
 
   // ✅ RULES OF HOOKS FIX: useEffect MUST always be called - move conditions inside
   useEffect(() => {
+    // The render highlight names what changed, whether or not the
+    // dependencies point logs it
+    // (props are kept while highlights are on, so the first commit after a
+    // tracker of this name mounts can already name its changes)
+    if (props && typeof props === "object" && isHighlightOn()) {
+      if (highlightProps.current !== undefined && isHighlightTracked(name)) {
+        recordChangedKeys(name, changedKeys(highlightProps.current, props));
+      }
+      highlightProps.current = props;
+    } else {
+      highlightProps.current = undefined;
+    }
+
     // Get current deps state inside effect
     const depsState = getDepsSettings();
 
@@ -481,6 +536,37 @@ export function useRenderTracker(
       options.mountThreshold ?? DEPS_CONFIG_DEFAULTS.mountRateDefaultThreshold,
     isExcessive: false,
     alertsTriggered: 0,
+  });
+
+  // Render highlight: the node to outline, the instance's committed renders,
+  // and the render whose commit last flashed (Strict Mode runs a mount's
+  // effects twice for one commit: that's one render, not two)
+  const highlight = options.highlight === true && isDevelopment();
+  const highlightNode = useRef<Element | null>(null);
+  const highlightCommits = useRef(0);
+  const flashedRender = useRef<object | null>(null);
+  const thisRender = highlight ? {} : null;
+  const highlightRef = useCallback<HighlightRef>((node) => {
+    const previous = highlightNode.current;
+    if (previous && previous !== node) releaseNode(previous);
+    highlightNode.current = node;
+  }, []);
+
+  // Names under which useWhyDidYouUpdate compares props for the label
+  useEffect(() => {
+    if (!highlight) return;
+    return trackHighlightName(componentName);
+  }, [highlight, componentName]);
+
+  // Flash at each commit
+  useEffect(() => {
+    if (!highlight || thisRender === null || flashedRender.current === thisRender) {
+      return;
+    }
+    flashedRender.current = thisRender;
+    highlightCommits.current += 1;
+    const node = highlightNode.current;
+    if (node) queueFlash(node, componentName, highlightCommits.current);
   });
 
   // Track remounts of this component name
@@ -679,6 +765,7 @@ export function useRenderTracker(
     return {
       render: renderInfo.current,
       mount: mountInfo.current,
+      highlightRef: highlight ? highlightRef : NO_HIGHLIGHT,
     };
   } else {
     // Backward compatibility: return just render info

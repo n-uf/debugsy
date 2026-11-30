@@ -32,10 +32,14 @@ export {
   useWhyDidYouUpdate,
   type ComponentLifecycleInfo,
   type DependencyChangeInfo,
+  type HighlightRef,
   type MountRateInfo,
   type RenderRateInfo,
   type RenderTrackerOptions,
 } from "./src/debugsy-deps";
+
+// === RENDER HIGHLIGHT ===
+export { highlightRenders } from "./src/debugsy-highlight";
 
 // === DEBUG LOGGING SYSTEM ===
 export {
