@@ -427,7 +427,7 @@ export const todoStore = {
 };
 ```
 
-Read it with `useSyncExternalStore`, passing `todoStore.subscribe` and `todoStore.getSnapshot`. In our run, `addBroken` notified the subscriber and the screen stayed the same. `addFixed` updated it.
+Read it with `useSyncExternalStore`, passing `todoStore.subscribe` first and `todoStore.getSnapshot` second. In our run, `addBroken` notified the subscriber and the screen stayed the same. `addFixed` updated it.
 
 Don't fix this by building a fresh array inside `getSnapshot`. The page says repeated calls must return the same value while the store is unchanged, or you get a loop. Create the new value when the data changes. And a module variable that a component reads with no subscription at all won't render anything when it changes.
 
