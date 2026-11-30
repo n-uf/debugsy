@@ -216,7 +216,13 @@ export function DebugPanel() {
 }
 ```
 
-With debugsy 26.11.7, the broken `Cart` produced one `warn` entry under the built-in `react` point, which opting in switches on. Its line is debugsy's short form, `Cannot update CheckoutPage while rendering Cart`, and its data holds both names, a count and React's full message. React's own `console.error` call still ran first, with the same four arguments, and debugsy then echoed its line with `console.log`.
+With debugsy 26.11.7, the broken `Cart` produced one `warn` entry under the built-in `react` point, which opting in switches on. Its line is debugsy's short form:
+
+```text
+Cannot update CheckoutPage while rendering Cart
+```
+
+Its data holds both names, a count and React's full message. React's own `console.error` call still ran first, with the same four arguments, and debugsy then echoed its line with `console.log`.
 
 A repeat with the same two names raises the count instead of adding an entry. React had printed the message once for `Cart` and didn't again, so the count stayed at 1 through more renders and a remount. When we sent the same arguments to `console.error` twice more ourselves, there was still one entry, now ending in `(×3)`.
 

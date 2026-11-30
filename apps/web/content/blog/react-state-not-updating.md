@@ -242,7 +242,7 @@ setForm((f) => ({ ...f, first: "Ada" }));
 setForm((f) => ({ ...f, last: "Lovelace" }));
 ```
 
-When both fields change at the same moment, a single `setForm({ ...form, first: "Ada", last: "Lovelace" })` works too.
+When both fields change at the same moment, a single `setForm` call that spreads `form` once and sets both `first` and `last` works too.
 
 An updater doesn't make your variable current. We logged `count` after the three functional calls and got 0. It also isn't a place to run side effects: react.dev says updaters must be pure, and that Strict Mode calls them twice in development. A request sent from inside one is in the wrong place.
 
