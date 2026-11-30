@@ -251,7 +251,7 @@ Put `highlightRef` on the component's element. Each committed render flashes an 
 
 With the broken parent, our run's label read `PriceTag ×1` at mount, then `×2 · format` through `×4 · format` over three input events, with no DOM change on `<b>`. With `USD`, no new label followed the mount. The label named `format` with the `dependencies` debug point off and no panel mounted. We read the labels from the DOM in happy-dom, which does no layout, so we gave elements a made-up size; we didn't try a browser. `highlightRenders(false)` or the panel's **Flash** word turns highlights off.
 
-With the extension, the DevTools setting needs no code change, so it's the simpler first look. debugsy needs `useRenderTracker` and the ref in each component you choose; without the ref there's no outline, and the label can't name a prop you didn't pass to `useWhyDidYouUpdate`. Changed props are matched by component name, so same-named instances that render together share them: when one of three `Row`s changed, all three labels named its prop. It's development only, and our production-build run made no highlight layer.
+With the extension, the DevTools setting needs no code change, so it's the simpler first look. debugsy needs `useRenderTracker` and the ref in each component you choose; without the ref there's no outline, and the label can't name a prop you didn't pass to `useWhyDidYouUpdate`. Changed props are matched by component name, so same-named instances that render together share them: when one of three `Row`s changed, all three labels named its prop. The highlight is development only: our production-build run made no highlight layer.
 
 ## Which value changed?
 
