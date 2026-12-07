@@ -23,8 +23,8 @@ faq:
     a: "Yes. React compares it by reference with Object.is, so a function declared in the component counts as changed every render, re-running the effect. React's reference says creating it isn't the problem, using it as a dependency is. Declare it inside the effect, move it out if it uses no reactive values, or as a last resort wrap it in useCallback."
   - q: "Why does an object in the dependency array make my effect run on every render?"
     a: "Object.is treats two separately created objects as different, even when their contents match. An object created during render is a new object on every render, so React sees a changed dependency each time. Create the object inside the effect, depend on its primitive values, or memoize it with useMemo."
-  - q: "Is it okay to disable the exhaustive-deps lint rule?"
-    a: "No. React's docs say that suppressing it lies to React about which values the effect depends on, and recommend treating the lint error as a compilation error. If the dependency the rule asks for makes the effect run too often, change the code (move the value inside the effect, use an updater function or an Effect Event), not the array."
+  - q: "How do I stop the exhaustive-deps rule making my effect run too often?"
+    a: "If the dependency the rule asks for makes the effect run too often, change the code, not the array: move the value inside the effect, use an updater function or an Effect Event. React's docs say that suppressing the rule lies to React about which values the effect depends on, and recommend treating the lint error as a compilation error."
 sources:
   - title: "React: useEffect"
     url: "https://react.dev/reference/react/useEffect"
