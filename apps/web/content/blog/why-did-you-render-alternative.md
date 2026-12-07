@@ -17,7 +17,7 @@ faq:
   - q: "Does why-did-you-render work with React 19?"
     a: "Yes. Its README says the latest version was tested with React 19 only, and the npm package lists a react ^19 peer dependency. For React 18 the README points to its v8 readme, for React 16 and 17 to v7. It also says the library wasn't tested with the React Compiler and its author believes the two are incompatible."
   - q: "Does why-did-you-render work with Next.js?"
-    a: "It can. The README gives only Babel settings, and its Next.js example link returns a 404. Next.js's docs say it detects jsxImportSource in tsconfig.json, and on 2026-11-03 we ran the library that way in a Next.js 16.4.5 dev app (App Router), where it logged re-renders. A Babel config also works but opts out of the Next.js Compiler, its docs say."
+    a: "It can. The README gives only Babel settings, and its Next.js example link returns a 404 today. Next.js's docs say it detects jsxImportSource in tsconfig.json, and on 2026-11-03 we ran the library that way in a Next.js 16.4.5 dev app (App Router), where it logged re-renders. A Babel config works but opts out of the Next.js Compiler, Next.js's docs say."
   - q: "Does why-did-you-render work with Vite?"
     a: "Its README has no Vite section. The @vitejs/plugin-react README documents a jsxImportSource option, and with it set to the library's package name we got why-did-you-render logs in a Vite 8.3.5 dev app with React 19.3.1 on 2026-11-03. Load the library only in development, as the Vite example in this article does, or its code ends up in your production bundle."
   - q: "Is there a why-did-you-render for hooks?"

@@ -20,7 +20,7 @@ faq:
   - q: "How do I use the React DevTools Profiler?"
     a: "Open the Profiler tab, press record (tooltip \"Start profiling - ⌘E\" on a Mac, Ctrl+E elsewhere), do what you're measuring, and press it again. Pick a commit and a view, Flamegraph or Ranked. To see why a component rendered, first tick \"Record why each component rendered while profiling\" in the Profiler settings (labels from the DevTools source, checked 2026-11-03)."
   - q: "Why is the React DevTools Components tab not showing?"
-    a: "Causes in its docs: the page doesn't use React, React can't communicate with the devtools, or it runs from a file:// URL. The popup says \"This page doesn’t appear to be using React.\" For local files in Chrome, tick \"Allow access to file URLs\"; for an iframe or other unusual setup, try the standalone react-devtools app."
+    a: "The README says it won't show if the page doesn't use React or React can't communicate with the devtools; with no React, the popup says \"This page doesn’t appear to be using React.\" For a file:// URL in Chrome, tick \"Allow access to file URLs\". For an iframe or other unusual setup, the README suggests the standalone react-devtools app."
   - q: "Can I edit state and props in React DevTools?"
     a: "Yes. Select a component, click a value under props or hooks and type a new one. The field wants valid JSON (its placeholder says \"Enter valid JSON\"). Enter applies it and Escape resets it. The change affects the running page only, not your source file."
   - q: "Why doesn't the Profiler show why a component rendered?"

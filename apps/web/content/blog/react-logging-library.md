@@ -16,7 +16,7 @@ takeaways:
   - "debugsy keeps debug points you toggle in an in-page panel. It sends nothing anywhere."
 faq:
   - q: "What is the best React logging library?"
-    a: "There's no single best one: the libraries solve different problems. Plain console is enough for a small app. debug suits switching one area on by name, loglevel levels that persist, and pino or consola log objects you route to your own code. An error-reporting service covers errors in your users' browsers; the loggers don't on their own."
+    a: "There's no single best one: the libraries solve different problems. Plain console is enough for a small app. debug suits switching one area on by name, loglevel suits levels that persist, and pino or consola suit log objects you route to your own code. An error-reporting service covers errors in your users' browsers, which none of the loggers do alone."
   - q: "Should I use console.log in production?"
     a: "Not for debugging noise: anyone who opens the console can read it. Next.js's compiler can remove console calls at build time, with an exclude option to keep console.error. loglevel's README says it filters to warn level by default, to keep a live site clean. debugsy doesn't remove itself from production builds, so guard its import or mount."
   - q: "How do I turn logs on and off in the browser?"
