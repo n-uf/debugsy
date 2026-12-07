@@ -1,7 +1,7 @@
 import Link from "next/link";
 import type React from "react";
 import { entriesOf, liveSections } from "./_content/content";
-import { jsonLdHtml } from "./_content/jsonld";
+import { faqText, jsonLdHtml } from "./_content/jsonld";
 import { DebugsyLookMounted } from "./_components/debugsy-look-mounted";
 import { HeroTerminal } from "./_components/hero-terminal";
 import { Tok } from "./_components/tok";
@@ -65,8 +65,8 @@ const STRUCTURED_DATA = {
       "@id": `${SITE_URL}/#faq`,
       mainEntity: HOME_FAQ.map((f) => ({
         "@type": "Question",
-        name: f.q,
-        acceptedAnswer: { "@type": "Answer", text: plainAnswer(f.a) },
+        name: faqText(f.q),
+        acceptedAnswer: { "@type": "Answer", text: faqText(plainAnswer(f.a)) },
       })),
     },
   ],

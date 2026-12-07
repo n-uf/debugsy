@@ -24,6 +24,15 @@ function breadcrumbs(items: readonly { name: string; path: string }[]): Node {
   };
 }
 
+/**
+ * A FAQ question or answer for `Question.name` / `Answer.text`. Google reads that text as HTML, so a component
+ * name such as `<DebugsyLook />` left raw would be taken for a tag and dropped ("mount , from a client
+ * component"); escaped, it stays the words the page shows.
+ */
+export function faqText(text: string): string {
+  return text.replace(/</g, "&lt;").replace(/>/g, "&gt;");
+}
+
 /** One page's graph: the n-uf node itself, the website, the page (Article or WebPage), its breadcrumbs and FAQ. */
 export function entryGraph(e: Entry, imageUrl: string): Node {
   const url = absoluteUrl(e.path);
@@ -50,8 +59,8 @@ export function entryGraph(e: Entry, imageUrl: string): Node {
     "@id": `${url}#faq`,
     mainEntity: e.faq.map((f) => ({
       "@type": "Question",
-      name: f.q,
-      acceptedAnswer: { "@type": "Answer", text: f.a },
+      name: faqText(f.q),
+      acceptedAnswer: { "@type": "Answer", text: faqText(f.a) },
     })),
   };
   return {
