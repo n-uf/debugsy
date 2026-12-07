@@ -23,8 +23,8 @@ faq:
     a: "No. VS Code's browser-debugging page says the Debug: Open Link command asks for a URL, opens it and attaches the debugger, using Edge if it's your default browser and otherwise Chrome. A launch.json is worth writing once you want the same setup every time, and it's also how you attach to a browser you started yourself with --remote-debugging-port."
   - q: "Why does my breakpoint hit twice in React?"
     a: "In development, Strict Mode calls your component function twice to find impure code, and react.dev's StrictMode page lists the functions you pass to useState, useMemo and useReducer, and set functions, as called twice too. It also runs one extra setup and cleanup cycle for every Effect on mount. Code inside event handlers is not doubled, and none of this happens in a production build."
-  - q: "How do I debug a Next.js app in VS Code?"
-    a: "Follow the Next.js debugging guide, which gives a .vscode/launch.json with separate configurations for server-side, client-side and full-stack debugging. A Next.js app has server code that a browser launch configuration can't reach, so the Vite setup in this article covers only the client side."
+  - q: "Does the Vite setup in this article work for a Next.js app?"
+    a: "No, not on its own. A Next.js app has server code that a browser launch configuration can't reach, so the Vite setup in this article covers only the client side. The Next.js debugging guide gives a .vscode/launch.json with separate configurations for server-side, client-side and full-stack debugging; follow that one."
 sources:
   - title: "Browser debugging in VS Code (Visual Studio Code docs)"
     url: "https://code.visualstudio.com/docs/nodejs/browser-debugging"
