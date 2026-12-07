@@ -15,7 +15,7 @@ takeaways:
   - "debugsy's useWhyDidYouUpdate doesn't read your dependency array. You pass the values, it compares each key by reference with the previous render and logs the keys that changed."
 faq:
   - q: "Why does my useEffect run twice?"
-    a: "In development, most likely Strict Mode. React's useEffect page says that with Strict Mode on, React runs setup and cleanup one extra time before the actual setup, to check that your cleanup undoes what the setup did. If the effect keeps running on later renders too, either the array is missing or a dependency is changing: compare the array between two renders."
+    a: "In development, most likely Strict Mode. React's useEffect page says with Strict Mode on, React runs setup and cleanup one extra time before the actual setup, to check your cleanup undoes what the setup did. If it keeps running on later renders too, the array is missing or a dependency is changing: compare the array between two renders."
   - q: "How does React compare useEffect dependencies?"
     a: "Each dependency is compared with its previous value using Object.is. For objects and functions that means identity: a new object is different from the old one even with the same contents. MDN's Object.is page adds the two cases where it differs from ===: NaN equals NaN, and +0 does not equal -0."
   - q: "Can useEffect deep-compare an object?"
@@ -23,7 +23,7 @@ faq:
   - q: "How do I see which dependency changed without a library?"
     a: "Log the dependency array on every render, store two of the logged arrays as global variables in the browser console and compare them with Object.is, as react.dev's useEffect page describes. Or keep the previous array in a ref and log the items that differ, as the hook on this page does."
   - q: "Does debugsy read my dependency array?"
-    a: "No. useWhyDidYouUpdate takes an object of the values you want watched, compares each key with the previous render by reference and logs the keys that changed. To watch an effect, pass the same values you list in its array."
+    a: "No. useWhyDidYouUpdate takes an object of the values you want watched, compares each key with the previous render by reference and logs the keys that changed. It doesn't know whether your effect ran. To watch an effect, pass the same values you list in its array."
 sources:
   - title: "useEffect (react.dev)"
     url: "https://react.dev/reference/react/useEffect"

@@ -16,7 +16,7 @@ takeaways:
   - "debugsy's useWhyDidYouUpdate logs a context value as changed only if you pass it in. It logs and never stops a render."
 faq:
   - q: "Does React context re-render all child components?"
-    a: "No, only the components that read the context. The useContext page says React re-renders the children that use a particular context, starting from the provider that receives a different value. A component that doesn't call useContext for it isn't re-rendered by the change, as long as the provider receives its children as a prop and not as JSX it creates itself."
+    a: "No, only the components that read the context. The useContext page says React re-renders the children that use a particular context, starting from the provider that receives a different value. A component that doesn't call useContext for it isn't re-rendered by the change, provided the provider gets its children as a prop, not as JSX it creates itself."
   - q: "Does memo prevent a context re-render?"
     a: "No. The useContext page says skipping re-renders with memo doesn't stop children from receiving fresh context values, and the memo page says a memoized component still re-renders when a context it uses changes. To limit it, read the context in an outer component and pass the part you need to a memoized child as a prop."
   - q: "Why does my context re-render when the value hasn't changed?"

@@ -22,7 +22,7 @@ faq:
   - q: "How do I step through React code in VS Code?"
     a: "Create .vscode/launch.json with a chrome or msedge configuration, set url to your dev server and webRoot to ${workspaceFolder}, start the dev server and press F5. VS Code's React tutorial says you can then step through your source with F10, inspect variables and see the call stack. Conditional breakpoints and logpoints are in the editor margin's context menu."
   - q: "How do I find which component threw an error?"
-    a: "Read the component stack. An error boundary's componentDidCatch receives info.componentStack, which holds the component that threw and its parents' names and source locations. In production those names are minified, and React's Component page says you decode them with source maps like any JavaScript stack. In development, React also prints a warning, 'An error occurred in the <Name> component', for an uncaught error."
+    a: "Read the component stack. An error boundary's componentDidCatch receives info.componentStack, holding the component that threw and its parents' names and source locations. In production those names are minified; React's Component page says to decode them with source maps like any JavaScript stack. In development, React prints a warning, 'An error occurred in the <Name> component', for an uncaught error."
   - q: "What does a minified React error mean?"
     a: "It's a production error with the text left out to save bytes, such as 'Minified React error #31'. The message links to react.dev/errors/31, which shows the original text, and the link's args[] parameters carry the values that fill its %s placeholders. react.dev recommends reproducing it in a development build to debug it."
 sources:

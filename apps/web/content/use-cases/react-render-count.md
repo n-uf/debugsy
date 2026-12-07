@@ -15,7 +15,7 @@ takeaways:
   - "A count is a pointer, not a verdict: run the same interaction before and after a fix and compare."
 faq:
   - q: "How do I count renders in React?"
-    a: "Record the interaction in the React DevTools Profiler, or keep a counter in a useRef and increment it in an effect with no dependency array. React's useEffect page says such an Effect re-runs after every commit, so the ref counts committed renders. Don't increment it in the component body: the useRef page says not to read or write ref.current during rendering."
+    a: "Record the interaction in the React DevTools Profiler, or keep a counter in a useRef, incremented in an effect with no dependency array. React's useEffect page says such an Effect re-runs after every commit, so the ref counts committed renders. Don't increment it in the body: the useRef page says not to read or write ref.current during rendering."
   - q: "Does React DevTools show how many times a component rendered?"
     a: "Not as one number. In a recorded Profiler session, select the component and its details list every commit it rendered in under \"Rendered at:\", or say \"Did not render on the client during this profiling session.\" Count the entries. It covers only the session you recorded (labels from the DevTools source on GitHub, checked 2026-11-03)."
   - q: "Why is my render count doubled in development?"
