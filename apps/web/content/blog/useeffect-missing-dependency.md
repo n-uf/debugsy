@@ -24,7 +24,7 @@ faq:
   - q: "Can I disable the exhaustive-deps rule for one effect?"
     a: "You can, but react.dev advises against it. Its Removing Effect Dependencies page says suppressing the linter means you lie to React about what the effect depends on, and recommends treating the lint error as a compilation error. Its timer example shows the result: the effect keeps using the first render's function, so the counter stays stuck at 1."
   - q: "Why does adding the missing dependency make my effect run on every render?"
-    a: "Because the dependency is an object or function created during render, and React compares dependencies with Object.is, each new one counts as different whatever is inside, so the rule reports they change every render. Declare it inside the effect, move it outside the component, depend on its primitive values, or as a last resort wrap it in useMemo or useCallback."
+    a: "Because the dependency is an object or function created during render. React compares dependencies with Object.is, so each new one counts as different whatever is inside, and the rule reports it changes every render. Declare it inside the effect, move it outside the component, depend on its primitive values, or as a last resort wrap it in useMemo or useCallback."
 sources:
   - title: "eslint-plugin-react-hooks: ExhaustiveDeps.ts (react/react, GitHub)"
     url: "https://github.com/react/react/blob/main/packages/eslint-plugin-react-hooks/src/rules/ExhaustiveDeps.ts"
