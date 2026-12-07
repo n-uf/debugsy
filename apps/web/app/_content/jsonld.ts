@@ -30,7 +30,7 @@ function breadcrumbs(items: readonly { name: string; path: string }[]): Node {
  * component"); escaped, it stays the words the page shows.
  */
 export function faqText(text: string): string {
-  return text.replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  return text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 }
 
 /** One page's graph: the n-uf node itself, the website, the page (Article or WebPage), its breadcrumbs and FAQ. */
