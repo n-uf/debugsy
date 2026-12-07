@@ -21,8 +21,8 @@ faq:
     a: "Open the Profiler tab, press record (tooltip \"Start profiling - ⌘E\" on a Mac, Ctrl+E elsewhere), do what you're measuring, and press it again. Pick a commit and a view, Flamegraph or Ranked. To see why a component rendered, first tick \"Record why each component rendered while profiling\" in the Profiler settings (labels from the DevTools source, checked 2026-11-03)."
   - q: "Why is the React DevTools Components tab not showing?"
     a: "The README says it won't show if the page doesn't use React or React can't communicate with the devtools; with no React, the popup says \"This page doesn’t appear to be using React.\" For a file:// URL in Chrome, tick \"Allow access to file URLs\". For an iframe or other unusual setup, the README suggests the standalone react-devtools app."
-  - q: "What can I type into a value field in React DevTools?"
-    a: "Valid JSON. Select a component, click a value under props or hooks and type a new one; the field's placeholder says \"Enter valid JSON\". Enter applies it and Escape resets it. The change affects the running page only, not your source file."
+  - q: "How do I change a prop in React DevTools?"
+    a: "Select the component, click the value under props and type a new one. The field wants valid JSON (its placeholder says \"Enter valid JSON\"). Enter applies it and Escape resets it. The page shows the new value with no reload, and your source file doesn't change. Hook values under hooks can be edited the same way."
   - q: "Why doesn't the Profiler show why a component rendered?"
     a: "Because the reason is only recorded when \"Record why each component rendered while profiling\" was ticked before you recorded. Tick it in the Profiler settings, record again, and select the component: the sidebar then has a \"Why did this render?\" section. A recording made without the setting has no reasons to show."
 sources:

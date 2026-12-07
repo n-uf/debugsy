@@ -21,8 +21,8 @@ faq:
     a: "Not for the component tree, by the pages we read. React Developer Tools comes in three forms (browser extension, standalone app, React Native DevTools); use another if the extension isn't available. React Scan, why-did-you-render, React Render Tracker and debugsy each add render information, though React Render Tracker calls itself a complement to React DevTools and debugsy doesn't replace it."
   - q: "What is React Scan?"
     a: "React Scan automatically detects performance issues in a React app and highlights the components to optimize, says its README. You add it with a script tag, the react-scan package (npx -y react-scan@latest init sets it up) or a browser extension. It's MIT licensed; its README now opens with a note recommending React Doctor, a separate tool."
-  - q: "What does the Next.js debugging guide cover?"
-    a: "Three routes: VS Code with a .vscode/launch.json file, Chrome or Firefox DevTools for client code, and the --inspect flag on the dev server for server code. It says both frontend and backend code get full source maps. For React-specific inspection it points to the React Developer Tools extension."
+  - q: "What tools does Next.js recommend for debugging?"
+    a: "Its debugging guide names the VS Code debugger, Chrome DevTools and Firefox DevTools, with full source maps for frontend and backend code, and says any debugger that can attach to Node.js works too. For VS Code it gives a .vscode/launch.json with server-side, client-side and full-stack configurations. For React-specific inspection it points to the React Developer Tools extension."
   - q: "Does React DevTools work in production builds?"
     a: "The extension still shows its tabs there, going by its own popup in React's repository: on a page using the production build of React, it says the Components and Profiler tabs will appear. React's DevTools page on react.dev doesn't cover production builds. React Render Tracker's README says, for its own tool, that a production build captures less data."
 sources:
