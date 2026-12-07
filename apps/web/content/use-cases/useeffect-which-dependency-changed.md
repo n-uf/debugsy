@@ -15,7 +15,7 @@ takeaways:
   - "debugsy's useWhyDidYouUpdate doesn't read your dependency array. You pass the values, it compares each key by reference with the previous render and logs the keys that changed."
 faq:
   - q: "How do I tell Strict Mode's extra run from a changing dependency?"
-    a: "If it keeps running on later renders, the array is missing or a dependency is changing: compare the array between two renders. An extra run in development is most likely Strict Mode: React's useEffect page says Strict Mode makes React run setup and cleanup one extra time before the actual setup, to check your cleanup undoes what the setup did."
+    a: "If the effect keeps running on later renders, the array is missing or a dependency changes: compare the array between two renders. An extra run in development is most likely Strict Mode: React's useEffect page says Strict Mode makes React run setup and cleanup one extra time before the actual setup, to check your cleanup undoes what the setup did."
   - q: "How does React compare useEffect dependencies?"
     a: "Each dependency is compared with its previous value using Object.is. For objects and functions that means identity: a new object is different from the old one even with the same contents. MDN's Object.is page adds the two cases where it differs from ===: NaN equals NaN, and +0 does not equal -0."
   - q: "Can useEffect deep-compare an object?"
