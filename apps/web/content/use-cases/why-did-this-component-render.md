@@ -13,8 +13,8 @@ takeaways:
   - "The React DevTools Profiler can record why each component rendered, but only for a session you record, and it doesn't show where the new value was created."
   - "debugsy's useWhyDidYouUpdate logs which keys of an object you pass changed between renders. It sees only the values you pass in."
 faq:
-  - q: "What causes a React component to re-render?"
-    a: "A component renders again when its own state is updated, when an ancestor's state is updated, or when a context it reads gets a different value. React's Render and Commit page names the state update as the trigger; by default React then renders every component nested inside the one that updated. The useContext page adds that components reading a context re-render when the provider's value changes, compared with Object.is."
+  - q: "Why did my component render again?"
+    a: "Its own or an ancestor's state was updated, or a context it reads got a different value. React's Render and Commit page names the state update as the trigger; by default React then renders every component nested inside the updated one. The useContext page adds that components reading a context re-render when the provider's value changes, compared with Object.is."
   - q: "Does a component re-render when its parent re-renders?"
     a: "Yes, by default. React renders everything nested inside the component whose state changed, whether or not the props changed. Wrapping a child in memo lets it skip that when its props are equal under Object.is, though React's memo page calls this a performance optimization, not a guarantee. The child still re-renders for its own state or for a context it uses."
   - q: "Why does my component render twice in development?"
