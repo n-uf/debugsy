@@ -16,13 +16,13 @@ takeaways:
   - "debugsy keeps debug points you toggle in an in-page panel. It sends nothing anywhere."
 faq:
   - q: "What is the best React logging library?"
-    a: "There isn't one best choice, because the libraries solve different problems. Plain console is enough for a small app. debug fits when you want to switch one area on by name, loglevel when you want levels that persist, and pino or consola when you want log objects you can route to your own code. An error-reporting service covers errors in your users' browsers, which none of the loggers do on their own."
+    a: "There's no single best one: the libraries solve different problems. Plain console is enough for a small app. debug suits switching one area on by name, loglevel levels that persist, and pino or consola log objects you route to your own code. An error-reporting service covers errors in your users' browsers; the loggers don't on their own."
   - q: "Should I use console.log in production?"
-    a: "Not for debugging noise, because anyone who opens the console can read it. Next.js's compiler can remove console calls at build time, and its docs show an exclude option to keep console.error. loglevel's README says its logging is filtered to warn level by default to keep a live site clean. debugsy doesn't remove itself from production builds, so guard its import or mount yourself."
+    a: "Not for debugging noise: anyone who opens the console can read it. Next.js's compiler can remove console calls at build time, with an exclude option to keep console.error. loglevel's README says it filters to warn level by default, to keep a live site clean. debugsy doesn't remove itself from production builds, so guard its import or mount."
   - q: "How do I turn logs on and off in the browser?"
     a: "With debug, set localStorage.debug in the console and reload. With loglevel, call setLevel, which saves the level in localStorage, or in a cookie if localStorage isn't available. debugsy has a toggle per debug point in its panel and window.debugsy.enable(\"cart\") in the console, and keeps that choice in localStorage. pino's browser options have a disabled flag."
   - q: "Can I log structured data in the browser console?"
-    a: "Yes. console.log accepts objects and shows them as expandable trees, console.table lays an object or array out as a table, and the %o and %O substitutions format objects. MDN notes that the console reads an object when you first view it, not when it was logged, so clone an object first if you'll change it afterwards. pino's browser option asObject logs a {msg, level, time} object instead of a string."
+    a: "Yes. console.log shows objects as expandable trees, console.table shows an object or array as a table, and %o and %O substitutions format objects. MDN notes the console reads an object when you first view it, not when it was logged; clone it if you'll change it. pino's browser option asObject logs a {msg, level, time} object, not a string."
   - q: "Does debugsy send logs to a server?"
     a: "No. debugsy isn't a remote logger. Its source makes no network requests: log entries stay in memory in the page (the last 10,000), and its settings are saved in localStorage. If you want logs or errors on a server, use pino's transmit option with your own endpoint, or an error-reporting service."
 sources:

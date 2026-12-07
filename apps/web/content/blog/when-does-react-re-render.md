@@ -16,7 +16,7 @@ takeaways:
   - "Inside StrictMode, development builds render each component an extra time to find impure code. To render again, change state; to reset a subtree, give it a new key."
 faq:
   - q: "What causes a React component to re-render?"
-    a: "A state update in the component itself, a parent that renders, a context it reads that gets a different value, or an external store it subscribes to with useSyncExternalStore that returns a different snapshot. React's Render and Commit page names the state update, in the component or one of its ancestors, as the trigger after the first render. The useContext and useSyncExternalStore pages describe the other two. A changed prop is not a separate cause."
+    a: "A state update in the component, a parent that renders, a context it reads that gets a different value, or a useSyncExternalStore store that returns a different snapshot. React's Render and Commit page names the state update as the trigger after the first render; the useContext and useSyncExternalStore pages describe the rest. A changed prop isn't a separate cause."
   - q: "Does React re-render when state changes?"
     a: "Yes, when the new state is different from the current one. If it is identical under an Object.is comparison, the useState page says React skips re-rendering the component and its children, though it may still need to call your component before skipping them. Mutating an object in state and passing the same object back counts as identical, so nothing renders."
   - q: "Does React re-render when props change?"

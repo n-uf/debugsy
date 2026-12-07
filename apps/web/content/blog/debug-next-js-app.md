@@ -22,7 +22,7 @@ faq:
   - q: "How do I run a Next.js app in debug mode?"
     a: "Pass --inspect to the dev server: npm run dev -- --inspect, or pnpm dev --inspect with pnpm. To pause before your code starts, use --inspect-brk, which Next.js's guide says has to be set through NODE_OPTIONS: NODE_OPTIONS=--inspect-brk next dev. The same goes for --inspect-wait."
   - q: "Why are my Next.js breakpoints not working?"
-    a: "A gray, hollow breakpoint in VS Code is unverified: VS Code says that happens when no source map exists or the map can't map between the source and the generated JavaScript. Hover it for the message, then run Debug: Diagnose Breakpoint Problems. Also check that you're debugging next dev, because Next.js disables browser source maps in production builds unless productionBrowserSourceMaps is on."
+    a: "A gray, hollow breakpoint is unverified. VS Code says that happens when no source map exists or the map can't map between the source and the generated JavaScript. Hover it for the message, then run Debug: Diagnose Breakpoint Problems. Also check you're debugging next dev: Next.js disables browser source maps in production builds unless productionBrowserSourceMaps is on."
   - q: "How do I debug Next.js in the browser?"
     a: "Run next dev, open the app, open Chrome DevTools and go to the Sources tab. Code that reaches a debugger statement pauses there, or press Ctrl+P (⌘+P on a Mac) to find a file and set a breakpoint by hand. Your files appear under paths that start with webpack://_N_E/./."
 sources:
