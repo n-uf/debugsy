@@ -6,7 +6,7 @@ mainKeyword: "useeffect infinite loop"
 kind: how-to
 published: 2026-12-07
 updated: 2026-12-07
-draft: true
+draft: false
 author: n-uf
 takeaways:
   - "In our runs with React 19.3.1, loops kept going by a set call made directly in useEffect logged a console error in development and nothing in production."
