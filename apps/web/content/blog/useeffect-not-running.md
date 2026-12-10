@@ -6,7 +6,7 @@ mainKeyword: "useeffect not running"
 kind: how-to
 published: 2026-12-10
 updated: 2026-12-10
-draft: true
+draft: false
 author: n-uf
 takeaways:
   - "React runs an effect after a commit. A component that never renders in the browser, or whose first render never commits, doesn't run its effects."
