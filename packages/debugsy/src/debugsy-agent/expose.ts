@@ -10,10 +10,9 @@
  * register twice. The first copy keeps it until it's switched off, from whichever copy; it reads the page's one log.
  */
 import { isDevelopment } from "../shared/dev-mode";
-import { AGENT_TOOLS } from "./agent-tools";
+import { agentTools } from "./agent-tools";
 import type { AgentAnswer } from "./agent-answer";
 
-const AGENT_KEY = Symbol.for("@n-uf/debugsy/agent");
 const DISCOVERY_EVENT = "devtoolstooldiscovery";
 
 interface AgentHolder {
@@ -23,7 +22,7 @@ interface AgentHolder {
 
 function holder(): AgentHolder {
   const page = globalThis as unknown as Record<symbol, AgentHolder | undefined>;
-  return (page[AGENT_KEY] ??= {});
+  return (page[Symbol.for("@n-uf/debugsy/agent")] ??= {});
 }
 
 /** The tool group, which answers only while `isExposed`: the client may keep it after exposeToAgents(false) */
@@ -49,7 +48,7 @@ function toolGroup(isExposed: () => boolean): object {
     description:
       "Reads the log of debugsy, the React debugging library in this page: why components re-rendered, what the app logged " +
       "and what React warned about. Read-only.",
-    tools: AGENT_TOOLS.map((tool) => ({ ...tool, execute: answering(tool.execute) })),
+    tools: agentTools().map((tool) => ({ ...tool, execute: answering(tool.execute) })),
   };
 }
 

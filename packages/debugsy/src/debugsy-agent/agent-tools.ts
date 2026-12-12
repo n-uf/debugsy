@@ -284,7 +284,12 @@ function status(): AgentAnswer {
 // The tools
 // =============================================================================
 
-export const AGENT_TOOLS: AgentTool[] = [
+/**
+ * Made when the app exposes them, not when the module loads: bundlers drop an unused function, but may keep a list
+ * whose texts are put together from variables, and everything it refers to. The same goes for the other files here:
+ * nothing at their top level calls anything. `scripts/check-dist.mjs` checks a production bundle for it.
+ */
+export const agentTools = (): AgentTool[] => [
   {
     name: "debugsy_why_rendered",
     description:
