@@ -112,13 +112,14 @@ within the month), the same scheme as `@n-uf/hypr-tiling`.
   highlight, `ownerStack`, warning capture and the agent tools are development
   only.
 - A static import of the panel behind a development check still ships it: the
-  package keeps its side effects. Measured on 26.11.7, in gzip level 9 of the
+  package keeps its side effects. Measured on 26.12.0, in gzip level 9 of the
   client JavaScript over the same app without debugsy: the panel behind such a
-  check adds 31 to 54 KB in Vite and Next.js (Turbopack and webpack); the hooks
-  and `dsy` add 17 to 18 KB from `/core` and 35 to 48 KB from the root. A
+  check adds 31 to 57 KB in Vite and Next.js (Turbopack and webpack); the hooks
+  and `dsy` add 19 to 20 KB from `/core` and 37 to 52 KB from the root. A
   dynamic `import()` behind the check adds 0 bytes in Vite and Next.js with
   `await import()` in a Server Component, and an alias of the hooks to a stub
-  about 70 bytes. The README has the snippets.
+  about 70 bytes. The README has the snippets. The hooks grew since 26.11.7,
+  when they added 17 to 18 KB from `/core` and 35 to 48 KB from the root.
 - Beside React Developer Tools 8.0.0 (Chrome for Testing 159, React 19.3.1,
   headless, 44 pairs of runs with and without the extension): the panel,
   highlights and captured warnings work, and the console output is unchanged.

@@ -173,8 +173,8 @@ passes values that change on every render keeps itself rendering, once per
 The rule: only a dynamic `import()` behind the development check keeps the
 panel's code out of a production build. The package has side effects, so a
 static import stays in the bundle even when the JSX around it is dead code. In
-gzip, measured on 26.11.7 over the same app without debugsy, `<DebugsyLook />`
-behind a check but statically imported adds 31 to 54 KB in Vite and in Next.js
+gzip, measured on 26.12.0 over the same app without debugsy, `<DebugsyLook />`
+behind a check but statically imported adds 31 to 57 KB in Vite and in Next.js
 (Turbopack and webpack). Don't write `import.meta.env.DEV && <DebugsyLook />`
 or `process.env.NODE_ENV === "development" && <DebugsyLook />` on a static
 import.
@@ -230,7 +230,7 @@ too, but its loader adds 1.2 to 1.4 KB gzip.
 
 The hooks and `dsy` are different: you call them inside components, so no
 check can hide them, and they ship to production. From `@n-uf/debugsy/core`
-they add 17 to 18 KB gzip; from the root, 35 to 48 KB, because the root pulls
+they add 19 to 20 KB gzip; from the root, 37 to 52 KB, because the root pulls
 in the panel. Import them from `/core` in code that only logs. To ship
 nothing, alias the package to a stub in production builds only. That adds
 about 70 bytes gzip.
