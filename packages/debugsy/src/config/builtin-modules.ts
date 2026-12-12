@@ -106,6 +106,14 @@ const PERF_MODULE: DebugModuleDef = {
           icon: "🔧",
           description: "Primitive value changed",
         },
+        avoidable: {
+          icon: "♻️",
+          description: "Every changed value is equal by value",
+        },
+        "no-prop-change": {
+          icon: "🔁",
+          description: "Rendered with no passed value changed",
+        },
         "render-warn": {
           icon: "⚠️",
           description: "High render count detected",
