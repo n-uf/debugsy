@@ -47,6 +47,9 @@ export {
   type ReactWarningKind,
 } from "./src/debugsy-react";
 
+// === AGENT TOOLS (experimental) ===
+export { exposeToAgents } from "./src/debugsy-agent";
+
 // === DEBUG LOGGING SYSTEM ===
 export {
   captureHealthSnapshot,
