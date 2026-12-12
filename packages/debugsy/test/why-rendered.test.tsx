@@ -603,21 +603,62 @@ describe("off and production", () => {
     expect(touched).not.toHaveBeenCalled();
   });
 
-  it("logs nothing in a production build", async () => {
+  /** The hooks as a production build has them, with their own debug space */
+  async function production() {
     vi.stubEnv("NODE_ENV", "production");
     vi.resetModules();
-    const deps = await import("../src/debugsy-deps/use-deps");
-    const space = await import("../src/debugsy-space/debugsy-space");
-    space.getDebugsy().enable("dependencies");
+    const hooks = await import("../src/debugsy-deps/use-deps");
+    const tracking = await import("../src/debugsy-deps/logic/change-tracking");
+    const { getDebugsy: getSpace } = await import("../src/debugsy-space/debugsy-space");
+    tracking.initializationPhase.isActive = false;
     function Prod(props: { deps: Deps }) {
-      deps.useWhyDidYouUpdate("Prod", props.deps);
-      return null;
+      hooks.useWhyDidYouUpdate(name, props.deps);
+      const { highlightRef } = hooks.useRenderTracker(name, { highlight: true, trackRenders: false, trackMounts: false });
+      return <div ref={highlightRef} />;
     }
+    const messages = () =>
+      (getSpace().getDebugState() as { logs: DebugLogEntry[] }).logs
+        .map((l) => l.message)
+        .filter((m) => m.includes(`[${name}] `))
+        .map((m) => m.replace(`[${name}] `, "").replace(" ⚠️ FREQUENT", ""));
+    return { Prod, space: getSpace(), messages };
+  }
+
+  it("logs in a production build while the point is on, held changes included, with no label", async () => {
+    const { Prod, space, messages } = await production();
+    space.enable("dependencies");
     mount(<Prod deps={{ a: [1] }} />);
-    mount(<Prod deps={{ a: [2] }} />);
-    mount(<Prod deps={{ a: [2] }} />);
+    mount(<Prod deps={{ a: [1] }} />);
+    const a = [2];
+    mount(<Prod deps={{ a }} />);
+    mount(<Prod deps={{ a }} />);
     advance(500);
-    const all = (space.getDebugsy().getDebugState() as { logs: DebugLogEntry[] }).logs;
-    expect(all.filter((l) => l.message.includes("[Prod]"))).toHaveLength(0);
+    expect(messages()).toEqual([
+      "🔄 Dependencies changed:",
+      "📦 a: object changed (#1), same value",
+      AVOIDABLE,
+      "🔄 Dependencies changed:",
+      "📦 a: object changed (#2)",
+      NO_CHANGE,
+    ]);
+    expect(frames).toHaveLength(0);
+    expect(document.querySelector(LAYER)).toBeNull();
+    space.disable("dependencies");
+  });
+
+  it("keeps and compares nothing in a production build while the point is off", async () => {
+    const { Prod, space, messages } = await production();
+    space.disable("dependencies");
+    const touched = vi.fn();
+    const deps = () => new Proxy({ a: [1] } as Deps, { ownKeys: (t) => (touched(), Reflect.ownKeys(t)) });
+    mount(<Prod deps={deps()} />);
+    mount(<Prod deps={deps()} />);
+    expect(touched).not.toHaveBeenCalled();
+    // So the first commit after switching on has nothing to compare with
+    space.enable("dependencies");
+    mount(<Prod deps={{ a: [3] }} />);
+    advance(500);
+    expect(messages()).toEqual([]);
+    space.disable("dependencies");
   });
 });
