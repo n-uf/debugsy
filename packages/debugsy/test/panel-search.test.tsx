@@ -1,6 +1,6 @@
 import React, { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { registerModule } from "../src/config";
 import { DebugsyLook } from "../src/debugsy-look";
 import { getDebugsy } from "../src/debugsy-space/debugsy-space";
@@ -29,34 +29,50 @@ let root: Root;
 /** How the panel is put on the page: as is, or as the body of an `<html>` the React root owns (Next.js) */
 let wrap: (ui: React.ReactElement) => React.ReactElement = (ui) => ui;
 
-/** A React root on `document`: the app renders `<html>` itself */
-function useDocumentRoot(): void {
-  act(() => root.unmount());
-  container.remove();
-  root = createRoot(document as unknown as HTMLElement);
-  container = document.body;
-  wrap = (ui) => (
-    <html>
-      <head />
-      <body>{ui}</body>
-    </html>
-  );
+/** Set by a block that wants a React root on `document`: the app then renders `<html>` itself. One root serves
+ *  the whole block, and each test only swaps what it renders. (React marks `document` as listened-to when any
+ *  container root is made, and then a later root on `document` would add no event listeners: the marker is
+ *  cleared first. A page has one root, so this is a test-only matter.) */
+let docRoot: Root | null = null;
+
+function startDocumentRoot(): void {
+  for (const key of Object.keys(document)) if (key.startsWith("_reactListening")) delete (document as any)[key];
+  docRoot = createRoot(document as unknown as HTMLElement);
 }
 
+const EMPTY_PAGE = (
+  <html>
+    <head />
+    <body />
+  </html>
+);
+
 beforeEach(() => {
-  wrap = (ui) => ui;
   vi.spyOn(console, "log").mockImplementation(() => {});
   vi.spyOn(console, "error").mockImplementation(() => {});
   dsy.enable("srchone");
   dsy.enable("srchtwo");
   dsy.clearLogs();
-  container = document.createElement("div");
-  document.body.appendChild(container);
-  root = createRoot(container);
+  if (docRoot) {
+    root = docRoot;
+    container = document.body;
+    wrap = (ui) => (
+      <html>
+        <head />
+        <body>{ui}</body>
+      </html>
+    );
+  } else {
+    wrap = (ui) => ui;
+    container = document.createElement("div");
+    document.body.appendChild(container);
+    root = createRoot(container);
+  }
 });
 
 afterEach(() => {
-  act(() => root.unmount());
+  if (docRoot) act(() => root.render(EMPTY_PAGE));
+  else act(() => root.unmount());
   if (container !== document.body) container.remove();
   dsy.clearLogs();
   vi.restoreAllMocks();
@@ -455,8 +471,15 @@ describe.each(["container", "document"] as const)("typing in the field (React ro
   let seen: KeyboardEvent[];
   const record = (e: Event) => seen.push(e as KeyboardEvent);
 
+  beforeAll(() => {
+    if (kind === "document") startDocumentRoot();
+  });
+  afterAll(() => {
+    if (docRoot) act(() => docRoot!.unmount());
+    docRoot = null;
+  });
+
   beforeEach(() => {
-    if (kind === "document") useDocumentRoot();
     seen = [];
     logLines(LINES);
     openPanel();
