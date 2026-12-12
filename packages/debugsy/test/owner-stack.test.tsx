@@ -211,6 +211,16 @@ describe("reading and keeping it", () => {
     report(thrown());
     await settle();
     expect(dataOf(entries("react")[0])).toMatchObject({ component: "Looper", ownerStack: "at Event" });
+
+    // The window saw the error first, with no stack; the error boundary's report has one
+    getDebugsy().clearLogs();
+    stacks(undefined, "at Boundary");
+    const error = thrown();
+    window.dispatchEvent(new ErrorEvent("error", { error, message: error.message }));
+    console.error("%o\n\n%s\n\n%s\n", error, "The above error occurred in the <Looper> component.", "React will try…");
+    await settle();
+    expect(entries("react")).toHaveLength(1);
+    expect(dataOf(entries("react")[0])).toMatchObject({ component: "Looper", ownerStack: "at Boundary", count: 1 });
   });
 });
 
