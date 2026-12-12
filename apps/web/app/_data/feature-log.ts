@@ -51,6 +51,6 @@ export const CAPABILITIES: readonly Capability[] = [
     num: "06",
     title: "No telemetry",
     summary:
-      "No network requests and nothing sent anywhere; settings stay in localStorage. To keep it out of production builds, load it with a dynamic import behind a development check.",
+      "No network requests and nothing sent anywhere; settings stay in localStorage. To keep the panel out of production builds, load it with a dynamic import behind a development check.",
   },
 ];

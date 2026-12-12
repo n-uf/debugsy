@@ -252,9 +252,10 @@ export default function HomePage(): React.ReactElement {
                 </code>
               </pre>
               <p>
-                The panel doesn't remove itself, and a static import ships it even when the check is
-                false. Load it with a dynamic import() behind a development check, as here. In Vite,
-                use import.meta.env.DEV instead.
+                In a Next.js app, use this layout instead of step 2: a static import leaves the panel in
+                the build even when a check around the mount is false, and a dynamic import() behind a
+                development check doesn't. In Vite, load it with{" "}
+                {"React.lazy(() => import(…))"} behind {"import.meta.env.DEV"}.
               </p>
             </li>
           </ol>

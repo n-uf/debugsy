@@ -20,7 +20,7 @@ export const HOME_FAQ: readonly HomeFaq[] = [
   },
   {
     q: "How do I keep a React debug panel out of production?",
-    a: "Load it with a dynamic `import()` behind a development check. debugsy doesn't remove itself, and a static import ships the panel to production even when the check around `<DebugsyLook />` is false. Its console command, `window.debugsy`, is also left off in production builds. It makes no network requests and sends no telemetry.",
+    a: "Load it with a dynamic `import()` behind a development check. debugsy doesn't remove itself, and a static import leaves the panel in the build even when the check around `<DebugsyLook />` is false. Its console command, `window.debugsy`, is also left off in production builds. It makes no network requests and sends no telemetry.",
   },
   {
     q: "How can I see why a React component re-rendered?",
@@ -28,7 +28,7 @@ export const HOME_FAQ: readonly HomeFaq[] = [
   },
   {
     q: "Does debugsy work with Next.js, Vite and Tailwind?",
-    a: "Yes. debugsy works in the Next.js App Router, in Vite and in other React 19 apps. It is client only, so import it from client components. The panel renders its own scoped stylesheet, so it looks the same in a Tailwind app and a plain one, and your app's CSS doesn't leak into it.",
+    a: "Yes. debugsy works in the Next.js App Router, in Vite and in other React 19 apps. It runs in the browser only, and the package is marked `\"use client\"` for you. The panel renders its own scoped stylesheet, so it looks the same in a Tailwind app and a plain one, and your app's CSS doesn't leak into it.",
   },
 ];
 
