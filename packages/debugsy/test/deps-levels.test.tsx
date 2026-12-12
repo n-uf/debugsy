@@ -134,6 +134,18 @@ describe("dependency changes per level", () => {
     expect(logs.filter((l) => hasTag(l, "obj-recreation"))).toHaveLength(3);
     expect(logs.filter((l) => hasTag(l, "prim-change"))).toHaveLength(0);
     expect(logs).toHaveLength(9);
+
+    // The summary's data: the record the panel and the agent tools read
+    const summary = logs.find((l) => hasTag(l, "dep-change"))!;
+    expect(summary.data).toMatchObject({
+      component: expect.stringMatching(/^Deps\d+$/),
+      renders: 1,
+      changes: {
+        onClick: { verdict: "different", tracking: { count: 1, changeType: "function" } },
+        style: { from: { gap: 0 }, to: { gap: 1 }, verdict: "different" },
+        count: { from: 0, to: 1, verdict: "different", tracking: { changeType: "primitive" } },
+      },
+    });
   });
 
   it("Quiet logs only the frequent functions and objects, as warnings", () => {
