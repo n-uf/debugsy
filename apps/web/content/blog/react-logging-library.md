@@ -5,7 +5,7 @@ h1: "How to choose a React logging library"
 mainKeyword: "react logging library"
 kind: comparison
 published: 2026-11-16
-updated: 2026-11-16
+updated: 2026-12-12
 draft: false
 author: n-uf
 takeaways:
@@ -18,7 +18,7 @@ faq:
   - q: "What is the best React logging library?"
     a: "There's no single best one: the libraries solve different problems. Plain console is enough for a small app. debug suits switching one area on by name, loglevel suits levels that persist, and pino or consola suit log objects you route to your own code. An error-reporting service covers errors in your users' browsers, which none of the loggers do alone."
   - q: "Should I use console.log in production?"
-    a: "Not for debugging noise: anyone who opens the console can read it. Next.js's compiler can remove console calls at build time, with an exclude option to keep console.error. loglevel's README says it filters to warn level by default, to keep a live site clean. debugsy doesn't remove itself from production builds, so guard its import or mount."
+    a: "Not for debugging noise: anyone who opens the console can read it. Next.js's compiler can remove console calls at build time, with an exclude option to keep console.error. loglevel's README says it filters to warn level by default, to keep a live site clean. debugsy doesn't remove itself either: load it with a dynamic import behind a development check."
   - q: "How do I turn logs on and off in the browser?"
     a: "With debug, set localStorage.debug in the console and reload. With loglevel, call setLevel, which saves the level in localStorage, or in a cookie if localStorage isn't available. debugsy has a toggle per debug point in its panel and window.debugsy.enable(\"cart\") in the console, and keeps that choice in localStorage. pino's browser options have a disabled flag."
   - q: "Can I log structured data in the browser console?"
@@ -236,7 +236,7 @@ debugsy is an in-process [React debug panel](/): a component you mount in your o
 
 ```tsx
 import { useEffect } from "react";
-import { dsy, registerModule, useDebugsy } from "@n-uf/debugsy";
+import { dsy, registerModule, useDebugsy } from "@n-uf/debugsy/core";
 
 registerModule("checkout", {
   label: "Checkout",
@@ -274,17 +274,25 @@ You log to a point by its bare key (`"cart"`, not `"checkout.cart"`). Keys share
 
 Every point starts off. Turn one on with its toggle in the panel, with `window.debugsy.enable("cart")` in the console, with `?debug=cart,payment` in the page URL, or, in development, with `NEXT_PUBLIC_SURFACE_DEBUG=cart`. A toggle or `enable()` is saved in `localStorage` (`surface-debug-config`). Each entry goes to the panel and is copied to the browser console, through `console.error` for `error` and `critical` and `console.log` for the rest; `window.debugsy.setConsoleEnabled(false)` stops the copy. Entries live in memory, up to the last 10,000. Nothing is sent anywhere.
 
-Mount the panel once near the app root. It's hidden until you press ⌘+D.
+Mount the panel once near the app root. It's hidden until you press ⌘+D. In a Vite app, load it with a dynamic `import()` behind `import.meta.env.DEV`:
 
 ```tsx
-import { DebugsyLook } from "@n-uf/debugsy";
+import { lazy, Suspense } from "react";
+
+const DebugsyLook = import.meta.env.DEV
+  ? lazy(() => import("@n-uf/debugsy").then((m) => ({ default: m.DebugsyLook })))
+  : () => null;
 
 export function Root() {
-  return process.env.NODE_ENV !== "production" ? <DebugsyLook /> : null;
+  return (
+    <Suspense>
+      <DebugsyLook />
+    </Suspense>
+  );
 }
 ```
 
-That guard is yours to write: debugsy doesn't remove itself from production builds. It needs React 19. It isn't a remote logger or an error reporter, and its built-in Errors point is only a channel for your own calls; debugsy doesn't listen for uncaught errors. Install it with `npm i @n-uf/debugsy`. The licence is PolyForm Perimeter 1.0.1, not MIT. The [home page](/) has the mount steps, and [React JS debugging tools](/blog/react-debugging-tools) shows where debugsy sits among profilers and DevTools.
+That guard is yours to write: debugsy doesn't remove itself from production builds, and a static `import` with a check around the mount still ships the panel, so the `import()` is the part that matters. In Next.js, do the same from an `async` layout; [how to debug a Next.js app](/blog/debug-next-js-app) has the code. The logging calls ship too: `dsy` and `useDebugsy()` run inside your code. Import them from `@n-uf/debugsy/core`, as above, which added 17 to 18 KB (gzip) in our builds (Vite 8.4.2, Next.js 16.5.1) against 35 to 48 KB from the root entry; that page also has a production stub that drops them. debugsy needs React 19. It isn't a remote logger or an error reporter. Its built-in Errors point takes your own calls, and since 26.11.7 it also records the page's uncaught errors and unhandled rejections while `captureReactWarnings` is on, in development only. Install it with `npm i @n-uf/debugsy`. The licence is PolyForm Perimeter 1.0.1, not MIT. The [home page](/) has the mount steps, and [React JS debugging tools](/blog/react-debugging-tools) shows where debugsy sits among profilers and DevTools.
 
 Pick it when you want your own debug messages next to render counts and dependency changes in one ordered log, with toggles you can flip without touching code.
 
