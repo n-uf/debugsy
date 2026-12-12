@@ -1065,10 +1065,39 @@ describe("values", () => {
     // Listing keys can't be stopped halfway: after so many, an answer opens no more objects
     logChanges("Big", { a: change(keyed(60_000), keyed(60_000)), b: change(watched(3), { c: 1 }) });
     listed.mockClear();
-    const big = why({ component: "Big" }).records![0]!.changes;
+    const answer = why({ component: "Big" });
+    const big = answer.records![0]!.changes;
     expect(big.a).toMatchObject({ from: "[60000 keys]", to: "[60000 keys]" });
     expect(big.b).toMatchObject({ from: "[object, not opened]", to: "[object, not opened]" });
     expect(listed).not.toHaveBeenCalled();
+    expect(notes(answer)).toContain('"[object, not opened]"');
+    expect(notes(answer)).toContain("over 100,000 keys");
+  });
+
+  it("say that objects were not opened only when one in the answer wasn't", () => {
+    const huge = () => Object.fromEntries(Array.from({ length: 100_001 }, (_, i) => [`k${i}`, i]));
+    dsy.log("dependencies", "older", { small: { a: 1 } });
+    dsy.log("dependencies", "newer", huge());
+    expect(notes(read({ limit: 1 }))).not.toContain("not opened");
+    expect(notes(read({ text: "older" }))).not.toContain("not opened");
+    const answer = read({ limit: 2 });
+    expect(answer.entries!.map((e) => e.data)).toEqual(["[100001 keys]", "[object, not opened]"]);
+    expect(notes(answer)).toContain('"[object, not opened]"');
+
+    // The first entry that doesn't fit was read, but isn't in the answer. A text as long as the label holds its place.
+    const index = huge();
+    const fill = (unopened?: number) => {
+      dsy.clearLogs();
+      for (let i = 99; i > 0; i--) dsy.log("dependencies", "m".repeat(900), i === unopened ? { a: 1 } : "x".repeat(20));
+      dsy.log("dependencies", "newest", index);
+      return read({ limit: 200 });
+    };
+    const shown = fill().entries!.length;
+    expect(shown).toBeLessThan(99);
+    expect(notes(fill(1))).toContain("not opened");
+    const cut = fill(shown);
+    expect(cut.entries).toHaveLength(shown);
+    expect(notes(cut)).not.toContain("not opened");
   });
 
   it("are cut by depth and by size, and say where", () => {
