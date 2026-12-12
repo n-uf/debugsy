@@ -359,6 +359,7 @@ function createDebugsySpace(): DebugsySpace {
       const state = getGlobalDebugState();
       return {
         enabled: state.enabled.has("dependencies"),
+        offs: state.depsOffs,
         level: state.deps.level,
         filter: state.deps.filter,
         allowedHooks: state.deps.allowedHooks,

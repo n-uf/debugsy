@@ -134,6 +134,18 @@ describe("dependency changes per level", () => {
     expect(logs.filter((l) => hasTag(l, "obj-recreation"))).toHaveLength(3);
     expect(logs.filter((l) => hasTag(l, "prim-change"))).toHaveLength(0);
     expect(logs).toHaveLength(9);
+
+    // The summary's data: the record the panel and the agent tools read
+    const summary = logs.find((l) => hasTag(l, "dep-change"))!;
+    expect(summary.data).toMatchObject({
+      component: expect.stringMatching(/^Deps\d+$/),
+      renders: 1,
+      changes: {
+        onClick: { verdict: "different", tracking: { count: 1, changeType: "function" } },
+        style: { from: { gap: 0 }, to: { gap: 1 }, verdict: "different" },
+        count: { from: 0, to: 1, verdict: "different", tracking: { changeType: "primitive" } },
+      },
+    });
   });
 
   it("Quiet logs only the frequent functions and objects, as warnings", () => {
@@ -186,6 +198,38 @@ describe("dependency changes per level", () => {
 
     depsSettingsControls.setFilter("unstable-only");
     expect(runChangingProps("quiet")).toHaveLength(4);
+  });
+});
+
+describe("advanced strip tally", () => {
+  it("counts the renders a change line stands for, not the lines", () => {
+    const changed = (renders: number | undefined, tag = "dep-change"): DebugLogEntry => ({
+      timestamp: Date.now(),
+      point: "dependencies",
+      level: "info",
+      message: "m",
+      data: renders === undefined ? undefined : { component: "Card", renders, changes: {} },
+      sessionId: "default",
+      tags: [tag],
+    });
+    const tally = (logs: DebugLogEntry[]): string => {
+      getGlobalDebugState().logs = logs;
+      const container = document.createElement("div");
+      const root = createRoot(container);
+      act(() =>
+        root.render(<DependencyAdvancedPanel showToggle={false} isVisible />)
+      );
+      const text = container.textContent ?? "";
+      act(() => root.unmount());
+      return text;
+    };
+
+    expect(tally([changed(1)])).toMatch(/1\s*render with changes/);
+    expect(tally([changed(1), changed(3)])).toMatch(/4\s*renders with changes/);
+    // An entry without a record counts as one; renders of other lines don't count here
+    expect(tally([changed(undefined), changed(3), changed(5, "no-prop-change")])).toMatch(
+      /4\s*renders with changes/
+    );
   });
 });
 

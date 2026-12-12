@@ -11,7 +11,10 @@
  *
  * ARCHITECTURE: Modular design for maintainability
  * - use-deps.ts: React hooks orchestration
- * - logic/change-utils.ts: Core analysis utilities
+ * - logic/change-recorder.ts: What one instance compares, holds and writes
+ * - logic/change-utils.ts: Core analysis utilities and the log lines
+ * - logic/change-record.ts: The data those lines carry
+ * - logic/value-verdict.ts: Whether a changed value is equal by content
  * - logic/change-tracking.ts: Frequency detection algorithms
  * - deps-filters.ts: Filtering logic
  * - deps-logger.ts: Unified logging system

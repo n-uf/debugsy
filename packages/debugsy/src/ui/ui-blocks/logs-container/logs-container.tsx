@@ -7,6 +7,11 @@ import { Notice } from "../../primitives/notice";
 import { VirtualizedList } from "../shared/virtualized-list/virtualized-list";
 import { TruncationPanel } from "../truncation-panel/truncation-panel";
 
+/** "N of M" when the filters or the points hide some of the M frozen lines, else just "M" */
+function shownOf(shown: number, frozen: number): string {
+  return shown < frozen ? `${shown} of ${frozen}` : String(frozen);
+}
+
 export interface LogsContainerBanner {
   /**
    * Banner content (typically a Notice)
@@ -147,6 +152,10 @@ export interface LogsContainerProps<T> {
    * Custom empty state message (when no items)
    */
   emptyMessage?: string;
+  /**
+   * One action under the empty message (e.g. "Clear filters")
+   */
+  emptyAction?: React.ReactNode;
 }
 
 /**
@@ -201,6 +210,7 @@ export const LogsContainer = <T = unknown,>({
   style,
   className,
   emptyMessage = "No entries yet.",
+  emptyAction,
 }: LogsContainerProps<T>) => {
   const internalRef = React.useRef<HTMLDivElement | null>(null);
   const effectiveRef = containerRef ?? internalRef;
@@ -232,7 +242,7 @@ export const LogsContainer = <T = unknown,>({
           }}
         >
           <span className="dbg-log-note">
-            Log rendering paused - {pauseState.pausedItems.length} logs frozen
+            Log rendering paused - {shownOf(totalCount, pauseState.pausedItems.length)} logs frozen
           </span>
           <span className="dbg-log-note-hint">Click to resume</span>
         </Notice>
@@ -263,7 +273,7 @@ export const LogsContainer = <T = unknown,>({
           }}
         >
           <span className="dbg-log-note">
-            Viewing snapshot at {snapshotCount} logs
+            Viewing snapshot at {shownOf(totalCount, snapshotCount)} logs
           </span>
           <span className="dbg-log-note-hint">Click to return to live stream</span>
         </Notice>
@@ -318,7 +328,10 @@ export const LogsContainer = <T = unknown,>({
       >
         {items.length === 0 ? (
           // Empty state
-          <div className="dbg-log-empty">{emptyMessage}</div>
+          <div className="dbg-log-empty">
+            {emptyMessage}
+            {emptyAction && <div className="dbg-log-empty-action">{emptyAction}</div>}
+          </div>
         ) : virtualized ? (
           <VirtualizedList
             items={items}

@@ -24,12 +24,9 @@
  * - Unstable prop changes
  */
 
-import { useCallback, useEffect, useRef } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
-  isHighlightOn,
-  isHighlightTracked,
   queueFlash,
-  recordChangedKeys,
   releaseNode,
   trackHighlightName,
 } from "../debugsy-highlight/highlight-overlay";
@@ -47,7 +44,7 @@ import {
 } from "./deps-config";
 import { logWarnToDebugSystem } from "./deps-logger";
 import { getDepsSettings } from "./deps-settings";
-import { analyzeChanges, logDependencyChanges } from "./logic/change-utils";
+import { ChangeRecorder } from "./logic/change-recorder";
 
 // Global state for render rate notifications
 const renderRateNotifier = {
@@ -304,18 +301,6 @@ export interface ComponentLifecycleInfo {
 /** highlightRef where nothing is highlighted */
 const NO_HIGHLIGHT: HighlightRef = () => {};
 
-/** The keys whose values differ between two prop objects */
-function changedKeys(
-  previous: Record<string, any>,
-  current: Record<string, any>
-): string[] {
-  const keys: string[] = [];
-  for (const key of Object.keys({ ...previous, ...current })) {
-    if (previous[key] !== current[key]) keys.push(key);
-  }
-  return keys;
-}
-
 /**
  * Remount counts per component name. A remount creates a new component
  * instance, so a count kept in a ref would start again at 0 every time.
@@ -366,6 +351,18 @@ function getMountCounter(componentName: string): MountCounter {
  * - Performance-conscious throttling
  * - Clean separation between React logic and analysis utilities
  * - Returns change information for caller to handle
+ *
+ * It logs wherever the dependencies point is on, production builds included;
+ * with the point off it keeps and compares nothing (in development the render
+ * highlight's label still uses it).
+ *
+ * A component that also subscribes to the log (`useDebugSubscription`)
+ * re-renders on its own lines, so with props that change on every render it
+ * keeps itself rendering, once per throttleMs.
+ *
+ * @param onFrequentChanges Called after a commit whose changes include a
+ * frequent one, at most once per throttleMs for each instance, and never from
+ * the timer that writes held lines. It may set state.
  */
 export function useWhyDidYouUpdate(
   name: string,
@@ -376,67 +373,28 @@ export function useWhyDidYouUpdate(
   enterRenderPhase();
 
   // ✅ ALWAYS call ALL hooks first - never conditionally skip them
-  const previousProps = useRef<Record<string, any> | undefined>(undefined);
-  const lastLogTime = useRef(0);
   const changeInfo = useRef<DependencyChangeInfo>({
     changesCount: 0,
     hasFrequentChanges: false,
     changeTypes: [],
     frequentChangeTypes: [],
   });
-  // Props at the last commit, for the render highlight's label (kept apart
-  // from previousProps: it follows every commit, not the deps throttle)
-  const highlightProps = useRef<Record<string, any> | undefined>(undefined);
+  // What this instance compares, holds back and logs
+  const [recorder] = useState(() => new ChangeRecorder());
+  const lastCallback = useRef(-Infinity);
+  // The render whose commit was recorded last: Strict Mode, <Activity> and
+  // Fast Refresh can run an effect twice for one commit
+  const recordedRender = useRef<object | null>(null);
+  const thisRender = {};
 
   // ✅ RULES OF HOOKS FIX: useEffect MUST always be called - move conditions inside
   useEffect(() => {
-    // The render highlight names what changed, whether or not the
-    // dependencies point logs it
-    // (props are kept while highlights are on, so the first commit after a
-    // tracker of this name mounts can already name its changes)
-    if (props && typeof props === "object" && isHighlightOn()) {
-      if (highlightProps.current !== undefined && isHighlightTracked(name)) {
-        recordChangedKeys(name, changedKeys(highlightProps.current, props));
-      }
-      highlightProps.current = props;
-    } else {
-      highlightProps.current = undefined;
-    }
+    if (recordedRender.current === thisRender) return;
+    recordedRender.current = thisRender;
 
-    // Get current deps state inside effect
-    const depsState = getDepsSettings();
-
-    // Early return if deps tracking disabled - but INSIDE the effect
-    if (
-      !depsState.enabled ||
-      !props ||
-      typeof props !== "object" ||
-      Object.keys(props).length === 0
-    ) {
-      return;
-    }
-
-    // Throttling check using current state
-    const now = Date.now();
-    const currentDepsState = getDepsSettings();
-
-    // Respect throttling settings from current state
-    if (now - lastLogTime.current < currentDepsState.throttleMs) {
-      return;
-    }
-
-    // Skip on first render (no previous props to compare)
-    if (previousProps.current === undefined) {
-      previousProps.current = props;
-      return;
-    }
-
-    // Use extracted utility for change analysis and logging
-    const changes = analyzeChanges(name, previousProps.current, props);
+    const changes = recorder.commit(name, props);
 
     if (changes.length > 0) {
-      logDependencyChanges(name, changes);
-
       // Update change information
       const changeTypes = changes.map((change) => change.type);
       const frequentChanges = changes.filter((change) => !change.isStable);
@@ -450,16 +408,23 @@ export function useWhyDidYouUpdate(
         frequentChangeTypes,
       };
 
-      // Call callback if frequent changes detected
-      if (hasFrequentChanges && onFrequentChanges) {
+      // Call callback if frequent changes detected, at most once per
+      // throttleMs: it often sets state, and so renders this component again
+      const now = Date.now();
+      const sinceCallback = Math.abs(now - lastCallback.current);
+      if (
+        hasFrequentChanges &&
+        onFrequentChanges &&
+        sinceCallback >= getDepsSettings().throttleMs
+      ) {
+        lastCallback.current = now;
         onFrequentChanges(changeInfo.current);
       }
     }
-
-    // Update for next render
-    previousProps.current = props;
-    lastLogTime.current = now;
   }); // Note: No dependency array to run on every render
+
+  // What is still held is logged when the instance goes away
+  useEffect(() => () => recorder.close(), [recorder]);
 
   // ✅ Exit render phase before returning
   exitRenderPhase();
