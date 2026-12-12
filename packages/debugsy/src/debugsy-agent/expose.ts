@@ -66,7 +66,13 @@ function toolGroup(isExposed: () => boolean): object {
  * @experimental Chrome DevTools MCP's page tools are experimental, so this may change or go in any release.
  */
 export function exposeToAgents(on: boolean): void {
-  if (!isDevelopment() || typeof window === "undefined" || typeof window.addEventListener !== "function") return;
+  if (!isDevelopment()) return;
+  // The same question again, written out: a bundler answers this one itself and drops `expose` from a production build
+  if (process.env.NODE_ENV !== "production") expose(on);
+}
+
+function expose(on: boolean): void {
+  if (typeof window === "undefined" || typeof window.addEventListener !== "function") return;
   const h = holder();
   if (!on) {
     if (h.listener) window.removeEventListener(DISCOVERY_EVENT, h.listener);
