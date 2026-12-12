@@ -158,7 +158,7 @@ function whyRendered(args: unknown): AgentAnswer {
     const others = names.length > 0 ? ` "components" lists the names that have one.` : "";
     const howSeen =
       `A component is recorded once it calls useWhyDidYouUpdate(${quoted(component)}, { …its props }) ` +
-      `and renders again after its first render.`;
+      `and renders twice with the "${RENDERS_POINT}" point on: the first render is what the second is compared with.`;
     return {
       message: `No render of ${quoted(component)} is recorded.${others} ${off ? `${off} ` : ""}${howSeen}`,
       components: names.slice(0, MAX_NAMES).map((name) => clipText(name, 200)),
@@ -277,8 +277,8 @@ export const AGENT_TOOLS: AgentTool[] = [
       "Returns its recorded renders, newest first: a sentence for each, and every passed value that changed, with the value " +
       "before (from) and after (to) and a verdict: same (a new reference, equal by value), different, or unknown (not fully " +
       "compared). A record can stand for several renders; from is then the value before the first and to the one after the last. " +
-      'A component is visible only if its code calls useWhyDidYouUpdate("Card", { …its props }) from @n-uf/debugsy and ' +
-      `debugsy's "${RENDERS_POINT}" point is on; its first render is never recorded. debugsy sees only the values passed to ` +
+      'A component is visible only if its code calls useWhyDidYouUpdate("Card", { …its props }) from @n-uf/debugsy, and only ' +
+      `from its second render with debugsy's "${RENDERS_POINT}" point on. debugsy sees only the values passed to ` +
       "that hook, not the component's state, context or parent, and components that pass the same name are recorded together. " +
       "For a name with no record, the answer lists the names that have one.",
     inputSchema: {

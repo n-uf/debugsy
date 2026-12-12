@@ -15,6 +15,8 @@ const MAX_MEMBERS = 40;
 const MAX_LEVELS = 6;
 /** What one member costs beside its key and text: quotes, a comma, its indentation */
 const MEMBER_COST = 20;
+/** What a member that is an object or array costs on top, so that its own members have room too */
+const NESTED_COST = 40;
 /** Keys superjson refuses to write */
 const REFUSED_KEYS: ReadonlySet<string> = new Set(["__proto__", "constructor", "prototype"]);
 
@@ -63,21 +65,28 @@ function boundedCopy(value: unknown, maxChars: number): unknown {
   const maxText = Math.ceil(maxChars / 3);
   const visits: Visit[] = [{ value, above: null, put: (c) => void (copy = c) }];
 
-  /** Queues as many members as may be kept, and returns how many were left out */
-  const take = (visit: Visit, total: number, member: (i: number) => { cost: number; value: unknown; put: Visit["put"] }) => {
+  /** Queues members until only `keep` characters are left, and returns how many members were left out */
+  const take = (
+    visit: Visit,
+    total: number,
+    keep: number,
+    member: (i: number) => { cost: number; value: unknown; put: Visit["put"] }
+  ) => {
     const above = { value: visit.value as object, up: visit.above };
     let taken = 0;
-    while (taken < total && taken < MAX_MEMBERS && left > 0) {
+    while (taken < total && taken < MAX_MEMBERS && left > keep) {
       const { cost, value: inner, put } = member(taken++);
-      left -= MEMBER_COST + cost;
+      left -= MEMBER_COST + cost + (typeof inner === "object" && inner !== null ? NESTED_COST : 0);
       visits.push({ value: inner, above, put });
     }
     return total - taken;
   };
 
-  const copyList = (visit: Visit, total: number, at: (i: number) => unknown): unknown[] => {
+  /** A list spends half of what is left on how many members it shows, so the other half shows what is in them */
+  const copyList = (visit: Visit, total: number, at: (i: number) => unknown): unknown => {
+    if (left <= 0 && total > 0) return `[${total} ${total === 1 ? "item" : "items"}]`;
     const list: unknown[] = [];
-    const more = take(visit, total, (i) => ({ cost: 0, value: at(i), put: (c) => void (list[i] = c) }));
+    const more = take(visit, total, left / 2, (i) => ({ cost: 0, value: at(i), put: (c) => void (list[i] = c) }));
     if (more > 0) list[total - more] = `… ${more} more`;
     return list;
   };
@@ -114,11 +123,12 @@ function boundedCopy(value: unknown, maxChars: number): unknown {
       object.element = `<${elementName(ownValue(source, "type"))}>`;
       const key = ownValue(source, "key");
       if (key !== null && key !== undefined) object.key = String(key);
-      take(visit, 1, () => ({ cost: 30, value: ownValue(source, "props"), put: (c) => void (object.props = c) }));
+      take(visit, 1, -Infinity, () => ({ cost: 30, value: ownValue(source, "props"), put: (c) => void (object.props = c) }));
       return object;
     }
     const keys = Object.keys(source);
-    const more = take(visit, keys.length, (i) => {
+    if (left <= 0 && keys.length > 0) return `[${keys.length} ${keys.length === 1 ? "key" : "keys"}]`;
+    const more = take(visit, keys.length, 0, (i) => {
       const key = clipText(REFUSED_KEYS.has(keys[i]!) ? `[${keys[i]}]` : keys[i]!, 80);
       object[key] = undefined; // keeps the keys in their order
       return { cost: key.length, value: ownValue(source, keys[i]!), put: (c) => void (object[key] = c) };
