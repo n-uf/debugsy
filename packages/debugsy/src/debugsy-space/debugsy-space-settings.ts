@@ -13,6 +13,7 @@ import {
 // Global debug state (shared across all hook instances)
 const globalDebugState: DebugsySettings = {
   enabled: new Set(),
+  depsOffs: 0,
   console: true,
   visual: true,
   performance: false,
@@ -36,6 +37,13 @@ export function getGlobalDebugState(): DebugsySettings {
   return globalDebugState;
 }
 
+/** Runs a change that may take points out of `enabled`, and counts it when the dependencies point was one */
+function switchingOff(change: () => void): void {
+  const wasOn = globalDebugState.enabled.has("dependencies");
+  change();
+  if (wasOn && !globalDebugState.enabled.has("dependencies")) globalDebugState.depsOffs++;
+}
+
 /**
  * Debug configuration from environment or localStorage
  */
@@ -54,7 +62,8 @@ export function initializeDebugSettings(): void {
       const config = superjson.parse(storedConfig) as Record<string, unknown>;
       if (config && typeof config === "object") {
         if (config.enabled && Array.isArray(config.enabled)) {
-          globalDebugState.enabled = new Set(config.enabled as DebugPoint[]);
+          const points = new Set(config.enabled as DebugPoint[]);
+          switchingOff(() => (globalDebugState.enabled = points));
         }
         if (typeof config.console === "boolean") {
           globalDebugState.console = config.console;
@@ -160,7 +169,7 @@ export const debugSettingsControls = {
     debouncedSaveDebugSettings(); // ← Non-blocking, batched persistence
   },
   disable: (point: DebugPoint) => {
-    globalDebugState.enabled.delete(point);
+    switchingOff(() => globalDebugState.enabled.delete(point));
     debouncedSaveDebugSettings(); // ← Non-blocking, batched persistence
   },
   enableAll: () => {
@@ -171,7 +180,7 @@ export const debugSettingsControls = {
     debouncedSaveDebugSettings(); // ← Non-blocking, batched persistence
   },
   disableAll: () => {
-    globalDebugState.enabled.clear();
+    switchingOff(() => globalDebugState.enabled.clear());
     debouncedSaveDebugSettings(); // ← Non-blocking, batched persistence
   },
   setConsoleEnabled: (enabled: boolean) => {
@@ -203,7 +212,7 @@ export const depsSettingsControls = {
     if (enabled) {
       globalDebugState.enabled.add("dependencies");
     } else {
-      globalDebugState.enabled.delete("dependencies");
+      switchingOff(() => globalDebugState.enabled.delete("dependencies"));
     }
     // Use debounced save like other debug controls
     debouncedSaveDebugSettings();
