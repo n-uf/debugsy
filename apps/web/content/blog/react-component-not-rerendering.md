@@ -219,7 +219,7 @@ react.dev also documents an `immutability` rule in `eslint-plugin-react-hooks`. 
 
 Before you rewrite anything, check two facts: that your handler reached the set call, and that the value it passed is a different one. One line before the setter answers both. For an array or object, log `next === current`. If it prints `true`, you've found the problem.
 
-`console.log` is enough for that. debugsy helps when you want the line in one list with what the component received afterwards. It's an in-process [React debug panel](/) that you mount in your own app. Install debugsy with `npm i @n-uf/debugsy`. It needs React 19, and it doesn't remove itself from production builds, so load it only in development.
+`console.log` is enough for that. debugsy helps when you want the line in one list with what the component received afterwards. It's an in-process [React debug panel](/) that you mount in your own app. Install debugsy with `npm i @n-uf/debugsy`. It needs React 19, and it doesn't remove itself from production builds, so load the panel with a dynamic `import()` behind a development check. `dsy` and `useWhyDidYouUpdate` ship too, and importing them from `@n-uf/debugsy/core` is the lighter choice.
 
 Declare a debug point, which is a named log channel, and switch it on together with the built-in `dependencies` point:
 
