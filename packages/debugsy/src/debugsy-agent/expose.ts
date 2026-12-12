@@ -2,9 +2,9 @@
  * `exposeToAgents(true)`: a coding agent connected to the page through Chrome DevTools MCP can read debugsy's log.
  *
  * Chrome DevTools MCP, started with `--categoryExperimentalThirdParty=true`, dispatches a `devtoolstooldiscovery`
- * event on `window` each time it lists or runs the page's tools, and takes what a listener hands to the event's
- * `respondWith`. So this is one listener, with no server and no network: nothing leaves the page unless such a
- * client asks for it.
+ * event on `window` after it opens or navigates a page, when an agent lists the page's tools, and again before it runs
+ * one of them. It takes what a listener hands to the event's `respondWith`. So this is one listener, with no server
+ * and no network: nothing leaves the page unless such a client asks for it.
  *
  * The registration lives under a `Symbol.for` key, so a second copy of debugsy or an HMR reload finds it and doesn't
  * register twice. The first copy keeps it until it's switched off, from whichever copy; it reads the page's one log.
@@ -31,7 +31,13 @@ function toolGroup(isExposed: () => boolean): object {
   const answering =
     (execute: (args?: unknown) => AgentAnswer) =>
     (args?: unknown): AgentAnswer => {
-      if (!isExposed()) return { error: "The page stopped exposing debugsy's log. exposeToAgents(true) exposes it again." };
+      if (!isExposed()) {
+        return {
+          error:
+            "The page has switched this copy of debugsy's tools off. List the page's tools again; if debugsy's aren't " +
+            "there, the app has to call exposeToAgents(true).",
+        };
+      }
       try {
         return execute(args);
       } catch (error) {
@@ -50,8 +56,13 @@ function toolGroup(isExposed: () => boolean): object {
 /**
  * Lets a coding agent read debugsy's log through Chrome DevTools MCP (started with
  * `--categoryExperimentalThirdParty=true`): why a component re-rendered, the log's entries and what is being
- * recorded. Read-only, off by default, and the same for every copy of debugsy on the page. What the app logs may
- * reach the agent's model, values included. Development only: in a production build it does nothing.
+ * recorded. Read-only, off by default, and the same for every copy of debugsy on the page.
+ *
+ * What the agent reads goes to its model: messages, logged data and the values passed to `useWhyDidYouUpdate`. Long
+ * values are cut, but nothing is redacted, so don't log secrets on a page you expose. Only `exposeToAgents(false)`
+ * switches the tools off; `exposeConsole(false)` doesn't.
+ *
+ * Development only: in a production build it does nothing, even where `useWhyDidYouUpdate` logs.
  *
  * @experimental Chrome DevTools MCP's page tools are experimental, so this may change or go in any release.
  */
@@ -66,7 +77,12 @@ export function exposeToAgents(on: boolean): void {
   if (h.listener) return;
   const listener = (event: Event): void => {
     const { respondWith } = event as Event & { respondWith?: unknown };
-    if (typeof respondWith === "function") respondWith.call(event, group);
+    if (typeof respondWith !== "function") return;
+    try {
+      respondWith.call(event, group);
+    } catch {
+      // The client refused the tools: that's its affair, not an error of the page
+    }
   };
   const group = toolGroup(() => h.listener === listener);
   h.listener = listener;
