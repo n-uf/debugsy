@@ -444,6 +444,20 @@ const DebugsyLookInternal: React.FC<DebugsyLookProps> = ({
     setSelectedTags(new Set());
   }, []);
 
+  // In compact mode the field is hidden, and the tray's Clear filters word goes away when it is used: its
+  // neighbour, Expand, takes the focus, so a keyboard user doesn't fall back to the page
+  const focusExpandNext = useRef(false);
+  const handleClearFiltersFromTray = useCallback(() => {
+    handleClearFilters();
+    focusExpandNext.current = true;
+  }, [handleClearFilters]);
+  useEffect(() => {
+    if (!focusExpandNext.current) return;
+    focusExpandNext.current = false;
+    const words = containerRef.current?.querySelectorAll<HTMLButtonElement>(".dbg-tray .dbg-word") ?? [];
+    [...words].find((word) => word.textContent?.trim() === "Expand")?.focus();
+  });
+
   const onClose = useCallback(() => {
     setIsVisible(false);
     setIsCompact(true);
@@ -588,7 +602,7 @@ const DebugsyLookInternal: React.FC<DebugsyLookProps> = ({
       ? [
           {
             label: "Clear filters",
-            onClick: handleClearFilters,
+            onClick: handleClearFiltersFromTray,
             title: "Clear the text, the level and the chosen tags",
             tone: "caution" as const,
           },
