@@ -20,7 +20,7 @@ import {
   renderSettings,
   stoppedNote,
 } from "./log-state";
-import { clipText, valueReader, type ReadValue } from "./plain-value";
+import { clipText, itemReader, type ReadValue } from "./plain-value";
 import { whySentence } from "./why-sentence";
 
 /** A tool as Chrome DevTools MCP takes it (its docs/third-party-developer-tools.md) */
@@ -170,13 +170,13 @@ function whyRendered(args: unknown): AgentAnswer {
   if (renderSettings().level === "normal" && found.some(({ record }) => Object.keys(record.changes).length === 0)) {
     gaps.push(`At the render tracking level "normal", only the first of a run of renders with no passed value changed is recorded.`);
   }
-  const read = valueReader();
+  const reader = itemReader(recordItem);
   return answerWithin({
     found,
     limit,
     words: ["record", "records"],
-    item: (one) => recordItem(one, read),
-    answer: (items, notes) => withNotes({ component, records: items }, [...notes, ...gaps]),
+    item: reader.item,
+    answer: (items, notes) => withNotes({ component, records: items }, [...notes, ...reader.notes(items), ...gaps]),
   });
 }
 
@@ -227,13 +227,13 @@ function readLog(args: unknown): AgentAnswer {
     const none = entries.length === 0 ? "The log is empty." : `No entry matches; ${held}.`;
     return { message: [none, ...gaps].join(" ") };
   }
-  const read = valueReader();
+  const reader = itemReader(entryItem);
   return answerWithin({
     found,
     limit,
     words: ["entry", "entries"],
-    item: (entry) => entryItem(entry, read),
-    answer: (items, notes) => withNotes({ entries: items }, [...notes, ...gaps]),
+    item: reader.item,
+    answer: (items, notes) => withNotes({ entries: items }, [...notes, ...reader.notes(items), ...gaps]),
   });
 }
 

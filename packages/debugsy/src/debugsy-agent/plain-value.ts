@@ -30,6 +30,10 @@ const MAX_KEYS_OPENED = 1_000;
  * a second for a million of them: this way one answer does that once, not for every record.
  */
 const MAX_KEYS_LISTED = 100_000;
+const NOT_OPENED = "[object, not opened]";
+const NOT_OPENED_NOTE =
+  `Objects shown as "${NOT_OPENED}" may hold anything: they were not read, because those read before them for this ` +
+  `answer had over ${MAX_KEYS_LISTED.toLocaleString("en-US")} keys together.`;
 
 const ELEMENT_TYPES: ReadonlySet<unknown> = new Set([
   Symbol.for("react.transitional.element"),
@@ -44,10 +48,32 @@ export function clipText(text: string, max: number): string {
 /** Gives `value` as plain data of roughly `maxChars` characters at most */
 export type ReadValue = (value: unknown, maxChars: number) => unknown;
 
-/** A reader for the values of one answer, which share the keys it may list */
-export function valueReader(): ReadValue {
+/**
+ * Makes the items of one answer from `found`. Their values share the keys the answer may list; `notes` says so when
+ * one of the items it's given has an object that was therefore not opened.
+ */
+export function itemReader<T>(make: (found: T, read: ReadValue) => unknown): {
+  item: (found: T) => unknown;
+  notes: (items: unknown[]) => string[];
+} {
   const listKeys = keyLister();
-  return (value, maxChars) => plainValue(value, maxChars, listKeys);
+  const partial = new Set<unknown>();
+  let notOpened = 0;
+  const read: ReadValue = (value, maxChars) =>
+    plainValue(value, maxChars, (source) => {
+      const listed = listKeys(source);
+      if (!listed) notOpened++;
+      return listed;
+    });
+  return {
+    item: (found) => {
+      const before = notOpened;
+      const item = make(found, read);
+      if (notOpened > before) partial.add(item);
+      return item;
+    },
+    notes: (items) => (items.some((item) => partial.has(item)) ? [NOT_OPENED_NOTE] : []),
+  };
 }
 
 /** An object's first keys and how many it has; undefined once the answer has listed too many */
@@ -175,7 +201,7 @@ function boundedCopy(value: unknown, maxChars: number, listKeys: ListKeys): unkn
       return object;
     }
     const listed = listKeys(source);
-    if (!listed) return "[object, not opened]";
+    if (!listed) return NOT_OPENED;
     const { first: keys, total } = listed;
     if (total > MAX_KEYS_OPENED || (left <= 0 && total > 0)) return `[${total} ${total === 1 ? "key" : "keys"}]`;
     const more = take(visit, total, 0, (i) => {
