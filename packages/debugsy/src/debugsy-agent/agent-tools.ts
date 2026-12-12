@@ -19,7 +19,7 @@ import {
   rendersOffNote,
   stoppedNote,
 } from "./log-state";
-import { clipText, plainValue } from "./plain-value";
+import { clipText, valueReader, type ReadValue } from "./plain-value";
 import { whySentence } from "./why-sentence";
 
 /** A tool as Chrome DevTools MCP takes it (its docs/third-party-developer-tools.md) */
@@ -124,15 +124,15 @@ function readRecords(): FoundRecord[] {
   return found;
 }
 
-function recordItem({ entry, record, avoidable }: FoundRecord): unknown {
+function recordItem({ entry, record, avoidable }: FoundRecord, read: ReadValue): unknown {
   const keys = Object.keys(record.changes);
   const valueChars = Math.min(VALUE_CHARS, Math.floor(ITEM_CHARS / 2 / Math.min(keys.length, MAX_KEYS)));
   const changes: Record<string, unknown> = {};
   for (const key of keys.slice(0, MAX_KEYS)) {
     const { from, to, verdict, tracking } = record.changes[key]!;
     changes[clipText(key, 80)] = {
-      from: plainValue(from, valueChars),
-      to: plainValue(to, valueChars),
+      from: read(from, valueChars),
+      to: read(to, valueChars),
       verdict,
       timesChanged: tracking?.count,
       ...(tracking?.isFrequent ? { changesOften: true } : {}),
@@ -172,11 +172,12 @@ function whyRendered(args: unknown): AgentAnswer {
   if (filter !== "all") {
     missing.push(`The render tracking filter is "${filter}": changes it leaves out, and renders with no passed value changed, are not recorded.`);
   }
+  const read = valueReader();
   return answerWithin({
     found,
     limit,
     words: ["record", "records"],
-    item: recordItem,
+    item: (one) => recordItem(one, read),
     answer: (items, notes) => {
       const firstOfRun =
         level === "normal" && found.slice(0, items.length).some(({ record }) => Object.keys(record.changes).length === 0);
@@ -192,14 +193,14 @@ function whyRendered(args: unknown): AgentAnswer {
 // debugsy_read_log
 // =============================================================================
 
-function entryItem(entry: DebugLogEntry): unknown {
+function entryItem(entry: DebugLogEntry, read: ReadValue): unknown {
   return {
     time: timeOf(entry),
     point: entry.point,
     level: entry.level,
     message: clipText(entry.message, MESSAGE_CHARS),
     ...(entry.tags && entry.tags.length > 0 ? { tags: entry.tags } : {}),
-    ...(entry.data === undefined || entry.data === null ? {} : { data: plainValue(entry.data, ITEM_CHARS / 2) }),
+    ...(entry.data === undefined || entry.data === null ? {} : { data: read(entry.data, ITEM_CHARS / 2) }),
   };
 }
 
@@ -226,11 +227,12 @@ function readLog(args: unknown): AgentAnswer {
     const none = entries.length === 0 ? "The log is empty." : `No entry matches; ${held}.`;
     return { message: off ? `${none} ${off}` : none };
   }
+  const read = valueReader();
   return answerWithin({
     found,
     limit,
     words: ["entry", "entries"],
-    item: entryItem,
+    item: (entry) => entryItem(entry, read),
     answer: (items, notes) => withNotes({ entries: items }, off ? [...notes, off] : notes),
   });
 }
