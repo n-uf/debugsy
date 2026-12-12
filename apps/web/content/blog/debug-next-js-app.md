@@ -5,7 +5,7 @@ h1: "How to debug a Next.js app, server and browser"
 mainKeyword: "debug next js app"
 kind: how-to
 published: 2026-11-30
-updated: 2026-11-30
+updated: 2026-12-12
 draft: false
 author: n-uf
 takeaways:
@@ -265,37 +265,50 @@ A breakpoint shows one moment. For "which value changed on which render", a log 
 
 Install debugsy with `npm i @n-uf/debugsy`. It needs React 19.
 
-The panel needs the browser, so render it from a Client Component of your own; Next.js's docs suggest wrapping third-party components that rely on client-only features this way. The root layout stays a Server Component:
-
-```tsx
-// app/debugsy-panel.tsx
-"use client";
-
-import { DebugsyLook } from "@n-uf/debugsy";
-
-export function DebugsyPanel() {
-  return <DebugsyLook />;
-}
-```
+The panel needs the browser, and the package is marked `"use client"`, so the root layout can stay a Server Component and render it. Make the layout `async` and load debugsy with a dynamic `import()` behind a development check:
 
 ```tsx
 // app/layout.tsx
 import type { ReactNode } from "react";
-import { DebugsyPanel } from "./debugsy-panel";
 
-export default function RootLayout({ children }: { children: ReactNode }) {
+export default async function RootLayout({ children }: { children: ReactNode }) {
+  const DebugsyLook =
+    process.env.NODE_ENV === "development" ? (await import("@n-uf/debugsy")).DebugsyLook : null;
+
   return (
     <html lang="en">
       <body>
         {children}
-        {process.env.NODE_ENV !== "production" && <DebugsyPanel />}
+        {DebugsyLook && <DebugsyLook />}
       </body>
     </html>
   );
 }
 ```
 
-debugsy doesn't remove itself from production builds, hence the guard. The panel starts hidden: ⌘+D (Ctrl+D on Windows and Linux) opens it, a second press shows the full log, ⌘+K or Ctrl+K clears the log and Esc closes it.
+debugsy doesn't remove itself from production builds, and a check around `<DebugsyLook />` doesn't keep it out either: with a static `import { DebugsyLook } from "@n-uf/debugsy"` at the top of the layout, the package's modules stay in the build whatever the check says. In our builds (Next.js 16.5.1, debugsy 26.11.7), that static import plus a check added about 54 KB (gzip) to the JavaScript the page downloads with Turbopack, while webpack emitted it as a chunk the page never requested. The `await import()` layout above added nothing in either bundler.
+
+If the panel has to be rendered from a Client Component, load it with `React.lazy` behind the same kind of check:
+
+```tsx
+// app/dev-panel.tsx
+"use client";
+
+import { lazy, Suspense } from "react";
+
+const DebugsyLook =
+  process.env.NODE_ENV === "development"
+    ? lazy(() => import("@n-uf/debugsy").then((m) => ({ default: m.DebugsyLook })))
+    : () => null;
+
+export const DevPanel = () => (
+  <Suspense>
+    <DebugsyLook />
+  </Suspense>
+);
+```
+
+The panel starts hidden: ⌘+D (Ctrl+D on Windows and Linux) opens it, a second press shows the full log, ⌘+K or Ctrl+K clears the log and Esc closes it.
 
 Then log from the component you're chasing:
 
@@ -303,7 +316,7 @@ Then log from the component you're chasing:
 "use client";
 
 import { useEffect } from "react";
-import { dsy, registerModule, useWhyDidYouUpdate } from "@n-uf/debugsy";
+import { dsy, registerModule, useWhyDidYouUpdate } from "@n-uf/debugsy/core";
 
 registerModule("cart", {
   label: "Cart",
@@ -328,6 +341,47 @@ export function CartSummary({ items, coupon }: { items: string[]; coupon: string
 A call to a debug point that isn't switched on is dropped. Switch `totals` on with the panel's toggles, `window.debugsy.enable("totals")` in the browser console or `?debug=totals` in the URL. `useWhyDidYouUpdate` needs the `dependencies` point: the panel's Deps toggle, or `window.debugsy.enable("dependencies")`. It compares each key you pass with the previous render by reference and logs the ones that changed; the page on [finding what causes a re-render](/use-cases/why-did-this-component-render) explains the log lines.
 
 The log call sits in an effect on purpose. debugsy reads the URL parameter and `localStorage` only where `window` exists, so on the server every point is off, and a `dsy.log` in the component body would be dropped during the server render. If the effect fires more often than you expect, see how to check [which dependency changed](/use-cases/useeffect-which-dependency-changed).
+
+### Hooks and `dsy` ship to production too
+
+The check around the panel doesn't cover `useWhyDidYouUpdate`, `useRenderTracker` or `dsy`. You call them inside your components, so they run in production as well. The example above imports them from `@n-uf/debugsy/core`, the entry without the panel, which is the lighter choice: in our builds the three added 17 to 18 KB (gzip) from `/core`, against 35 to 48 KB from the root entry. That was measured with Next.js 16.5.1 (Turbopack and webpack) and Vite 8.4.2.
+
+To leave them out of the production build entirely, alias the package to a stub that has the same names and does nothing. Only a production build uses the alias, so development still gets the real thing:
+
+```ts
+// debugsy-stub.ts
+const noop = () => {};
+export const dsy: any = new Proxy({}, { get: () => noop });
+export const useWhyDidYouUpdate = (_n: string, _p: unknown) => ({
+  changesCount: 0,
+  hasFrequentChanges: false,
+  changeTypes: [],
+  frequentChangeTypes: [],
+});
+export const useRenderTracker = (_n: string, _o?: unknown) => ({ highlightRef: noop }) as any;
+```
+
+```js
+// next.config.mjs
+import path from "node:path";
+
+export default (phase) => {
+  if (phase !== "phase-production-build") return {};
+  const stub = path.resolve("debugsy-stub.ts");
+  return {
+    turbopack: {
+      resolveAlias: { "@n-uf/debugsy": "./debugsy-stub.ts", "@n-uf/debugsy/core": "./debugsy-stub.ts" },
+    },
+    webpack(config) {
+      config.resolve.alias["@n-uf/debugsy$"] = stub;
+      config.resolve.alias["@n-uf/debugsy/core$"] = stub;
+      return config;
+    },
+  };
+};
+```
+
+With the alias, the same three hooks added about 70 bytes to the page's JavaScript in our builds. The stub has to export every name your app imports from debugsy, with the shape your code reads; `registerModule` or `useDebugsy` need a line of their own if you use them. A missing name fails the Turbopack build, and webpack only warns, then fails when it prerenders. TypeScript still reads the real types, so there's nothing to stub there. In Vite, the same idea is `resolve.alias` in `vite.config.ts`, applied only when `mode === "production"`, with a regular expression that matches both `@n-uf/debugsy` and `@n-uf/debugsy/core`.
 
 debugsy makes no network requests and keeps its settings in `localStorage`. It sees only the components where you call its hooks, and only the values you pass in. For plain logging in the browser, here's [how logging libraries for React compare](/blog/react-logging-library).
 
