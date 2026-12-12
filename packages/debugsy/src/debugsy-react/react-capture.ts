@@ -19,6 +19,9 @@
  *   A root created with its own `onUncaughtError` / `onCaughtError` (some frameworks and error reporters set
  *   them) reports neither, so its thrown errors aren't captured; the console.error warnings still are.
  *
+ * While React reports any of these it also knows which components created the one concerned (its owner stack). An
+ * entry keeps the first one any of its occurrences had, read inside the console call or the error event.
+ *
  * Only calls whose text names one of those messages (or that pass an Error) are read; no argument is ever
  * serialised, so logging a big object costs nothing extra.
  *
@@ -32,6 +35,7 @@ import { notifySubscribers } from "../debugsy-logs/hooks/debugsy-notifications";
 import type { DebugLogEntry, DebugPoint, LogLevel } from "../debugsy-space/debugsy-constants";
 import { getDebugsy } from "../debugsy-space/debugsy-space";
 import { isDevelopment } from "../shared/dev-mode";
+import { readOwnerStack } from "./owner-stack";
 
 const CAPTURE_KEY = Symbol.for("@n-uf/debugsy/react-capture");
 
@@ -65,6 +69,7 @@ interface PendingThrow {
   error: unknown;
   warning: ReactWarning;
   route: string;
+  ownerStack: string | undefined;
 }
 
 interface CaptureHolder {
@@ -132,6 +137,15 @@ function describe(value: unknown): string {
     return Object.prototype.toString.call(value);
   }
   return String(value);
+}
+
+/**
+ * The component stack React DevTools appends to React's warnings when it wraps the console: text, or (DevTools 6
+ * and later) an Error made only to print it. It says nothing about which warning this is.
+ */
+function isAppendedStack(arg: unknown): boolean {
+  if (typeof arg === "string") return /^\s*\n\s+(?:at|in) /.test(arg);
+  return arg instanceof Error && arg.message === "" && /\bStack$/.test(arg.name);
 }
 
 /** Words every message capture reads contains: anything else is left alone before any formatting */
@@ -224,12 +238,14 @@ function record(
   const known = h.groups.get(key);
   if (known && state.logs.lastIndexOf(known) === -1) h.groups.delete(key); // cleared or trimmed away
   else if (known) {
-    const count = ((known.data as { count?: number } | undefined)?.count ?? 1) + 1;
+    const earlier = known.data as { count?: number; ownerStack?: string } | undefined;
+    const count = (earlier?.count ?? 1) + 1;
     const updated: DebugLogEntry = {
       ...known,
       timestamp: Date.now(),
       message: withCount(message, count),
-      data: { ...(known.data as object), ...data, count },
+      // The first owner stack stays: an occurrence without one doesn't remove it, nor does a later one replace it
+      data: { ...earlier, ...data, ...(earlier?.ownerStack ? { ownerStack: earlier.ownerStack } : {}), count },
     };
     state.logs = [...state.logs.filter((entry) => entry !== known), updated];
     h.groups.delete(key); // re-inserted: the Map keeps the most recent last
@@ -255,7 +271,13 @@ function record(
 /** Groups remembered for counting repeats */
 const MAX_GROUPS = 200;
 
-function recordReact(h: CaptureHolder, warning: ReactWarning, route: string, thrown: boolean): void {
+function recordReact(
+  h: CaptureHolder,
+  warning: ReactWarning,
+  route: string,
+  thrown: boolean,
+  ownerStack: string | undefined
+): void {
   const key = `react|${warning.kind}|${warning.updated ?? ""}|${warning.component ?? ""}`;
   record(
     h,
@@ -269,18 +291,25 @@ function recordReact(h: CaptureHolder, warning: ReactWarning, route: string, thr
       ...(warning.component ? { component: warning.component } : {}),
       route,
       reactMessage: warning.message,
+      ...(ownerStack ? { ownerStack } : {}),
     },
     [warning.kind]
   );
 }
 
 /** A thrown React error: counted once, whichever route saw it first; named once its note arrives */
-function noteThrown(h: CaptureHolder, error: unknown, warning: ReactWarning, route: string): void {
+function noteThrown(
+  h: CaptureHolder,
+  error: unknown,
+  warning: ReactWarning,
+  route: string,
+  ownerStack: string | undefined
+): void {
   if (isObject(error)) {
     if (h.seen.has(error)) return;
     h.seen.add(error);
   }
-  h.pending.push({ error, warning, route });
+  h.pending.push({ error, warning, route, ownerStack });
   if (h.pending.length === 1) queueMicrotask(() => flushPending(h));
 }
 
@@ -290,19 +319,28 @@ function flushPending(h: CaptureHolder): void {
   if (!h.active) return;
   for (const item of pending) {
     try {
-      recordReact(h, item.warning, item.route, true);
+      recordReact(h, item.warning, item.route, true, item.ownerStack);
     } catch {
       // capturing must never break the page
     }
   }
 }
 
-/** The component note that follows a thrown error names the latest error still waiting */
-function nameLatestPending(h: CaptureHolder, component: string, error?: unknown): void {
+/**
+ * A later report of a thrown error (React's component note, the error boundary's) completes the latest error still
+ * waiting: its component and its owner stack, each from whichever report has one first
+ */
+function completeLatestPending(
+  h: CaptureHolder,
+  component: string | undefined,
+  ownerStack: string | undefined,
+  error?: unknown
+): void {
   for (let i = h.pending.length - 1; i >= 0; i--) {
     const item = h.pending[i]!;
     if (error !== undefined && item.error !== error) continue;
-    if (!item.warning.component) item.warning = { ...item.warning, component };
+    if (component && !item.warning.component) item.warning = { ...item.warning, component };
+    item.ownerStack ??= ownerStack;
     return;
   }
 }
@@ -321,7 +359,8 @@ function later(h: CaptureHolder, run: () => void): void {
 
 function createHandlers(h: CaptureHolder): Handlers {
   return {
-    consoleError(args) {
+    consoleError(all) {
+      const args = all.filter((arg) => !isAppendedStack(arg));
       const thrown = args.find((arg) => arg instanceof Error);
       if (thrown === undefined && !worthReading(args)) return;
       const message = formatConsoleArgs(args);
@@ -330,34 +369,40 @@ function createHandlers(h: CaptureHolder): Handlers {
         const warning = parseReactWarning(errorMessage(thrown));
         if (warning) {
           const component = componentNote(message);
+          const ownerStack = readOwnerStack();
           if (isObject(thrown) && h.seen.has(thrown)) {
-            if (component) nameLatestPending(h, component, thrown);
+            completeLatestPending(h, component, ownerStack, thrown);
             return;
           }
-          noteThrown(h, thrown, component ? { ...warning, component } : warning, "error boundary");
+          noteThrown(h, thrown, component ? { ...warning, component } : warning, "error boundary", ownerStack);
         }
         return;
       }
       const warning = parseReactWarning(message);
-      if (warning) later(h, () => recordReact(h, warning, "console.error", false));
+      if (!warning) return;
+      const ownerStack = readOwnerStack();
+      // What DevTools appended stays in the text
+      const full = args.length === all.length ? warning : { ...warning, message: formatConsoleArgs(all) };
+      later(h, () => recordReact(h, full, "console.error", false, ownerStack));
     },
     consoleWarn(args) {
       if (h.pending.length === 0 || !worthReading(args)) return;
       const component = componentNote(formatConsoleArgs(args));
-      if (component) nameLatestPending(h, component);
+      if (component) completeLatestPending(h, component, readOwnerStack());
     },
     windowError(event) {
       const error = event.error;
       const message = error !== undefined && error !== null ? errorMessage(error) : event.message;
       const warning = parseReactWarning(message);
       if (warning) {
-        noteThrown(h, error ?? message, warning, "uncaught");
+        noteThrown(h, error ?? message, warning, "uncaught", readOwnerStack());
         return;
       }
       if (isObject(error)) {
         if (h.seen.has(error)) return;
         h.seen.add(error);
       }
+      const ownerStack = readOwnerStack(); // React dispatches this event while it reports the error
       const where = event.filename ? `${event.filename}:${event.lineno}:${event.colno}` : "";
       const stack = error instanceof Error ? error.stack : undefined;
       later(h, () =>
@@ -367,7 +412,12 @@ function createHandlers(h: CaptureHolder): Handlers {
           ERRORS_POINT,
           "error",
           `Uncaught ${error instanceof Error ? error.name : "error"}: ${message}`,
-          { message, ...(where ? { where } : {}), ...(stack ? { stack } : {}) },
+          {
+            message,
+            ...(where ? { where } : {}),
+            ...(stack ? { stack } : {}),
+            ...(ownerStack ? { ownerStack } : {}),
+          },
           ["uncaught"]
         )
       );
