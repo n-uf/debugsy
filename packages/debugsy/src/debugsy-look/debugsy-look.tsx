@@ -61,6 +61,8 @@ import { DebugsyShortcutsDisplay } from "./debugsy-shortcuts";
 import { DebugsyStats } from "./debugsy-stats";
 import { DependencyControls } from "./dependency-controls";
 import { DependencyAdvancedPanel } from "./dependency-advanced-panel";
+import { filterLogsByTextAndLevel, type LogLevelFilter } from "./log-filter";
+import { LogSearch } from "./log-search";
 import { ModuleNav, SYSTEM_MODULE_KEY } from "./module-nav";
 import { TagFilter, useDiscoveredTags, type TagFilterMode } from "./tag-filter";
 import { useClear } from "./use-clear";
@@ -162,7 +164,9 @@ const DebugsyLookInternal: React.FC<DebugsyLookProps> = ({
     new Set(),
   );
   const [selectedTags, setSelectedTags] = useState<Set<string>>(new Set());
-  const [tagSearch, setTagSearch] = useState("");
+  // The find controls live exactly as long as the chosen tags
+  const [searchText, setSearchText] = useState("");
+  const [levelFilter, setLevelFilter] = useState<LogLevelFilter>("all");
   const [tagMode, setTagMode] = useState<TagFilterMode>("and");
   const [closeOnClickOutsideState, setCloseOnClickOutsideState] =
     useState(closeOnClickOutside);
@@ -223,7 +227,7 @@ const DebugsyLookInternal: React.FC<DebugsyLookProps> = ({
     useDiscoveredTags(pointFilteredLogs);
 
   // 3c. Tag Filtering — apply after point filtering (AND/OR mode)
-  const filteredLogs = useMemo(() => {
+  const tagFilteredLogs = useMemo(() => {
     if (selectedTags.size === 0) return pointFilteredLogs;
     if (tagMode === "or") {
       return pointFilteredLogs.filter(
@@ -235,6 +239,15 @@ const DebugsyLookInternal: React.FC<DebugsyLookProps> = ({
       required.every((t) => log.tags?.includes(t) ?? false),
     );
   }, [pointFilteredLogs, selectedTags, tagMode]);
+
+  // 3d. Find — the text and the level, on top of the tags. What follows the
+  // tags (the list, the counts, the copy of the shown lines) follows these.
+  const filteredLogs = useMemo(
+    () => filterLogsByTextAndLevel(tagFilteredLogs, searchText, levelFilter),
+    [tagFilteredLogs, searchText, levelFilter],
+  );
+  const hasFilters =
+    selectedTags.size > 0 || searchText !== "" || levelFilter !== "all";
 
   // 4. Copy State Hook - 3-state copy indicator with auto-reset
   const copyState = useCopyState({
@@ -274,14 +287,27 @@ const DebugsyLookInternal: React.FC<DebugsyLookProps> = ({
     clearMessage: clearDisplayContent,
   });
 
-  // Determine which logs to display (paused, snapshot, or live)
-  const activeLogs = pauseState.isPaused
+  // Determine which logs to display (paused, snapshot, or live). A frozen
+  // list keeps the lines it froze; the find controls still narrow it.
+  const frozenLogs = pauseState.isPaused
     ? pauseState.pausedItems
     : scrollFollowing.isFollowing
-      ? filteredLogs
+      ? null
       : scrollFollowing.snapshotItems.length > 0
         ? scrollFollowing.snapshotItems
-        : filteredLogs;
+        : null;
+  const activeLogs = useMemo(
+    () =>
+      frozenLogs
+        ? filterLogsByTextAndLevel(frozenLogs, searchText, levelFilter)
+        : filteredLogs,
+    [frozenLogs, filteredLogs, searchText, levelFilter],
+  );
+  // Filters took away every line there was to show
+  const filtersHideAll =
+    hasFilters &&
+    activeLogs.length === 0 &&
+    (frozenLogs ?? pointFilteredLogs).length > 0;
 
   // Resizable panel
   //
@@ -402,6 +428,12 @@ const DebugsyLookInternal: React.FC<DebugsyLookProps> = ({
   }, []);
 
   const handleClearTags = useCallback(() => {
+    setSelectedTags(new Set());
+  }, []);
+
+  const handleClearFilters = useCallback(() => {
+    setSearchText("");
+    setLevelFilter("all");
     setSelectedTags(new Set());
   }, []);
 
@@ -689,15 +721,31 @@ const DebugsyLookInternal: React.FC<DebugsyLookProps> = ({
                   itemHeight={24}
                   virtualizationThreshold={50}
                   overscan={5}
-                  emptyMessage={`No debug logs yet.
-Enable debug points and interact with the surface to see logs here.`}
+                  emptyMessage={
+                    filtersHideAll
+                      ? "No logs match the filters."
+                      : `No debug logs yet.
+Enable debug points and interact with the surface to see logs here.`
+                  }
+                  emptyAction={
+                    filtersHideAll ? (
+                      <Word
+                        size="sm"
+                        tone="caution"
+                        onClick={handleClearFilters}
+                        title="Clear the text, the level and the chosen tags"
+                      >
+                        Clear filters
+                      </Word>
+                    ) : undefined
+                  }
                 />
               </WindowContent>
 
               <WindowRail>
                 <DebugsyActions
                   activeLogs={activeLogs}
-                  filteredLogs={filteredLogs}
+                  filteredLogs={tagFilteredLogs}
                   copyState={copyState}
                   pauseState={pauseState}
                   scrollFollowing={scrollFollowing}
@@ -708,6 +756,15 @@ Enable debug points and interact with the surface to see logs here.`}
               </WindowRail>
 
               <WindowSidebar>
+                <SidebarSection title="Find">
+                  <LogSearch
+                    text={searchText}
+                    onTextChange={setSearchText}
+                    level={levelFilter}
+                    onLevelChange={setLevelFilter}
+                  />
+                </SidebarSection>
+
                 {(knownTags.length > 0 || selectedTags.size > 0) && (
                   <SidebarSection title="Tags">
                     <TagFilter
@@ -715,8 +772,7 @@ Enable debug points and interact with the surface to see logs here.`}
                       knownTags={knownTags}
                       onToggleTag={handleToggleTag}
                       onClearAll={handleClearTags}
-                      searchQuery={tagSearch}
-                      onSearchChange={setTagSearch}
+                      searchQuery={searchText}
                       mode={tagMode}
                       onModeChange={setTagMode}
                       onRefresh={refreshTags}

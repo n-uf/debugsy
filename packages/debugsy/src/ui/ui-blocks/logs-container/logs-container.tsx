@@ -147,6 +147,10 @@ export interface LogsContainerProps<T> {
    * Custom empty state message (when no items)
    */
   emptyMessage?: string;
+  /**
+   * One action under the empty message (e.g. "Clear filters")
+   */
+  emptyAction?: React.ReactNode;
 }
 
 /**
@@ -201,6 +205,7 @@ export const LogsContainer = <T = unknown,>({
   style,
   className,
   emptyMessage = "No entries yet.",
+  emptyAction,
 }: LogsContainerProps<T>) => {
   const internalRef = React.useRef<HTMLDivElement | null>(null);
   const effectiveRef = containerRef ?? internalRef;
@@ -318,7 +323,10 @@ export const LogsContainer = <T = unknown,>({
       >
         {items.length === 0 ? (
           // Empty state
-          <div className="dbg-log-empty">{emptyMessage}</div>
+          <div className="dbg-log-empty">
+            {emptyMessage}
+            {emptyAction && <div className="dbg-log-empty-action">{emptyAction}</div>}
+          </div>
         ) : virtualized ? (
           <VirtualizedList
             items={items}

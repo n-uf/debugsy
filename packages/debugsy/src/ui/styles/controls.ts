@@ -17,5 +17,6 @@ export const CONTROLS_CSS = `
 .dbg-tags{display:grid;grid-template-columns:repeat(auto-fill,minmax(64px,1fr));gap:2px}
 .dbg-tags>.dbg-chip{justify-content:flex-start;overflow:hidden;text-overflow:ellipsis}
 .dbg-tag-bar{display:flex;align-items:flex-start;gap:2px;margin:0 0 6px}
-.dbg-tag-bar>.dbg-field{flex:1}
+.dbg-find{width:100%;box-sizing:border-box;margin:0 0 6px}
+.dbg-find::placeholder{color:rgb(var(--dbg-dim));opacity:1}
 `;
