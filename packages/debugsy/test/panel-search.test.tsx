@@ -3,6 +3,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { registerModule } from "../src/config";
 import { DebugsyLook } from "../src/debugsy-look";
+import { captureReactWarnings } from "../src/debugsy-react/react-capture";
 import { getDebugsy } from "../src/debugsy-space/debugsy-space";
 import type { LogLevel } from "../src/debugsy-space";
 
@@ -466,6 +467,127 @@ describe("after Clear filters", () => {
     click(wordIn(container.querySelector(".dbg-log-empty"), "Clear filters"));
     expect(document.activeElement).toBe(field());
   });
+
+  it("in compact mode, where the field is hidden, the focus goes to the neighbouring Expand word", () => {
+    logLines(LINES);
+    openPanel();
+    type(field()!, "zzzz");
+    click(wordIn(container.querySelector(".dbg-tray"), "Compact"));
+    expect(container.querySelector(".dbg-body")).toBeNull();
+    click(wordIn(container.querySelector(".dbg-tray"), "Clear filters"));
+    expect(document.activeElement).not.toBe(document.body);
+    expect(document.activeElement).toBe(wordIn(container.querySelector(".dbg-tray"), "Expand"));
+  });
+});
+
+describe("an open React-warning row stays open when the warning repeats", () => {
+  const CAPTURE_KEY = Symbol.for("@n-uf/debugsy/react-capture");
+  const MAX_DEPTH =
+    "Maximum update depth exceeded. This can happen when a component calls setState inside useEffect, but useEffect either doesn't have a dependency array, or one of the dependencies changes on every render.";
+  const realError = console.error;
+  const settle = () =>
+    act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 40));
+    });
+
+  beforeEach(() => {
+    dsy.enable("react");
+  });
+  afterEach(() => {
+    captureReactWarnings(false);
+    delete (globalThis as Record<symbol, unknown>)[CAPTURE_KEY];
+    console.error = realError;
+  });
+
+  it("a repeat replaces the entry object, and the row keeps its expansion", async () => {
+    captureReactWarnings(true);
+    console.error(MAX_DEPTH);
+    await settle();
+    openPanel();
+    const row = () => [...container.querySelectorAll(".dbg-log-row")].find((r) => r.textContent?.includes("Maximum update depth"))!;
+    clickRow(row());
+    expect(row().getAttribute("data-expanded")).toBe("true");
+    console.error(MAX_DEPTH); // the same warning again: ×2, a new entry object in the log
+    await settle();
+    expect(row().textContent).toContain("×2");
+    expect(row().getAttribute("data-expanded")).toBe("true");
+  });
+});
+
+describe("Copy all stays in reach whenever fewer lines are shown than stored", () => {
+  const writeText = vi.fn();
+  beforeEach(() => {
+    writeText.mockReset().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText } });
+    act(() => {
+      for (let i = 0; i < 900; i++) dsy.log("srchone", `one ${i}`, undefined, "info", ["a"]);
+      for (let i = 0; i < 101; i++) dsy.log("srchtwo", `two ${i}`, undefined, "info", ["b"]);
+    });
+  });
+  afterEach(() => act(() => dsy.enable("srchtwo")));
+
+  it("a point is off and no filter is set: the notice and Copy all show, without '(filters on)'", async () => {
+    act(() => dsy.disable("srchtwo"));
+    openPanel();
+    await flush();
+    expect(container.textContent).toContain("Showing 900 of 1001 logs");
+    expect(container.textContent).not.toContain("(filters on)");
+    click(wordIn(container.querySelector(".dbg-log-scroll"), "Copy all"));
+    expect(JSON.parse(String(writeText.mock.calls[0]![0]))).toHaveLength(1001);
+  });
+
+  it("a filter is on: it says so", async () => {
+    openPanel();
+    type(field()!, "one 1");
+    expect(container.textContent).toContain("(filters on)");
+  });
+
+  it("nothing is hidden: no notice", () => {
+    openPanel();
+    expect(container.textContent).not.toContain("Showing 1001 of");
+    expect(container.textContent).not.toContain("(filters on)");
+  });
+});
+
+describe("the Pause and Health banners say how many of the frozen lines are shown", () => {
+  beforeEach(() => {
+    logLines(LINES);
+    openPanel();
+  });
+  afterEach(() => act(() => dsy.enable("srchtwo")));
+  const banner = () => container.querySelector(".dbg-log-scroll")!.textContent ?? "";
+
+  it("Pause: 'M logs frozen' when nothing is hidden, 'N of M logs frozen' when the filters hide some", () => {
+    click(wordIn(container.querySelector(".dbg-actions"), "Pause"));
+    expect(banner()).toContain("4 logs frozen");
+    expect(banner()).not.toContain(" of 4 logs frozen");
+    type(field()!, "cart");
+    expect(banner()).toContain("2 of 4 logs frozen");
+    type(field()!, "");
+    expect(banner()).toContain("4 logs frozen");
+  });
+
+  it("Pause: a point that is off hides lines too", async () => {
+    click(wordIn(container.querySelector(".dbg-actions"), "Pause"));
+    act(() => dsy.disable("srchtwo"));
+    await flush();
+    expect(banner()).toContain("3 of 4 logs frozen");
+  });
+
+  it("Health: the snapshot goes through the filters, and its banner counts shown of frozen", () => {
+    click(wordIn(container.querySelector(".dbg-actions"), "Health"));
+    expect(container.textContent).toContain("Viewing snapshot");
+    expect(messages()).toHaveLength(4);
+    expect(banner()).toContain("Viewing snapshot at 4 logs");
+    click(chip("network"));
+    expect(messages()).toHaveLength(2);
+    expect(messages().join("|")).not.toContain("Header rendered");
+    expect(banner()).toContain("Viewing snapshot at 2 of 4 logs");
+    click(chip("network")); // unpicked: the snapshot's own lines are all back
+    expect(messages()).toHaveLength(4);
+    type(field()!, "cart");
+    expect(messages()).toHaveLength(2);
+  });
 });
 
 // Next.js App Router hydrates into `document`: React's own listeners then sit on the very node the panel's
@@ -548,6 +670,15 @@ describe.each(["container", "document"] as const)("typing in the field (React ro
     expect(field()!.value).toBe("cart");
     expect(seen).toHaveLength(0);
     expect(panelIsOpen()).toBe(true);
+  });
+
+  it("an Escape that belongs to an input method does not close the panel either, in an empty field", () => {
+    expect(field()!.value).toBe("");
+    press(field()!, "Escape", { isComposing: true });
+    expect(panelIsOpen()).toBe(true);
+    press(field()!, "Escape", { keyCode: 229 });
+    expect(panelIsOpen()).toBe(true);
+    expect(seen).toHaveLength(0);
   });
 
   it("Escape clears the text first and does not close the panel", () => {
