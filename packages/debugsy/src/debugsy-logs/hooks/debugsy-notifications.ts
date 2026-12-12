@@ -115,6 +115,9 @@ export function subscribeToDebugChanges(callback: () => void): () => void {
 /**
  * Hook to subscribe to debug state changes
  * FIXED: Use useReducer instead of forceUpdate({}) to prevent infinite loops
+ *
+ * The component re-renders on every log entry, its own included: one that is
+ * also tracked with `useWhyDidYouUpdate` re-renders on its own lines.
  */
 export function useDebugsySubscription(): void {
   // Use useReducer for stable forceUpdate - no new objects created
