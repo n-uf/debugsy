@@ -52,9 +52,10 @@ export const LogSearch: React.FC<LogSearchProps> = ({ text, onTextChange, level,
     const onKeyDown = (event: KeyboardEvent): void => {
       if (isPanelCommand(event)) return;
       if (event.key === "Escape") {
-        // An empty field: today's Escape, the panel's own handler closes it
-        if (latest.current.text === "") return;
+        // An Escape that belongs to an input method is the field's, empty or not: it never reaches the panel
         if (!isComposing(event)) {
+          // An empty field: today's Escape, the panel's own handler closes it
+          if (latest.current.text === "") return;
           event.preventDefault();
           latest.current.onTextChange("");
         }
