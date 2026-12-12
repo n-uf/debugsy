@@ -1,10 +1,12 @@
-import { act } from "react";
-import { createRoot } from "react-dom/client";
+import { act, useState, type ReactNode } from "react";
+import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { captureReactWarnings, dsy, exposeConsole, exposeToAgents, registerModule, useWhyDidYouUpdate } from "../index";
 import * as core from "../core";
 import type { ChangeRecord, RecordedChange } from "../src/debugsy-deps/logic/change-record";
+import { MAX_STORED_LOGS } from "../src/debugsy-space/debugsy-constants";
 import { getDebugsy } from "../src/debugsy-space/debugsy-space";
+import { getGlobalDebugState } from "../src/debugsy-space/debugsy-space-settings";
 
 /**
  * The agent tools, driven the way Chrome DevTools MCP does (its McpPage.ts): dispatch `devtoolstooldiscovery` with
@@ -104,6 +106,7 @@ afterEach(() => {
   captureReactWarnings(false);
   exposeConsole(true);
   globalThis.__DEBUGSY_EMERGENCY_STOP.active = false;
+  Object.assign(getGlobalDebugState().deps, { throttleMs: 100, allowedHooks: null, excludedHooks: [] });
   vi.restoreAllMocks();
 });
 
@@ -139,6 +142,7 @@ describe("exposeToAgents", () => {
     expect(discover()).toHaveLength(0);
     // A tool the server still holds reads nothing any more
     expect((stale.execute({}) as Answer).error).toContain("exposeToAgents(true)");
+    expect((stale.execute({}) as Answer).error).toContain("List the page's tools again");
     exposeToAgents(false);
     exposeToAgents(true);
     expect(discover()).toHaveLength(1);
@@ -200,11 +204,27 @@ describe("exposeToAgents", () => {
     expect(onError).not.toHaveBeenCalled();
   });
 
+  it("survives a client that refuses the group", () => {
+    const event = new CustomEvent("devtoolstooldiscovery");
+    const respondWith = vi.fn(() => {
+      throw new Error("refused");
+    });
+    Object.assign(event, { respondWith });
+    const onError = vi.fn((e: Event) => e.preventDefault());
+    window.addEventListener("error", onError);
+    expect(() => window.dispatchEvent(event)).not.toThrow();
+    window.removeEventListener("error", onError);
+    expect(respondWith).toHaveBeenCalledOnce();
+    expect(onError).not.toHaveBeenCalled();
+  });
+
   it("tells an agent when to use a tool and what a component must do to be seen", () => {
     const [whyTool, readTool, statusTool] = discover()[0]!.tools as [Tool, Tool, Tool];
     expect(whyTool.description).toContain("useWhyDidYouUpdate(");
     expect(whyTool.description).toMatch(/state, context/);
     expect(whyTool.description).toMatch(/lists the names/);
+    expect(whyTool.description).toContain("timesChanged");
+    expect(whyTool.description).toContain("changesOften");
     expect(whyTool.inputSchema.required).toEqual(["component"]);
     expect(Object.keys(whyTool.inputSchema.properties)).toEqual(["component", "limit"]);
     expect(Object.keys(readTool.inputSchema.properties)).toEqual(["point", "level", "text", "limit"]);
@@ -227,13 +247,13 @@ describe("debugsy_why_rendered", () => {
     const answer = why({ component: "Card" });
     expect(answer.component).toBe("Card");
     expect(answer.records).toHaveLength(2);
+    expect(notes(answer)).toContain("may not be written yet"); // the newest is a moment old
     const [newest, oldest] = answer.records!;
     expect(newest!.why).toBe("Card rendered with 2 passed values changed: page (2 → 3), onClick (new function).");
     expect(newest!.renders).toBe(1);
     expect(new Date(newest!.time).toISOString()).toBe(newest!.time);
     expect(newest!.changes.page).toEqual({ from: 2, to: 3, verdict: "different", timesChanged: 3 });
     expect(oldest!.why).toBe("Card rendered with 1 passed value changed: page (1 → 2).");
-    expect(answer.notes).toBeUndefined();
   });
 
   it("takes the component's name exactly", () => {
@@ -296,7 +316,7 @@ describe("debugsy_why_rendered", () => {
       "Card rendered 4 times with no passed value changed: its own state, a context or its parent. debugsy can't tell which."
     );
     expect(one!.changes).toEqual({});
-    expect(why({ component: "Card" }).notes).toBeUndefined();
+    expect(notes(why({ component: "Card" }))).not.toContain("first of a run");
   });
 
   it("notes what the level and the filter leave out of the records", () => {
@@ -413,6 +433,194 @@ describe("debugsy_why_rendered", () => {
   });
 });
 
+describe("what isn't recorded, said both when nothing is found and beside the records", () => {
+  /** The notes of an answer with a record, and the message of one without */
+  function both(): string[] {
+    const logged = getGlobalDebugState().logs;
+    const entry = { timestamp: Date.now() - 60_000, level: "info" as const, point: "dependencies", message: "", sessionId: "default" };
+    const record: ChangeRecord = { component: "Card", renders: 1, changes: { a: change(1, 2) } };
+    getGlobalDebugState().logs = [...logged.slice(1), { ...entry, tags: ["dep-change"], data: record }];
+    const found = why({ component: "Card" });
+    expect(found.records).toHaveLength(1);
+    getGlobalDebugState().logs = logged;
+    const none = why({ component: "Card" });
+    expect(none.records).toBeUndefined();
+    return [notes(found), none.message!];
+  }
+
+  it("says nothing more when renders are recorded and the records are old", () => {
+    const [found, none] = both();
+    expect(found).toBe("");
+    // Nothing found: a first change may still be held
+    expect(none).toContain("last 100 ms may not be written yet");
+    getGlobalDebugState().deps.throttleMs = 0;
+    expect(both()[1]).not.toContain("may not be written yet");
+  });
+
+  it("the filter", () => {
+    dsy.deps.functionsOnly();
+    for (const text of both()) {
+      expect(text).toContain('filter is "functions-only"');
+      expect(text).toContain("deps.all()");
+    }
+  });
+
+  it("a name that is excluded, or not among the allowed ones", () => {
+    getGlobalDebugState().deps.excludedHooks = ["Card"];
+    for (const text of both()) expect(text).toContain('"Card" is in debugsy\'s excludedHooks');
+    getGlobalDebugState().deps.excludedHooks = ["List"];
+    getGlobalDebugState().deps.allowedHooks = ["List"];
+    for (const text of both()) {
+      expect(text).toContain('"Card" is not in debugsy\'s allowedHooks');
+      expect(text).not.toContain("excludedHooks");
+    }
+    getGlobalDebugState().deps.allowedHooks = ["Card"];
+    for (const text of both()) expect(text).not.toContain("allowedHooks");
+  });
+
+  it("the level, the point and the emergency stop", () => {
+    dsy.deps.quiet();
+    for (const text of both()) expect(text).toContain('level is "quiet"');
+    dsy.deps.reset();
+    dsy.disable("dependencies");
+    for (const text of both()) {
+      expect(text).toContain('"dependencies" point is off');
+      expect(text).not.toContain("may not be written yet"); // what was held is dropped
+    }
+    globalThis.__DEBUGSY_EMERGENCY_STOP.active = true;
+    for (const text of both()) expect(text).toContain("emergency stop");
+  });
+
+  it("the lines a full log has let go", () => {
+    const entry = { timestamp: 0, level: "info" as const, point: "performance", message: "x", sessionId: "default" };
+    getGlobalDebugState().logs = Array.from({ length: MAX_STORED_LOGS }, () => entry);
+    const newest = `only its newest ${MAX_STORED_LOGS.toLocaleString("en-US")} entries`;
+    for (const text of both()) expect(text).toContain(newest);
+    expect(notes(read({ limit: 1 }))).toContain(newest);
+    expect(notes(status())).toContain(newest);
+    getGlobalDebugState().logs = getGlobalDebugState().logs.slice(1);
+    for (const text of both()) expect(text).not.toContain(newest);
+  });
+
+  it("several at once", () => {
+    dsy.disable("dependencies");
+    getGlobalDebugState().deps.filter = "objects-only";
+    getGlobalDebugState().deps.excludedHooks = ["Card"];
+    for (const text of both()) {
+      expect(text).toContain("point is off");
+      expect(text).toContain("objects-only");
+      expect(text).toContain("excludedHooks");
+    }
+  });
+});
+
+describe("renders recorded by the real hook", () => {
+  let root: Root;
+  let component = "";
+  let count = 0;
+  let clock = Date.now();
+  type Deps = Record<string, unknown>;
+  function Watched({ deps }: { deps: Deps }) {
+    useWhyDidYouUpdate(component, deps);
+    return null;
+  }
+  const mount = (ui: ReactNode) => act(() => root.render(ui));
+  const render = (deps: Deps) => mount(<Watched deps={deps} />);
+  const advance = (ms: number) => act(() => void vi.advanceTimersByTime(ms));
+  const sentences = () => why({ component }).records!.map((r) => r.why.replaceAll(component, "Card"));
+  const AVOIDABLE = " Avoidable unless its own state or context changed: every changed value is equal by value.";
+  const UNCHANGED = "with no passed value changed: its own state, a context or its parent. debugsy can't tell which.";
+
+  beforeEach(() => {
+    (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+    vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
+    vi.setSystemTime((clock += 60_000));
+    component = `Hooked${++count}`;
+    root = createRoot(document.createElement("div"));
+  });
+  afterEach(() => {
+    act(() => root.unmount());
+    act(() => void vi.runOnlyPendingTimers());
+    vi.useRealTimers();
+  });
+
+  it("an avoidable one, and one that isn't", () => {
+    const run = () => {};
+    render({ items: [1], run });
+    render({ items: [1], run });
+    expect(sentences()).toEqual([`Card rendered with 1 passed value changed: items (new array, equal by value).${AVOIDABLE}`]);
+    advance(1000);
+    render({ items: [1], run: () => {} });
+    expect(sentences()[0]).toBe("Card rendered with 2 passed values changed: items (new array, equal by value), run (new function).");
+  });
+
+  it("several joined in one record, once its window ends", () => {
+    render({ page: 1, items: [1] });
+    render({ page: 2, items: [1] });
+    advance(10);
+    render({ page: 3, items: [1] });
+    render({ page: 4, items: [2] });
+    // Held: the answer has only the first, and says more may come
+    const early = why({ component });
+    expect(early.records).toHaveLength(1);
+    expect(notes(early)).toContain("last 100 ms may not be written yet");
+    advance(100);
+    const [joined] = why({ component }).records!;
+    expect(joined!.renders).toBe(2);
+    expect(joined!.changes.page).toMatchObject({ from: 2, to: 4, timesChanged: 3 });
+    expect(sentences()[0]).toBe("Card rendered 2 times with passed values changed: page (2 → 4), items (new array, content changed).");
+    advance(1000);
+    expect(notes(why({ component }))).not.toContain("may not be written yet");
+  });
+
+  it("one with nothing changed", () => {
+    let setState: (n: number) => void = () => {};
+    const deps = { a: 1 };
+    function Stateful() {
+      setState = useState(0)[1];
+      useWhyDidYouUpdate(component, deps);
+      return null;
+    }
+    mount(<Stateful />);
+    act(() => setState(1));
+    expect(why({ component }).records![0]).toMatchObject({ renders: 1, changes: {} });
+    expect(sentences()).toEqual([`Card rendered ${UNCHANGED}`]);
+  });
+
+  it("a batch with both: the avoidable line stays with the change it's about", () => {
+    dsy.deps.verbose();
+    const items = [1];
+    render({ items });
+    render({ items: [1] });
+    advance(10);
+    const next = [1];
+    render({ items: next });
+    render({ items: next });
+    render({ items: next });
+    advance(100);
+    expect(sentences()).toEqual([
+      `Card rendered 2 times ${UNCHANGED}`,
+      `Card rendered with 1 passed value changed: items (new array, equal by value).${AVOIDABLE}`,
+      `Card rendered with 1 passed value changed: items (new array, equal by value).${AVOIDABLE}`,
+    ]);
+  });
+
+  it("two instances with one name in one commit, only one of them avoidable", () => {
+    const two = (n: number) => (
+      <>
+        <Watched key="1" deps={{ items: [1] }} />
+        <Watched key="2" deps={{ items: [1], n }} />
+      </>
+    );
+    mount(two(1));
+    mount(two(2));
+    expect(sentences()).toEqual([
+      "Card rendered with 2 passed values changed: items (new array, equal by value), n (1 → 2).",
+      `Card rendered with 1 passed value changed: items (new array, equal by value).${AVOIDABLE}`,
+    ]);
+  });
+});
+
 describe("debugsy_read_log", () => {
   beforeEach(() => {
     dsy.enable("performance");
@@ -483,11 +691,43 @@ describe("debugsy_read_log", () => {
     expect(notes(answer)).toContain(`${200 - shown} older entries not shown`);
   });
 
-  it("keeps every answer within the limit, whatever the sizes", () => {
-    for (let size = 1; size < 4000; size += 37) {
-      dsy.log("performance", "m".repeat(size % 900), { text: "d".repeat(size) });
-      expect(printed(read({ limit: 200 })).length).toBeLessThanOrEqual(MAX_CHARS);
+  it("shows as many entries as fit, and not one more", () => {
+    // One line longer each time, so that the cut falls everywhere in an entry, and in the notice
+    const lines = (length: number) => {
+      dsy.clearLogs();
+      for (let i = 0; i < 200; i++) dsy.log("performance", "m".repeat(length));
+      return read({ limit: 200 });
+    };
+    const entryChars = printed(lines(2)).length - printed({ ...lines(2), entries: lines(2).entries!.slice(1) }).length;
+    for (const length of [130, 131, 132, 133, 134, 135, 136, 137, 300, 777]) {
+      const answer = lines(length);
+      const size = printed(answer).length;
+      expect(size).toBeLessThanOrEqual(MAX_CHARS);
+      if (answer.entries!.length < 200) expect(size + entryChars + length).toBeGreaterThan(MAX_CHARS);
     }
+  });
+
+  it("writes a long answer out once, not once per entry", () => {
+    for (let i = 0; i < 200; i++) dsy.log("performance", `line ${i}`, { v: "x".repeat(40) });
+    const tool = discover()[0]!.tools[1]!;
+    let chars = 0;
+    const { stringify } = JSON;
+    vi.spyOn(JSON, "stringify").mockImplementation(((...args: Parameters<typeof stringify>) => {
+      const text = stringify(...args);
+      chars += text?.length ?? 0;
+      return text;
+    }) as typeof stringify);
+    const answer = tool.execute({ limit: 200 }) as Answer;
+    vi.mocked(JSON.stringify).mockRestore();
+    expect(answer.entries).toHaveLength(200);
+    expect(chars).toBeLessThan(5 * MAX_CHARS);
+  });
+
+  it("takes whatever JavaScript code logs as a message", () => {
+    dsy.log("performance", { not: "a string", run: () => {} } as unknown as string);
+    dsy.log("performance", "Alpha");
+    expect(read().entries!.map((e) => e.message)).toEqual(["Alpha", { not: "a string", run: "[Function: run]" }]);
+    expect(read({ text: "alp" }).entries).toHaveLength(1);
   });
 
   it("says which point to turn on, and how, when the one asked for is off", () => {
@@ -524,7 +764,14 @@ describe("debugsy_status", () => {
     expect(answer.pointsOn).toEqual(["react", "dependencies"]);
     expect(answer.pointsOff).toContain("performance");
     expect(answer.pointsOff).not.toContain("react");
-    expect(answer.renderTracking).toEqual({ on: true, level: "normal", filter: "all" });
+    expect(answer.renderTracking).toEqual({
+      on: true,
+      level: "normal",
+      filter: "all",
+      throttleMs: 100,
+      allowedHooks: null,
+      excludedHooks: [],
+    });
     expect(answer.capturesReactWarnings).toBe(false);
     expect(answer.entries).toBe(2);
 
@@ -534,7 +781,7 @@ describe("debugsy_status", () => {
     dsy.disable("dependencies");
     const after = status();
     expect(after.capturesReactWarnings).toBe(true);
-    expect(after.renderTracking).toEqual({ on: false, level: "verbose", filter: "objects-only" });
+    expect(after.renderTracking).toMatchObject({ on: false, level: "verbose", filter: "objects-only" });
     expect(notes(after)).toContain('"dependencies" point is off');
   });
 
@@ -642,13 +889,136 @@ describe("values", () => {
       lazy: Object.defineProperty({}, "value", { enumerable: true, get: getter }),
       trap: new Proxy({}, { ownKeys: () => { throw new Error("trap"); } }),
       constructor: "c",
+      hasOwnProperty: 5,
       after: 1,
     });
     expect(getter).not.toHaveBeenCalled();
     expect(data.lazy).toEqual({ value: "[getter]" });
     expect(data.trap).toBe("[unreadable]");
     expect(data.after).toBe(1);
-    expect(JSON.stringify(data)).toContain('"c"');
+    expect(data["[constructor]"]).toBe("c");
+    expect(data["[hasOwnProperty]"]).toBe(5);
+  });
+
+  it("run none of the app's code, whatever class they're of", () => {
+    const ran = vi.fn((what: string) => what);
+    class Failure extends Error {
+      get message() {
+        return ran("message");
+      }
+      get name() {
+        return ran("name");
+      }
+      static get name() {
+        return ran("static name");
+      }
+    }
+    const odd = new TypeError("text");
+    Object.defineProperty(odd, "message", { value: { toString: () => ran("toString") } });
+    class Day extends Date {
+      toISOString() {
+        return ran("toISOString");
+      }
+      valueOf(): number {
+        ran("valueOf");
+        return 0;
+      }
+    }
+    class Pattern extends RegExp {
+      toString() {
+        return ran("RegExp toString");
+      }
+      get source() {
+        return ran("source");
+      }
+    }
+    class Index extends Map<string, number> {
+      get size() {
+        ran("size");
+        return 9;
+      }
+      entries() {
+        ran("entries");
+        return super.entries();
+      }
+    }
+    class Bag extends Set<number> {
+      get size() {
+        ran("size");
+        return 9;
+      }
+      values() {
+        ran("values");
+        return super.values();
+      }
+    }
+    class Panel extends HTMLElement {
+      get id() {
+        return ran("id");
+      }
+      getAttribute(name: string) {
+        return ran(name);
+      }
+    }
+    customElements.define("x-panel", Panel);
+    const index = new Index();
+    Map.prototype.set.call(index, "a", 1);
+    ran.mockClear();
+    const data = dataOf({
+      failure: new Failure("bad"),
+      odd,
+      day: new Day(0),
+      never: new Date(NaN),
+      pattern: new Pattern("a+"),
+      plain: /a+/gi,
+      index,
+      bag: new Bag(),
+      panel: document.createElement("x-panel"),
+      made: class Made {
+        static get name() {
+          return ran("class name");
+        }
+      },
+    });
+    expect(ran.mock.calls).toEqual([]);
+    expect(data).toMatchObject({
+      odd: "[TypeError]",
+      day: "1970-01-01T00:00:00.000Z",
+      never: "[Invalid Date]",
+      pattern: "[Pattern]",
+      plain: "/a+/gi",
+      index: { "Map(1)": [["a", 1]] },
+      bag: { "Set(0)": [] },
+      panel: "[DOM: x-panel]",
+    });
+    expect(JSON.stringify(data.failure)).toContain("bad");
+  });
+
+  it("label an object with over 1,000 keys by its size, and list its keys once for a whole answer", () => {
+    const listed = vi.fn();
+    const keyed = (size: number) => Object.fromEntries(Array.from({ length: size }, (_, i) => [`k${i}`, i]));
+    const watched = (size: number) =>
+      new Proxy(keyed(size), {
+        ownKeys: (target) => {
+          listed();
+          return Reflect.ownKeys(target);
+        },
+      });
+    const index = watched(1001);
+    logChanges("Table", { index: change(index, index) });
+    logChanges("Table", { index: change(index, index) });
+    const { records } = why({ component: "Table" });
+    expect(records!.map((r) => r.changes.index!.to)).toEqual(["[1001 keys]", "[1001 keys]"]);
+    expect(listed).toHaveBeenCalledTimes(1);
+    expect((dataOf({ index: keyed(1000) }).index as object)).toHaveProperty("k0", 0);
+
+    // Listing keys can't be stopped halfway: after so many, an answer opens no more objects
+    logChanges("Big", { a: change(keyed(60_000), keyed(60_000)), b: change(watched(3), { c: 1 }) });
+    listed.mockClear();
+    const big = why({ component: "Big" }).records![0]!.changes;
+    expect(big.a).toMatchObject({ from: "[60000 keys]", to: "[60000 keys]" });
+    expect(big.b).toMatchObject({ from: "[object, not opened]", to: "[object, not opened]" });
+    expect(listed).not.toHaveBeenCalled();
   });
 
   it("are cut by depth and by size, and say where", () => {
@@ -680,16 +1050,17 @@ describe("values", () => {
   it("leave the log and the settings as they were", () => {
     const data = { items: [{ id: 1, run: () => {} }], at: new Date(0) };
     const items = data.items;
-    dsy.log("dependencies", "kept", data);
+    dsy.log("dependencies", "kept", data, "info", ["own"]);
     logChanges("Card", { a: change(items, items) });
     const before = getDebugsy().getLogs().map((entry) => ({ ...entry }));
     const settings = JSON.stringify([dsy.deps, getDebugsy().getDepsSettings(), [...getDebugsy().getDebugState().enabled]]);
-    read();
+    read().entries!.at(-1)!.tags!.push("changed by the reader");
     read({ point: "react", text: "q" });
     why({ component: "Card" });
     why({ component: "None" });
     status();
     expect(getDebugsy().getLogs()).toEqual(before);
+    expect(getDebugsy().getLogs()[0]!.tags).toEqual(["own"]);
     expect(getDebugsy().getLogs()[0]!.data).toBe(data);
     expect(data.items).toBe(items);
     expect(typeof data.items[0]!.run).toBe("function");
