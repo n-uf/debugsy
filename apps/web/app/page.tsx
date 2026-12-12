@@ -236,16 +236,26 @@ export default function HomePage(): React.ReactElement {
               <h3>Keep it out of production</h3>
               <pre className="g-code">
                 <code>
-                  <Tok kind="kw">if</Tok> (process.env.NODE_ENV !=={" "}
-                  <Tok kind="str">"production"</Tok>) {"{"}
-                  {"\n  "}
-                  <Tok kind="kw">await</Tok> <Tok kind="fn">import</Tok>(
-                  <Tok kind="str">"@n-uf/debugsy"</Tok>)
+                  <Tok kind="comment">// app/layout.tsx (a Server Component)</Tok>
                   {"\n"}
-                  {"}"}
+                  <Tok kind="kw">type</Tok> Props = {"{ children: React.ReactNode }"};{"\n\n"}
+                  <Tok kind="kw">export default async function</Tok>{" "}
+                  <Tok kind="fn">RootLayout</Tok>({"{ children }"}: Props) {"{"}
+                  {"\n  "}
+                  <Tok kind="kw">const</Tok> Panel ={"\n    "}
+                  process.env.NODE_ENV === <Tok kind="str">"development"</Tok>
+                  {"\n      "}? (<Tok kind="kw">await</Tok> <Tok kind="fn">import</Tok>(
+                  <Tok kind="str">"@n-uf/debugsy"</Tok>)).DebugsyLook
+                  {"\n      "}: <Tok kind="kw">null</Tok>;{"\n  "}
+                  <Tok kind="kw">return</Tok> ({"\n    <html lang=\"en\">\n      <body>\n        "}
+                  {"{children}\n        {Panel && <Panel />}\n      </body>\n    </html>\n  );\n}"}
                 </code>
               </pre>
-              <p>It doesn't remove itself: load it only in development to keep it out of production builds.</p>
+              <p>
+                The panel doesn't remove itself, and a static import ships it even when the check is
+                false. Load it with a dynamic import() behind a development check, as here. In Vite,
+                use import.meta.env.DEV instead.
+              </p>
             </li>
           </ol>
         </section>
