@@ -13,6 +13,7 @@ import React, {
   createContext,
   useContext,
   useEffect,
+  useMemo,
   useState,
   useRef,
   useCallback,
@@ -328,20 +329,38 @@ export const DisplayQueueProvider: React.FC<{ children: ReactNode }> = ({ childr
     []
   );
 
-  const contextValue: DisplayQueueContextValue = {
-    addToQueue,
-    updateQueueItem,
-    removeFromQueue,
-    clearQueue,
-    configureQueue,
-    getSortedQueue,
-    getVisibleItems,
-    getMemorizedItems,
-    getHistory,
-    subscribeToQueue,
-    subscribeToHistory,
-    clearHistory,
-  };
+  // Every function is stable, so the value is too: a render of the provider
+  // (its parent rendered) must not make the consumers inside render
+  const contextValue = useMemo<DisplayQueueContextValue>(
+    () => ({
+      addToQueue,
+      updateQueueItem,
+      removeFromQueue,
+      clearQueue,
+      configureQueue,
+      getSortedQueue,
+      getVisibleItems,
+      getMemorizedItems,
+      getHistory,
+      subscribeToQueue,
+      subscribeToHistory,
+      clearHistory,
+    }),
+    [
+      addToQueue,
+      updateQueueItem,
+      removeFromQueue,
+      clearQueue,
+      configureQueue,
+      getSortedQueue,
+      getVisibleItems,
+      getMemorizedItems,
+      getHistory,
+      subscribeToQueue,
+      subscribeToHistory,
+      clearHistory,
+    ],
+  );
 
   return (
     <DisplayQueueContext.Provider value={contextValue}>
