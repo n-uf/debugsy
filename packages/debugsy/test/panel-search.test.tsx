@@ -24,10 +24,27 @@ registerModule("find", {
 
 // ─── helpers ─────────────────────────────────────────────────────────────────
 
-let container: HTMLDivElement;
+let container: HTMLElement;
 let root: Root;
+/** How the panel is put on the page: as is, or as the body of an `<html>` the React root owns (Next.js) */
+let wrap: (ui: React.ReactElement) => React.ReactElement = (ui) => ui;
+
+/** A React root on `document`: the app renders `<html>` itself */
+function useDocumentRoot(): void {
+  act(() => root.unmount());
+  container.remove();
+  root = createRoot(document as unknown as HTMLElement);
+  container = document.body;
+  wrap = (ui) => (
+    <html>
+      <head />
+      <body>{ui}</body>
+    </html>
+  );
+}
 
 beforeEach(() => {
+  wrap = (ui) => ui;
   vi.spyOn(console, "log").mockImplementation(() => {});
   vi.spyOn(console, "error").mockImplementation(() => {});
   dsy.enable("srchone");
@@ -40,7 +57,7 @@ beforeEach(() => {
 
 afterEach(() => {
   act(() => root.unmount());
-  container.remove();
+  if (container !== document.body) container.remove();
   dsy.clearLogs();
   vi.restoreAllMocks();
 });
@@ -67,7 +84,7 @@ const flush = () =>
   });
 
 function openPanel(props: Partial<React.ComponentProps<typeof DebugsyLook>> = {}): void {
-  act(() => root.render(<DebugsyLook initialVisible initialIsCompact={false} {...props} />));
+  act(() => root.render(wrap(<DebugsyLook initialVisible initialIsCompact={false} {...props} />)));
 }
 
 const field = () => container.querySelector<HTMLInputElement>('input[aria-label="Find in log"]');
@@ -262,40 +279,248 @@ describe("the search field", () => {
   });
 });
 
-describe("typing in the field", () => {
+// ─── frozen lists, compact mode, truncation, expanded rows ──────────────────
+
+const chip = (label: string) =>
+  [...container.querySelectorAll<HTMLButtonElement>(".dbg-chip")].find((c) => c.textContent === label) ?? null;
+
+/** The user scrolls the log away from its newest end */
+function scrollAway(): void {
+  const scroller = container.querySelector<HTMLElement>(".dbg-log-scroll")!;
+  Object.defineProperty(scroller, "scrollTop", { configurable: true, value: 600 });
+  act(() => {
+    scroller.dispatchEvent(new Event("scroll"));
+  });
+}
+
+const clickRow = (el: Element) =>
+  act(() => {
+    el.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
+    el.dispatchEvent(new MouseEvent("mouseup", { bubbles: true }));
+  });
+
+describe("a frozen list goes through the same point, tag, text and level chain as the live one", () => {
+  beforeEach(() => {
+    logLines(LINES);
+    openPanel();
+  });
+
+  it("scrolled away with a tag chosen, it still shows only that tag's lines", () => {
+    click(chip("network"));
+    expect(messages()).toHaveLength(2);
+    scrollAway();
+    expect(container.textContent).toContain("Viewing snapshot");
+    expect(messages()).toHaveLength(2);
+    expect(messages().join("|")).not.toContain("Header rendered");
+  });
+
+  it("scrolled away, it does not bring back the lines of a disabled point", async () => {
+    act(() => dsy.disable("srchtwo"));
+    await flush();
+    expect(messages()).toHaveLength(3);
+    scrollAway();
+    expect(messages()).toHaveLength(3);
+    expect(messages().join("|")).not.toContain("Payment crashed");
+    act(() => dsy.enable("srchtwo"));
+  });
+
+  it("picking a tag while paused narrows the frozen list", () => {
+    click(wordIn(container.querySelector(".dbg-actions"), "Pause"));
+    expect(messages()).toHaveLength(4);
+    click(chip("network"));
+    expect(messages()).toHaveLength(2);
+    click(chip("network"));
+    expect(messages()).toHaveLength(4);
+  });
+
+  it("pausing while the tags match nothing freezes the log, not an empty list", () => {
+    click(chip("render"));
+    click(chip("network")); // AND: no line has both
+    expect(messages()).toHaveLength(0);
+    click(wordIn(container.querySelector(".dbg-actions"), "Pause"));
+    click(chip("network"));
+    expect(messages()).toHaveLength(2); // render
+    click(chip("render"));
+    expect(messages()).toHaveLength(4);
+  });
+
+  it("pausing while the text matches nothing freezes the log too", () => {
+    type(field()!, "zzzz");
+    click(wordIn(container.querySelector(".dbg-actions"), "Pause"));
+    type(field()!, "");
+    expect(messages()).toHaveLength(4);
+  });
+});
+
+describe("compact mode with filters hiding every line", () => {
+  beforeEach(() => {
+    logLines(LINES);
+    openPanel();
+    type(field()!, "zzzz");
+    click(wordIn(container.querySelector(".dbg-tray"), "Compact"));
+  });
+
+  it("says no logs match the filters, not that the log is empty, and offers Clear filters in the tray", () => {
+    expect(container.querySelector(".dbg-body")).toBeNull();
+    const tray = container.querySelector<HTMLElement>(".dbg-tray")!;
+    expect(tray.textContent).toContain("No logs match the filters.");
+    expect(tray.textContent).not.toContain("No debug logs yet");
+    expect(wordIn(tray, "Clear filters")).not.toBeNull();
+  });
+
+  it("Clear filters brings the lines back", () => {
+    click(wordIn(container.querySelector(".dbg-tray"), "Clear filters"));
+    const tray = container.querySelector<HTMLElement>(".dbg-tray")!;
+    expect(tray.textContent).not.toContain("No logs match");
+    expect(tray.textContent).toContain("Payment crashed");
+    expect(wordIn(tray, "Clear filters")).toBeNull();
+  });
+
+  it("still says the log is empty when it is", async () => {
+    click(wordIn(container.querySelector(".dbg-tray"), "Clear filters"));
+    act(() => dsy.clearLogs());
+    await flush();
+    expect(container.querySelector(".dbg-tray")!.textContent).toContain("No debug logs yet");
+  });
+});
+
+describe("the truncation banner counts the filtered list", () => {
+  const writeText = vi.fn();
+  beforeEach(() => {
+    writeText.mockReset().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText } });
+    logLines(LINES);
+    act(() => {
+      for (let i = 0; i < 1100; i++) dsy.log("srchone", `bulk ${i}`, undefined, "info", ["bulk"]);
+    });
+    openPanel();
+  });
+
+  it("filters that leave few lines show no 'latest 1000 of N' banner, and Copy all stays reachable", () => {
+    type(field()!, "cart");
+    expect(messages()).toHaveLength(2);
+    expect(container.textContent).not.toContain("Showing latest");
+    expect(container.textContent).not.toContain("hidden");
+    click(wordIn(container.querySelector(".dbg-log-scroll"), "Copy all"));
+    expect(writeText).toHaveBeenCalledTimes(1);
+    expect(JSON.parse(String(writeText.mock.calls[0]![0]))).toHaveLength(1104); // every entry
+  });
+
+  it("filters that still leave more than 1000 say so from the filtered count", () => {
+    expect(container.textContent).toContain("Showing latest 1000 of 1104 logs");
+    type(field()!, "bulk");
+    expect(container.textContent).toContain("Showing latest 1000 of 1100 logs");
+    expect(container.textContent).toContain("100 hidden");
+    click(wordIn(container.querySelector(".dbg-log-scroll"), "Copy all"));
+    expect(JSON.parse(String(writeText.mock.calls[0]![0]))).toHaveLength(1104);
+  });
+});
+
+describe("an expanded row is tracked by its entry", () => {
+  beforeEach(() => {
+    logLines(LINES);
+    openPanel();
+  });
+
+  const expandedRows = () => [...container.querySelectorAll(".dbg-log-row[data-expanded='true']")].map((r) => r.textContent ?? "");
+
+  it("stays on the same entry as the list changes under it", async () => {
+    const row = [...container.querySelectorAll(".dbg-log-row")].find((r) => r.textContent?.includes("Cart request failed"))!;
+    clickRow(row);
+    expect(expandedRows()).toEqual([expect.stringContaining("Cart request failed")]);
+    type(field()!, "cart"); // the entry's position in the list changes
+    expect(expandedRows()).toEqual([expect.stringContaining("Cart request failed")]);
+    type(field()!, "");
+    expect(expandedRows()).toEqual([expect.stringContaining("Cart request failed")]);
+    logLines([{ message: "A newer line" }]); // a new line shifts every position
+    await flush();
+    expect(expandedRows()).toEqual([expect.stringContaining("Cart request failed")]);
+  });
+});
+
+describe("after Clear filters", () => {
+  it("the focus goes to the field", () => {
+    logLines(LINES);
+    openPanel();
+    type(field()!, "zzzz");
+    click(wordIn(container.querySelector(".dbg-log-empty"), "Clear filters"));
+    expect(document.activeElement).toBe(field());
+  });
+});
+
+// Next.js App Router hydrates into `document`: React's own listeners then sit on the very node the panel's
+// shortcuts listen on, and stopPropagation in a React handler cannot stop a sibling listener there. The same
+// block runs with the root on a container and on the document.
+describe.each(["container", "document"] as const)("typing in the field (React root on a %s)", (kind) => {
   let seen: KeyboardEvent[];
   const record = (e: Event) => seen.push(e as KeyboardEvent);
 
   beforeEach(() => {
+    if (kind === "document") useDocumentRoot();
     seen = [];
     logLines(LINES);
     openPanel();
     document.addEventListener("keydown", record);
     document.addEventListener("keyup", record);
+    document.addEventListener("keypress", record);
   });
   afterEach(() => {
     document.removeEventListener("keydown", record);
     document.removeEventListener("keyup", record);
+    document.removeEventListener("keypress", record);
   });
 
   it("keeps plain keys to itself: neither the panel nor the app's own shortcuts hear them", () => {
     for (const key of ["d", "k", "a", "ArrowDown", "ArrowUp", "ArrowLeft", "Enter", "Backspace"]) {
       press(field()!, key);
       act(() => {
+        field()!.dispatchEvent(new KeyboardEvent("keypress", { key, bubbles: true }));
         field()!.dispatchEvent(new KeyboardEvent("keyup", { key, bubbles: true }));
       });
     }
     expect(seen).toHaveLength(0);
+    expect(container.querySelector(".dbg-body")).not.toBeNull();
   });
 
-  it("keeps Cmd/Ctrl+D and Cmd/Ctrl+K from the panel's shortcuts and the app's", () => {
-    press(field()!, "d", { metaKey: true });
-    press(field()!, "d", { ctrlKey: true });
-    press(field()!, "k", { metaKey: true });
-    expect(seen).toHaveLength(0);
-    // still extended, and no clear happened
+  it.each([
+    ["Cmd", { metaKey: true }],
+    ["Ctrl", { ctrlKey: true }],
+  ] as const)("%s+D from the field does what it does elsewhere: toggles the mode, and the panel prevents the default", (_name, mods) => {
     expect(container.querySelector(".dbg-body")).not.toBeNull();
-    expect(messages()).toHaveLength(4);
+    const event = press(field()!, "d", mods);
+    expect(event.defaultPrevented).toBe(true);
+    expect(container.querySelector(".dbg-body")).toBeNull(); // compact now
+    expect(panelIsOpen()).toBe(true);
+  });
+
+  it.each([
+    ["Cmd", { metaKey: true }],
+    ["Ctrl", { ctrlKey: true }],
+  ] as const)("%s+K from the field clears the logs, as elsewhere", async (_name, mods) => {
+    const event = press(field()!, "k", mods);
+    expect(event.defaultPrevented).toBe(true);
+    await flush();
+    expect(messages()).toHaveLength(0);
+  });
+
+  it.each([
+    ["Cmd", { metaKey: true }],
+    ["Ctrl", { ctrlKey: true }],
+  ] as const)("%s+A in the field stays the field's: the app does not hear it, and the browser selects the field's text", (_name, mods) => {
+    const event = press(field()!, "a", mods);
+    expect(event.defaultPrevented).toBe(false); // the default selects the field's text
+    expect(seen).toHaveLength(0);
+    expect(container.querySelector(".dbg-body")).not.toBeNull();
+  });
+
+  it("does not clear the text on an Escape that belongs to an input method", () => {
+    type(field()!, "cart");
+    press(field()!, "Escape", { isComposing: true });
+    expect(field()!.value).toBe("cart");
+    press(field()!, "Escape", { keyCode: 229 });
+    expect(field()!.value).toBe("cart");
+    expect(seen).toHaveLength(0);
+    expect(panelIsOpen()).toBe(true);
   });
 
   it("Escape clears the text first and does not close the panel", () => {
