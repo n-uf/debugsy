@@ -83,19 +83,22 @@ export function renderGaps(component?: string, newest?: number): string[] {
         `recorded. Change it with ${howTo("deps.all()")}.`
     );
   }
+  let leftOut = false;
   if (component !== undefined) {
     const name = JSON.stringify(clipText(component, 100));
     if (allowedHooks && !allowedHooks.includes(component)) {
+      leftOut = true;
       gaps.push(`${name} is not in debugsy's allowedHooks, so its renders are not recorded.`);
     }
     if (excludedHooks.includes(component)) {
+      leftOut = true;
       gaps.push(`${name} is in debugsy's excludedHooks, so its renders are not recorded.`);
     }
   }
-  // A change is held back while the last line of its component is younger than throttleMs. With no line at all that
-  // can't be told (the log may have been cleared since), so it is said then too.
-  const mayBeHeld = newest === undefined ? component !== undefined : Date.now() - newest <= throttleMs;
-  if (mayBeHeld && throttleMs > 0 && !off && !hidden) {
+  // A component's first change is written at once. Later ones are held back while its last record is younger than
+  // throttleMs, so with no record there is nothing to wait for.
+  const mayBeHeld = newest !== undefined && Date.now() - newest <= throttleMs;
+  if (mayBeHeld && throttleMs > 0 && !off && !hidden && !leftOut) {
     gaps.push(`Renders of the last ${throttleMs} ms may not be written yet: ask again to see them.`);
   }
   const full = fullLogNote();
