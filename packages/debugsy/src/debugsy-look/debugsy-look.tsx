@@ -995,14 +995,30 @@ DebugsyLookInternal.displayName = "DebugsyLookInternal";
  * renders. A new prop applies at once. Exported as `React.FC` so the
  * published type stays what it was.
  */
-export const DebugsyLook: React.FC<DebugsyLookProps> = React.memo(
-  function DebugsyLook(props: DebugsyLookProps) {
-    return (
+export const DebugsyLook: React.FC<DebugsyLookProps> = function DebugsyLook({
+  closeOnClickOutside,
+  initialVisible,
+  initialIsCompact,
+  theme,
+  captureReactWarnings: captureWarnings,
+}) {
+  // React skips an element it already has, so the panel renders only when one of the listed props changed: every
+  // prop has to be in the list. Not `React.memo`: called as the module loads, it makes Rolldown keep the whole
+  // panel in the bundle of an app that only uses the hooks.
+  return useMemo(
+    () => (
       <DisplayQueueProvider>
-        <DebugsyLookInternal {...props} />
+        <DebugsyLookInternal
+          closeOnClickOutside={closeOnClickOutside}
+          initialVisible={initialVisible}
+          initialIsCompact={initialIsCompact}
+          theme={theme}
+          captureReactWarnings={captureWarnings}
+        />
       </DisplayQueueProvider>
-    );
-  },
-);
+    ),
+    [closeOnClickOutside, initialVisible, initialIsCompact, theme, captureWarnings],
+  );
+};
 
 DebugsyLook.displayName = "DebugsyLook";
