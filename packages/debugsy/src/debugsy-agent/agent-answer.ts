@@ -43,13 +43,26 @@ export function answerWithin<T>(options: {
         : `the limit was ${limit}`;
     return answer(items, [`${older} older ${words[older === 1 ? 0 : 1]} not shown: ${why}.`]);
   };
+  // Each item is measured once, where it will stand, and nothing more is read once the items alone are too long
   const items: unknown[] = [];
+  let chars = printedChars(answer([], []));
   for (const one of found.slice(0, limit)) {
-    items.push(item(one));
-    if (JSON.stringify(build(items), null, 2).length > MAX_ANSWER_CHARS) {
-      items.pop();
-      break;
-    }
+    const next = item(one);
+    // What one more item adds to a list that is nested as deep as an answer's
+    chars += printedChars([[0, next]]) - printedChars([[0]]);
+    if (chars > MAX_ANSWER_CHARS) break;
+    items.push(next);
   }
-  return build(items);
+  // The notice on what isn't shown may still push the last ones out
+  let answered = build(items);
+  while (items.length > 0 && printedChars(answered) > MAX_ANSWER_CHARS) {
+    items.pop();
+    answered = build(items);
+  }
+  return answered;
+}
+
+/** A length as Chrome DevTools MCP prints it */
+function printedChars(value: unknown): number {
+  return JSON.stringify(value, null, 2).length;
 }
