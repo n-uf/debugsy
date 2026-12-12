@@ -5,7 +5,7 @@ h1: "React JS debugging tools, sorted by what you need to see"
 mainKeyword: "react js debugging tools"
 kind: best-tools
 published: 2026-11-12
-updated: 2026-11-12
+updated: 2026-12-12
 draft: false
 author: n-uf
 takeaways:
@@ -225,7 +225,7 @@ What it doesn't do:
 - It sees only the components where you call its hooks, and only the values you pass in. It doesn't patch React, read React's internals or trace context changes on its own.
 - It doesn't stop a render loop. `useRenderTracker` warns and calls your callback.
 - It needs React 19. No React Native, no React 18.
-- It doesn't remove itself from production builds. Guard the import or the mount yourself, for example behind `process.env.NODE_ENV !== "production"`.
+- It doesn't remove itself from production builds, and a check around the mount doesn't help: a static import still ships the panel. Load it with a dynamic `import()` behind a development check. Its hooks and `dsy` ship too, and importing them from `@n-uf/debugsy/core` is the lighter choice: 17 to 18 KB (gzip) in our builds, against 35 to 48 KB from the root entry.
 - It makes no network requests and sends no telemetry. Settings live in `localStorage`. It isn't a remote logger.
 
 Install debugsy with `npm i @n-uf/debugsy`. The licence is PolyForm Perimeter 1.0.1: the source is public and any use is allowed except providing others a product that competes with debugsy. It isn't MIT, and no price is published. The mount steps are on the [home page](/).
@@ -256,6 +256,6 @@ Match the symptom to the tool:
 - The page freezes, or React reports "Maximum update depth exceeded": read the [fix for that error](/blog/maximum-update-depth-exceeded), then log which value changes on every render.
 - A Next.js error appears on the server: `--inspect`, or the full stack launch configuration from the Next.js guide.
 
-Whatever you pick, watch what reaches production. The why-did-you-render README says never to use it there. React Scan's README marks forcing it to run in production as not recommended, and React Render Tracker's says a production build captures less data. debugsy doesn't remove itself either, so guard it.
+Whatever you pick, watch what reaches production. The why-did-you-render README says never to use it there. React Scan's README marks forcing it to run in production as not recommended, and React Render Tracker's says a production build captures less data. debugsy doesn't remove itself either, so load it with a dynamic `import()` behind a development check.
 
 debugsy is independent. It isn't affiliated with Meta, the React team, Google, Microsoft, Vercel or the authors of React Scan, why-did-you-render, React Render Tracker or Reactotron.

@@ -5,7 +5,7 @@ h1: "Fix the \"Too many re-renders\" error in React"
 mainKeyword: "too many re-renders react"
 kind: how-to
 published: 2026-11-19
-updated: 2026-11-19
+updated: 2026-12-12
 draft: false
 author: n-uf
 takeaways:
@@ -307,4 +307,4 @@ function Counter() {
 }
 ```
 
-When the count reaches `renderThreshold`, it logs a warning, shows a short notice in the panel and starts counting again. Install the [React debug panel](/) with `npm i @n-uf/debugsy`. debugsy is independent and not affiliated with Meta or the React team. It doesn't remove itself from production builds, so guard the import or the mount yourself, for example behind `process.env.NODE_ENV !== "production"`.
+When the count reaches `renderThreshold`, it logs a warning, shows a short notice in the panel and starts counting again. Install the [React debug panel](/) with `npm i @n-uf/debugsy`. debugsy is independent and not affiliated with Meta or the React team. It doesn't remove itself from production builds, and a check around the mount doesn't change that: load the panel with a dynamic `import()` behind a development check. `useRenderTracker` ships too, and importing it from `@n-uf/debugsy/core` is the lighter choice.

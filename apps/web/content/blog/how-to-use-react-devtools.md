@@ -5,7 +5,7 @@ h1: "How to use React DevTools, tab by tab"
 mainKeyword: "how to use react devtools"
 kind: how-to
 published: 2026-11-30
-updated: 2026-11-30
+updated: 2026-12-12
 draft: false
 author: n-uf
 takeaways:
@@ -292,6 +292,6 @@ useWhyDidYouUpdate("CartRow", { item, onRemove });
 
 Mount `<DebugsyLook />` once near the root and switch on the Deps toggle, or run `window.debugsy.enable("dependencies")` in the console: the hook does nothing until the `dependencies` debug point is on. Each change then gets a line that starts `📝 [CartRow] onRemove: function changed`, in order with your other debug messages, for as long as the page runs. `useRenderTracker`, which counts renders, is covered in [counting renders](/use-cases/react-render-count).
 
-It sees only the components where you call its hooks, and only the values you pass in. It has no component tree, no editing and no flame charts, so it doesn't replace React DevTools. It doesn't stop renders, and it doesn't remove itself from production builds: guard the import or the mount yourself. Install debugsy with `npm i @n-uf/debugsy`.
+It sees only the components where you call its hooks, and only the values you pass in. It has no component tree, no editing and no flame charts, so it doesn't replace React DevTools. It doesn't stop renders, and it doesn't remove itself from production builds. Load the panel with a dynamic `import()` behind a development check, because a static import ships it whatever check surrounds the mount; `useWhyDidYouUpdate` ships too, and importing it from `@n-uf/debugsy/core` is the lighter choice. Install debugsy with `npm i @n-uf/debugsy`.
 
 debugsy is independent and isn't affiliated with Meta or the React team.

@@ -5,7 +5,7 @@ h1: "How to stop a useEffect infinite loop"
 mainKeyword: "useeffect infinite loop"
 kind: how-to
 published: 2026-12-07
-updated: 2026-12-07
+updated: 2026-12-12
 draft: false
 author: n-uf
 takeaways:
@@ -311,7 +311,7 @@ react.dev's recipe needs no library. Add `console.log([userId, options])` after 
 
 ## How to debug a useEffect loop with debugsy
 
-debugsy is a [React debug panel](/) that runs inside your app. When React says nothing about a loop, two of its hooks still report on it. One names the values that keep changing, and the other warns when the render count reaches your threshold. Install debugsy with `npm i @n-uf/debugsy`. It doesn't remove itself from production builds, so load it only in development.
+debugsy is a [React debug panel](/) that runs inside your app. When React says nothing about a loop, two of its hooks still report on it. One names the values that keep changing, and the other warns when the render count reaches your threshold. Install debugsy with `npm i @n-uf/debugsy`. It doesn't remove itself from production builds, so load the panel with a dynamic `import()` behind a development check. The two hooks ship too, and importing them from `@n-uf/debugsy/core` is the lighter choice.
 
 Add both hooks to the broken `Orders` component:
 

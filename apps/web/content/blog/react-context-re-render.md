@@ -5,7 +5,7 @@ h1: "React context re-renders: what a value change renders, and how to limit it"
 mainKeyword: "react context re render"
 kind: what-is
 published: 2026-11-26
-updated: 2026-11-26
+updated: 2026-12-12
 draft: false
 author: n-uf
 takeaways:
@@ -326,4 +326,4 @@ The 🚀 marks debugsy's start-up phase, which ends five seconds after the last 
 
 The hook sees only the components where you call it and only the values you pass, and does nothing while Deps is off. It logs; it never stops a render.
 
-Install debugsy with `npm i @n-uf/debugsy`. debugsy doesn't remove itself from production builds, so guard the import or the mount yourself. It is independent and not affiliated with Meta, the React team or the Zustand project.
+Install debugsy with `npm i @n-uf/debugsy`. debugsy doesn't remove itself from production builds, so load the panel with a dynamic `import()` behind a development check. `useWhyDidYouUpdate` ships too, and importing it from `@n-uf/debugsy/core` is the lighter choice. It is independent and not affiliated with Meta, the React team or the Zustand project.

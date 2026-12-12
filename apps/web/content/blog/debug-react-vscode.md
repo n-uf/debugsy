@@ -5,7 +5,7 @@ h1: "How to debug React in VS Code"
 mainKeyword: "debug react in vscode"
 kind: how-to
 published: 2026-12-03
-updated: 2026-12-03
+updated: 2026-12-12
 draft: false
 author: n-uf
 takeaways:
@@ -250,7 +250,7 @@ It does nothing until the `dependencies` debug point is on: use the panel's Deps
 📝 [OrderTable] onSort: function changed (#1) (function → function) 🚀
 ```
 
-It only logs. It doesn't pause, stop a render or watch components you didn't add it to. Install debugsy with `npm i @n-uf/debugsy`. It doesn't remove itself from production builds, so guard the mount yourself.
+It only logs. It doesn't pause, stop a render or watch components you didn't add it to. Install debugsy with `npm i @n-uf/debugsy`. It doesn't remove itself from production builds, so load the panel with a dynamic `import()` behind a development check; guarding only the mount isn't enough. `useWhyDidYouUpdate` ships too, and importing it from `@n-uf/debugsy/core` is the lighter choice.
 
 For the other options, React DevTools' Components panel among them, see the list of [React JS debugging tools](/blog/react-debugging-tools).
 
