@@ -1,8 +1,9 @@
 /** What the tools say about the state of the log: what isn't recorded, why, and how to change that */
 import { getDebugsy } from "../debugsy-space/debugsy-space";
 import { getAllPointKeys } from "../config";
-import type { DebugLogEntry, DepsFilter, DepsLogLevel } from "../debugsy-space/debugsy-constants";
+import { MAX_STORED_LOGS, type DebugLogEntry, type DepsSettings } from "../debugsy-space/debugsy-constants";
 import { ERRORS_POINT, isCapturingReactWarnings, REACT_POINT } from "../debugsy-react/react-capture";
+import { clipText } from "./plain-value";
 
 /** The point `useWhyDidYouUpdate` logs to */
 export const RENDERS_POINT = "dependencies";
@@ -21,13 +22,8 @@ export function knownPoints(): string[] {
   return [...new Set([...getAllPointKeys(), ...enabledPoints(), ...readEntries().map((entry) => entry.point)])];
 }
 
-export function renderTracking(): { on: boolean; level: DepsLogLevel; filter: DepsFilter } {
-  const { enabled, level, filter } = getDebugsy().getDepsSettings() as {
-    enabled: boolean;
-    level: DepsLogLevel;
-    filter: DepsFilter;
-  };
-  return { on: enabled, level, filter };
+export function renderSettings(): DepsSettings {
+  return getDebugsy().getDepsSettings() as DepsSettings;
 }
 
 /** `dsy.enable("x") in the app's code or debugsy.enable("x") in the page's console`, the latter only where it exists */
@@ -59,11 +55,50 @@ function notCaptured(point: string): string {
   return `${what} logged only while the app has called captureReactWarnings(true).`;
 }
 
-/** Why no render is recorded right now, and how to change it; undefined when renders are recorded */
-export function rendersOffNote(): string | undefined {
+/** What a full log has let go */
+export function fullLogNote(): string | undefined {
+  if (readEntries().length < MAX_STORED_LOGS) return undefined;
+  return `The log is full: it keeps only its newest ${MAX_STORED_LOGS.toLocaleString("en-US")} entries, so older ones are gone.`;
+}
+
+/**
+ * Every reason why a render may have happened and not be in the log, with how to change it. The same list goes
+ * beside the records that were found and into the answer that found none.
+ *
+ * `component`: the name asked for, if any. `newest`: when the newest record found was written, if one was.
+ */
+export function renderGaps(component?: string, newest?: number): string[] {
+  const { level, filter, throttleMs, allowedHooks, excludedHooks } = renderSettings();
+  const gaps: string[] = [];
+
   const off = offNote(RENDERS_POINT);
-  if (off) return off;
-  const { level } = renderTracking();
-  if (level !== "quiet" && level !== "silent") return undefined;
-  return `The render tracking level is "${level}", so no render is recorded now. Change it with ${howTo("deps.normal()")}.`;
+  if (off) gaps.push(off);
+  const hidden = level === "quiet" || level === "silent";
+  if (hidden) {
+    gaps.push(`The render tracking level is "${level}", so no render is recorded now. Change it with ${howTo("deps.normal()")}.`);
+  }
+  if (filter !== "all") {
+    gaps.push(
+      `The render tracking filter is "${filter}": changes it leaves out, and renders with no passed value changed, are not ` +
+        `recorded. Change it with ${howTo("deps.all()")}.`
+    );
+  }
+  if (component !== undefined) {
+    const name = JSON.stringify(clipText(component, 100));
+    if (allowedHooks && !allowedHooks.includes(component)) {
+      gaps.push(`${name} is not in debugsy's allowedHooks, so its renders are not recorded.`);
+    }
+    if (excludedHooks.includes(component)) {
+      gaps.push(`${name} is in debugsy's excludedHooks, so its renders are not recorded.`);
+    }
+  }
+  // A change is held back while the last line of its component is younger than throttleMs. With no line at all that
+  // can't be told (the log may have been cleared since), so it is said then too.
+  const mayBeHeld = newest === undefined ? component !== undefined : Date.now() - newest <= throttleMs;
+  if (mayBeHeld && throttleMs > 0 && !off && !hidden) {
+    gaps.push(`Renders of the last ${throttleMs} ms may not be written yet: ask again to see them.`);
+  }
+  const full = fullLogNote();
+  if (full) gaps.push(full);
+  return gaps;
 }
