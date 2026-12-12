@@ -18,6 +18,12 @@ export type ValueVerdict =
   /** No difference found, but not everything could be compared */
   | "unknown";
 
+/** Several changes as one: `same` only if each was, else `different` if any was */
+export function joinVerdicts(a: ValueVerdict, b: ValueVerdict): ValueVerdict {
+  if (a === "different" || b === "different") return "different";
+  return a === "same" && b === "same" ? "same" : "unknown";
+}
+
 /** Levels read, the changed value itself being the first */
 const MAX_LEVELS = 10;
 /** Pairs of values compared for one changed key, containers and leaves alike */

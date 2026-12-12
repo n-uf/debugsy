@@ -5,6 +5,7 @@ export {
   isHighlightTracked,
   queueFlash,
   recordChangedKeys,
+  recordNoChange,
   releaseNode,
   trackHighlightName,
 } from "./highlight-overlay";
