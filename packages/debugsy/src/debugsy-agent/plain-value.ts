@@ -22,7 +22,7 @@ const MEMBER_COST = 20;
 /** What a member that is an object or array costs on top, so that its own members have room too */
 const NESTED_COST = 40;
 /** Keys the cleaning fails on: superjson refuses the first three, and calls an own `hasOwnProperty` */
-const REFUSED_KEYS: ReadonlySet<string> = new Set(["__proto__", "constructor", "prototype", "hasOwnProperty"]);
+const REFUSED_KEYS: readonly string[] = ["__proto__", "constructor", "prototype", "hasOwnProperty"];
 /** An object with more keys than this is a label with its size */
 const MAX_KEYS_OPENED = 1_000;
 /**
@@ -31,14 +31,17 @@ const MAX_KEYS_OPENED = 1_000;
  */
 const MAX_KEYS_LISTED = 100_000;
 const NOT_OPENED = "[object, not opened]";
-const NOT_OPENED_NOTE =
-  `Objects shown as "${NOT_OPENED}" may hold anything: they were not read, because those read before them for this ` +
-  `answer had over ${MAX_KEYS_LISTED.toLocaleString("en-US")} keys together.`;
 
-const ELEMENT_TYPES: ReadonlySet<unknown> = new Set([
-  Symbol.for("react.transitional.element"),
-  Symbol.for("react.element"),
-]);
+function notOpenedNote(): string {
+  return (
+    `Objects shown as "${NOT_OPENED}" may hold anything: they were not read, because those read before them for this ` +
+    `answer had over ${MAX_KEYS_LISTED.toLocaleString("en-US")} keys together.`
+  );
+}
+
+function isElementType(type: unknown): boolean {
+  return type === Symbol.for("react.transitional.element") || type === Symbol.for("react.element");
+}
 
 /** A text's first `max` characters, and how many were left out */
 export function clipText(text: string, max: number): string {
@@ -72,7 +75,7 @@ export function itemReader<T>(make: (found: T, read: ReadValue) => unknown): {
       if (notOpened > before) partial.add(item);
       return item;
     },
-    notes: (items) => (items.some((item) => partial.has(item)) ? [NOT_OPENED_NOTE] : []),
+    notes: (items) => (items.some((item) => partial.has(item)) ? [notOpenedNote()] : []),
   };
 }
 
@@ -193,7 +196,7 @@ function boundedCopy(value: unknown, maxChars: number, listKeys: ListKeys): unkn
     if (proto !== null && Object.getPrototypeOf(proto) !== null) return `[${constructorName(proto as object)}]`;
 
     const object: Record<string, unknown> = {};
-    if (ELEMENT_TYPES.has(ownValue(source, "$$typeof"))) {
+    if (isElementType(ownValue(source, "$$typeof"))) {
       object.element = `<${elementName(ownValue(source, "type"))}>`;
       const key = ownText(source, "key");
       if (key !== undefined) object.key = clipText(key, 80);
@@ -205,7 +208,7 @@ function boundedCopy(value: unknown, maxChars: number, listKeys: ListKeys): unkn
     const { first: keys, total } = listed;
     if (total > MAX_KEYS_OPENED || (left <= 0 && total > 0)) return `[${total} ${total === 1 ? "key" : "keys"}]`;
     const more = take(visit, total, 0, (i) => {
-      const key = clipText(REFUSED_KEYS.has(keys[i]!) ? `[${keys[i]}]` : keys[i]!, 80);
+      const key = clipText(REFUSED_KEYS.includes(keys[i]!) ? `[${keys[i]}]` : keys[i]!, 80);
       object[key] = undefined; // keeps the keys in their order
       return { cost: key.length, value: ownValue(source, keys[i]!), put: (c) => void (object[key] = c) };
     });
