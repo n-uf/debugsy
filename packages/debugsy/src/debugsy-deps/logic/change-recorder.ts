@@ -81,13 +81,19 @@ export class ChangeRecorder {
       this.write(); // under the name it was held for
       this.name = name;
     }
+    if (!label && !log) {
+      this.drop();
+      this.previous = undefined;
+      this.labelled = this.logged = this.inRun = false;
+      return [];
+    }
     const switchedOff = timesSwitchedOff() !== this.offs;
     if (!log || switchedOff) this.drop();
 
     const previous = this.previous;
     const forLabel = label && this.labelled && isHighlightTracked(name);
     const forLog = log && this.logged && !switchedOff;
-    this.previous = label || log ? props : undefined;
+    this.previous = props;
     this.labelled = label;
     this.logged = log;
     this.offs = timesSwitchedOff();
@@ -155,9 +161,8 @@ export class ChangeRecorder {
   /** Writes what is held, unless the point was switched off since */
   private write(): void {
     const batch = this.held;
-    const stillOn = timesSwitchedOff() === this.offs && getDepsSettings().enabled;
     this.drop();
-    if (!batch || !stillOn) return;
+    if (!batch || timesSwitchedOff() !== this.offs || !getDepsSettings().enabled) return;
     this.lastWrite = Date.now();
     if (batch.changes.size > 0) logDependencyChanges(this.name, [...batch.changes.values()], batch.changed);
     if (batch.unchanged > 0) logNoChange(this.name, batch.unchanged);
