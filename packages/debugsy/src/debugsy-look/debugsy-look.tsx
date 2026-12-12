@@ -747,11 +747,12 @@ const DebugsyLookInternal: React.FC<DebugsyLookProps> = ({
                       ),
                     },
                     {
-                      // Few lines pass the filters, but the log is long: the
+                      // Fewer lines are shown than stored (a filter, or a
+                      // point that is off) and the log is long: the
                       // truncation banner (and its Copy all) is not shown, so
                       // keep Copy all in reach
                       show:
-                        hasFilters &&
+                        activeLogs.length < totalLogs &&
                         totalLogs > MAX_RENDERED &&
                         activeLogs.length <= MAX_RENDERED,
                       content: (
@@ -769,7 +770,7 @@ const DebugsyLookInternal: React.FC<DebugsyLookProps> = ({
                           }
                         >
                           Showing {activeLogs.length} of {totalLogs} logs
-                          (filters on)
+                          {hasFilters ? " (filters on)" : ""}
                         </Notice>
                       ),
                     },
