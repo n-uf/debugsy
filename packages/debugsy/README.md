@@ -96,7 +96,7 @@ no module registered warns once in the console.
   The `errors` point gets the page's uncaught errors and unhandled
   rejections. Both points turn on when you opt in. The console still prints
   everything first, unchanged; `captureReactWarnings(false)` puts it back.
-  Where React gives one (19.1 or later), an entry's data has `ownerStack`,
+  Where React gives one (development), an entry's data has `ownerStack`,
   the components that created the one concerned. To hear warnings from the
   first render too, see [Warnings from the first render](#warnings-from-the-first-render).
   Thrown errors are read from React's default reports, so a root created
