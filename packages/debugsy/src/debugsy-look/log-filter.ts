@@ -45,3 +45,20 @@ export function filterLogsByTextAndLevel<T extends SearchableLogEntry & { level:
   if (text === "" && level === "all") return logs;
   return logs.filter((log) => matchesLogLevel(log.level, level) && matchesLogText(log, text));
 }
+
+/** How the chosen tags combine: every one (and) or any one (or) */
+export type TagMatchMode = "and" | "or";
+
+/** Entries that carry the chosen tags; the same array when none is chosen */
+export function filterLogsByTags<T extends { tags?: readonly string[] }>(
+  logs: T[],
+  tags: ReadonlySet<string>,
+  mode: TagMatchMode,
+): T[] {
+  if (tags.size === 0) return logs;
+  if (mode === "or") {
+    return logs.filter((log) => log.tags?.some((tag) => tags.has(tag)) ?? false);
+  }
+  const required = [...tags];
+  return logs.filter((log) => required.every((tag) => log.tags?.includes(tag) ?? false));
+}

@@ -25,7 +25,10 @@ import { getDebugsy } from "../debugsy-space";
 export interface DebugsyActionsProps<T> {
   /** Active logs to display/copy */
   activeLogs: T[];
-  /** Filtered logs (for snapshot capture) */
+  /**
+   * The lines to freeze on Pause and on a health snapshot. The panel passes
+   * every line, and shows the frozen list through its current filters.
+   */
   filteredLogs: T[];
   /** Copy state hook return */
   copyState: CopyStateReturn;
