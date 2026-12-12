@@ -1,6 +1,6 @@
 import { createElement, memo } from "react";
-import { describe, expect, it } from "vitest";
-import { valueVerdict } from "../src/debugsy-deps/logic/value-verdict";
+import { describe, expect, it, vi } from "vitest";
+import { joinVerdicts, valueVerdict } from "../src/debugsy-deps/logic/value-verdict";
 
 /**
  * `valueVerdict(from, to)`: whether two values `Object.is` tells apart are equal by content. `same` and
@@ -161,12 +161,34 @@ describe("limits", () => {
   it("reads 10 levels, the changed value being the first", () => {
     expect(valueVerdict(nested(9, 1), nested(9, 1))).toBe("same");
     expect(valueVerdict(nested(9, 1), nested(9, 2))).toBe("different");
-    expect(valueVerdict(nested(10, 1), nested(10, 1))).toBe("unknown");
+    // One level too deep: an identical value is equal anywhere, anything else isn't read
+    expect(valueVerdict(nested(10, 1), nested(10, 1))).toBe("same");
     expect(valueVerdict(nested(10, 1), nested(10, 2))).toBe("unknown");
+    expect(valueVerdict(nested(10, []), nested(10, []))).toBe("unknown");
     // A set's members are a level of their own
-    expect(valueVerdict(nested(8, new Set([1])), nested(8, new Set([1])))).toBe("same");
+    expect(valueVerdict(nested(8, new Set([1])), nested(8, new Set([2])))).toBe("different");
+    expect(valueVerdict(nested(9, new Set([1])), nested(9, new Set([1])))).toBe("same");
     expect(valueVerdict(nested(9, new Set([1])), nested(9, new Set([2])))).toBe("unknown");
     expect(valueVerdict(nested(9, []), nested(9, []))).toBe("same");
+  });
+
+  it("only counts the keys of an object with more than 1,000", () => {
+    const keyed = (count: number, value = 0) =>
+      Object.fromEntries(Array.from({ length: count }, (_, i) => [`k${i}`, value]));
+    const onHuge = vi.fn();
+    expect(valueVerdict(keyed(1000), keyed(1000, 1), onHuge)).toBe("different");
+    expect(onHuge).not.toHaveBeenCalled();
+    expect(valueVerdict(keyed(1001), keyed(1001, 1), onHuge)).toBe("unknown");
+    expect(onHuge).toHaveBeenCalledTimes(1);
+    expect(valueVerdict(keyed(1001), keyed(1002))).toBe("different");
+    expect(valueVerdict(keyed(1001), keyed(3))).toBe("different");
+    // Inside another value it is one member that can't be read: the walk goes on
+    expect(valueVerdict([keyed(1001), 1], [keyed(1001), 1], onHuge)).toBe("unknown");
+    expect(valueVerdict([keyed(1001), 1], [keyed(1001), 2], onHuge)).toBe("different");
+    expect(onHuge).toHaveBeenCalledTimes(3);
+    // The same object on both sides is never enumerated
+    const shared = new Proxy({}, { ownKeys: () => { throw new Error("enumerated"); } });
+    expect(valueVerdict([shared], [shared], onHuge)).toBe("same");
   });
 
   it("compares 1,000 pairs, the changed value being the first", () => {
@@ -184,6 +206,19 @@ describe("limits", () => {
     const huge = (first: number) => [first, ...new Array(100_000).fill(0)];
     expect(valueVerdict(huge(1), huge(2))).toBe("different");
     expect(valueVerdict(huge(1), huge(1))).toBe("unknown");
+  });
+});
+
+describe("several verdicts as one", () => {
+  it.each([
+    ["same", "same", "same"],
+    ["same", "unknown", "unknown"],
+    ["unknown", "unknown", "unknown"],
+    ["same", "different", "different"],
+    ["unknown", "different", "different"],
+  ] as const)("%s and %s: %s", (a, b, joined) => {
+    expect(joinVerdicts(a, b)).toBe(joined);
+    expect(joinVerdicts(b, a)).toBe(joined);
   });
 });
 

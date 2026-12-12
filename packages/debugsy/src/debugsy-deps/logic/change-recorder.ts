@@ -47,6 +47,8 @@ export class ChangeRecorder {
   private offs = 0;
   /** The commits before this one came with no key changed */
   private inRun = false;
+  /** Props with an object too big to read in them: not compared again before the next baseline */
+  private readonly huge = new Set<string>();
 
   private held: Batch | null = null;
   private timer: ReturnType<typeof setTimeout> | null = null;
@@ -67,6 +69,7 @@ export class ChangeRecorder {
       this.drop();
       this.previous = undefined;
       this.labelled = this.logged = this.inRun = false;
+      this.huge.clear();
       return [];
     }
     const switchedOff = settings.offs !== this.offs;
@@ -80,6 +83,7 @@ export class ChangeRecorder {
     this.logged = log;
     this.offs = settings.offs;
     if (!forLog) this.inRun = false;
+    if (log ? !forLog : !forLabel) this.huge.clear(); // a baseline
     if (!previous || (!forLabel && !forLog)) return [];
 
     const keys = changedKeys(previous, props);
@@ -94,7 +98,11 @@ export class ChangeRecorder {
     const known = new Map<string, ValueVerdict>();
     const verdictOf = (key: string): ValueVerdict => {
       let verdict = known.get(key);
-      if (!verdict) known.set(key, (verdict = valueVerdict(previous[key], props[key])));
+      if (!verdict && this.huge.has(key)) return "unknown";
+      if (!verdict) {
+        verdict = valueVerdict(previous[key], props[key], () => this.huge.add(key));
+        known.set(key, verdict);
+      }
       return verdict;
     };
     if (forLabel) recordChangedKeys(name, keys, verdictOf);
