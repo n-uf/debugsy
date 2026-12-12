@@ -17,6 +17,8 @@ import {
   trackDependencyChange,
   type ChangeTrackingInfo,
 } from "./change-tracking";
+import { CHANGE_TAG, type ChangeRecord, type RecordedChange } from "./change-record";
+import { valueVerdict } from "./value-verdict";
 
 /**
  * Change information for a single prop
@@ -177,29 +179,29 @@ export function logDependencyChanges(
 ): void {
   if (changes.length === 0) return;
 
-  // Enhanced summary log with tracking information
-  const enhancedData = Object.fromEntries(
-    changes.map((c) => [
-      c.key,
-      {
-        from: c.change.from,
-        to: c.change.to,
-        // Include tracking information for frequency-based coloring
-        tracking: {
-          count: c.trackingInfo.count,
-          isFrequent: c.trackingInfo.isFrequent,
-          isStable: c.isStable,
-          changeType: c.type,
+  const record: ChangeRecord = {
+    component: name,
+    renders: 1,
+    changes: Object.fromEntries(
+      changes.map((c): [string, RecordedChange] => [
+        c.key,
+        {
+          from: c.change.from,
+          to: c.change.to,
+          verdict: valueVerdict(c.change.from, c.change.to),
+          // Include tracking information for frequency-based coloring
+          tracking: {
+            count: c.trackingInfo.count,
+            isFrequent: c.trackingInfo.isFrequent,
+            isStable: c.isStable,
+            changeType: c.type,
+          },
         },
-      },
-    ])
-  );
+      ])
+    ),
+  };
 
-  logToDebugSystem(
-    `🔄 [${name}] Dependencies changed:`,
-    enhancedData,
-    ["dep-change"]
-  );
+  logToDebugSystem(`🔄 [${name}] Dependencies changed:`, record, [CHANGE_TAG]);
 
   // Detailed logs for each change
   changes.forEach((change) => {

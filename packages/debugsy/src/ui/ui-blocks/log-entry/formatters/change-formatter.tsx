@@ -7,6 +7,10 @@
 import React, { useMemo } from "react";
 import { JsonView } from "./json-view";
 import superjson from "superjson";
+import {
+  isChangeRecord,
+  type ChangeRecord,
+} from "../../../../debugsy-deps/logic/change-record";
 import { calculateDelta, formatDelta } from "../../../utils/delta-utils";
 import { createObjectDiff, getDiffSummary } from "../../../utils/diff-utils";
 import { getEnhancedObjectDisplay } from "../../../utils/object-display-utils";
@@ -77,16 +81,19 @@ export const ChangeExpansionContent: React.FC<ExpansionContentProps> = ({
       };
     }
 
-    // Check if data is complex (object/array with multiple levels)
+    // Check if data is complex (object/array with multiple levels). A change
+    // record's keys sit one level down, under `changes`
+    const record = isChangeRecord(log.data);
+    const outline = record ? (log.data as ChangeRecord).changes : safeData;
     const isComplex =
       typeof safeData === "object" &&
       safeData !== null &&
       !safeData.__renderError &&
-      (Array.isArray(safeData) || Object.keys(safeData).length > 3);
+      (Array.isArray(safeData) || Object.keys(outline).length > 3);
 
     return {
       safeData,
-      isComplex,
+      collapsed: isComplex ? (record ? 3 : 2) : false,
     };
   }, [log.data]);
 
@@ -186,7 +193,7 @@ export const ChangeExpansionContent: React.FC<ExpansionContentProps> = ({
       <div className="dbg-json">
         <JsonView
           src={jsonViewData.safeData}
-          collapsed={jsonViewData.isComplex ? 2 : false}
+          collapsed={jsonViewData.collapsed}
           displaySize={true}
           enableClipboard={true}
           theme="default"
@@ -204,6 +211,9 @@ ChangeExpansionContent.displayName = "ChangeExpansionContent";
  */
 export const hasChangePattern = (data: unknown): boolean => {
   if (!data || typeof data !== "object") return false;
+
+  // useWhyDidYouUpdate's own record: its keys are the changes
+  if (isChangeRecord(data)) return Object.keys(data.changes).length > 0;
 
   const obj = data as any;
 
@@ -240,6 +250,17 @@ const extractChanges = (
   };
 }> => {
   if (!data || typeof data !== "object") return [];
+
+  // useWhyDidYouUpdate's own record. Read first: the app may have props called
+  // `from` and `to`
+  if (isChangeRecord(data)) {
+    return Object.entries(data.changes).map(([key, change]) => ({
+      key,
+      from: change.from,
+      to: change.to,
+      tracking: change.tracking,
+    }));
+  }
 
   const changes: Array<{
     key: string;
