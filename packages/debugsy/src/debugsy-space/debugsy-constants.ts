@@ -38,6 +38,12 @@ export interface DebugLogEntry {
 
 export interface DebugsySettings {
   enabled: Set<DebugPoint>;
+  /**
+   * How many times the dependencies point was switched off. Whoever holds something back while the point is on
+   * compares it, and so sees an off that was on again at once. Kept with the settings it describes, so every
+   * copy of debugsy on the page reads the same one.
+   */
+  depsOffs: number;
   console: boolean;
   visual: boolean;
   performance: boolean;

@@ -12,7 +12,6 @@ import {
   recordChangedKeys,
   recordNoChange,
 } from "../../debugsy-highlight/highlight-overlay";
-import { subscribeToDebugChanges } from "../../debugsy-logs/hooks/debugsy-notifications";
 import { shouldLogLevel, shouldTrackHook } from "../deps-filters";
 import { getDepsSettings } from "../deps-settings";
 import {
@@ -37,23 +36,6 @@ interface Batch {
   unchanged: number;
 }
 
-let offs = 0;
-let listening = false;
-
-/**
- * Grows whenever the dependencies point is seen switched off, so what was held before is dropped even when the
- * point is on again by the time the window ends.
- */
-function timesSwitchedOff(): number {
-  if (!listening) {
-    listening = true;
-    subscribeToDebugChanges(() => {
-      if (!getDepsSettings().enabled) offs++;
-    });
-  }
-  return offs;
-}
-
 export class ChangeRecorder {
   private name = "";
   /** Props at the last commit, kept only while the label or the log is on */
@@ -61,7 +43,7 @@ export class ChangeRecorder {
   /** Whether the label / the log was on at the last commit: the first commit after switching on is a baseline */
   private labelled = false;
   private logged = false;
-  /** timesSwitchedOff() at the last commit */
+  /** How often the point had been switched off at the last commit: what was held before another one is dropped */
   private offs = 0;
   /** The commits before this one came with no key changed */
   private inRun = false;
@@ -87,7 +69,7 @@ export class ChangeRecorder {
       this.labelled = this.logged = this.inRun = false;
       return [];
     }
-    const switchedOff = timesSwitchedOff() !== this.offs;
+    const switchedOff = settings.offs !== this.offs;
     if (!log || switchedOff) this.drop();
 
     const previous = this.previous;
@@ -96,7 +78,7 @@ export class ChangeRecorder {
     this.previous = props;
     this.labelled = label;
     this.logged = log;
-    this.offs = timesSwitchedOff();
+    this.offs = settings.offs;
     if (!forLog) this.inRun = false;
     if (!previous || (!forLabel && !forLog)) return [];
 
@@ -162,7 +144,9 @@ export class ChangeRecorder {
   private write(): void {
     const batch = this.held;
     this.drop();
-    if (!batch || timesSwitchedOff() !== this.offs || !getDepsSettings().enabled) return;
+    if (!batch) return;
+    const { offs, enabled } = getDepsSettings();
+    if (offs !== this.offs || !enabled) return;
     this.lastWrite = Date.now();
     if (batch.changes.size > 0) logDependencyChanges(this.name, [...batch.changes.values()], batch.changed);
     if (batch.unchanged > 0) logNoChange(this.name, batch.unchanged);
