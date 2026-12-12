@@ -158,7 +158,7 @@ The same goes for totals, validation and analytics calls. Calculate from `nextIt
 
 Scattered `console.log` calls make the order hard to follow: one line comes from the old render, the next from the new one. debugsy is an in-process [React debug panel](/) that you mount in your own app, and it keeps your handler's messages and a component's changed values in one ordered list.
 
-Install debugsy with `npm i @n-uf/debugsy`. It needs React 19, and it stays in production builds unless you load the panel with a dynamic `import()` behind a development check. A static import leaves the panel in the build even when the mount is guarded. Import the logger and the hook from `/core`, as below, or they pull the panel back in.
+Install debugsy with `npm i @n-uf/debugsy`. It needs React 19, and its panel stays in production builds unless you load it with a dynamic `import()` behind a development check. A static import leaves the panel in the build even when the mount is guarded. The logger and the hook ship either way. Import them from `/core`, as below, or they pull the panel back in.
 
 Register a debug point, which is a named log channel. Then log in the handler and pass the state to `useWhyDidYouUpdate`.
 
