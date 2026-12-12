@@ -5,7 +5,7 @@ h1: "How to check the React render count of a component"
 mainKeyword: "react render count"
 kind: use-case
 published: 2026-11-05
-updated: 2026-11-05
+updated: 2026-12-12
 author: n-uf
 takeaways:
   - "A render count depends on what you count: commits (DevTools Profiler, the Profiler component), committed renders (a counter in an effect), or calls to your component function (console.count in the body)."
@@ -23,7 +23,7 @@ faq:
   - q: "Is a high render count a problem?"
     a: "Not by itself. React's memo page says optimizing with memo is only valuable when a component re-renders often with the same props and its rendering is expensive, and that memo is unnecessary when there's no perceptible lag. Look closer when the page feels slow, or when the count keeps climbing while nobody touches the page."
   - q: "Can I keep a render counter in production?"
-    a: "Not without a guard. A useRef counter stays in your bundle until you delete it, and debugsy doesn't remove itself from production builds, so guard the import or the mount yourself. React's Profiler page says the Profiler component is disabled in the production build by default."
+    a: "Not without a guard. A useRef counter stays in your bundle until you delete it, and debugsy doesn't remove itself from production builds either: load it with a dynamic import behind a development check. React's Profiler page says the Profiler component is disabled in the production build by default."
 sources:
   - title: "React Developer Tools (react.dev)"
     url: "https://react.dev/learn/react-developer-tools"
@@ -244,7 +244,7 @@ Some details from the code:
 - A second line, `🚨 HIGH RENDER RATE: …`, and the panel notice appear only if no other notice fired in the last 3 seconds, and that cooldown is shared by every component. In our test only `ResultRow 1` got them; rows 2 and 3 still logged the warning and called the callback.
 - The hook returns `{ render: { renderCount, timeElapsed, renderRate, threshold, isExcessive, alertsTriggered }, mount }`, updated in an effect, so a render sees the numbers as of the previous commit. For a current number, use the callback or the log.
 - It sees only the components where you call it, and a remounted instance starts a new count. It warns and calls your callback; it doesn't stop a render or a state update. A runaway loop needs the fixes in the guide to [Maximum update depth exceeded](/blog/maximum-update-depth-exceeded).
-- It doesn't remove itself from production builds. Guard the import or the mount yourself, for example behind `process.env.NODE_ENV !== "production"`.
+- It doesn't remove itself from production builds, and a check around the mount doesn't help. Load the panel with a dynamic `import()` behind a development check. `useRenderTracker` ships too, and importing it from `@n-uf/debugsy/core` is the lighter choice.
 
 ## Reading a React render count
 
@@ -263,7 +263,7 @@ A count tells you where to look, not why. To see which prop, state or context di
 | Runs | Browser extension or standalone app | Your component code | Wraps a subtree in your code | Hook in your component, log in the panel |
 | Counts | Commits, and the ones each component rendered in | Committed renders (+1 on mount in Strict Mode) | Commits of the subtree | Committed renders since the last warning (+1 on mount in Strict Mode) |
 | Setup | Install, record | Paste a hook | Wrap, write a callback | Install from npm, mount, Deps on, `trackRenders: true` |
-| In production | Nothing in your code | Stays until deleted | Disabled in production by default | Not removed for you: guard it |
+| In production | Nothing in your code | Stays until deleted | Disabled in production by default | Not removed for you: dynamic import in development |
 
 The DevTools Profiler needs nothing in your code, so try it first. A ref counter is enough for a one-off check, and `<Profiler>` for commits of one section. debugsy fits when you want the warning in the same ordered log as your own debug messages and don't mind a hook call in each component.
 

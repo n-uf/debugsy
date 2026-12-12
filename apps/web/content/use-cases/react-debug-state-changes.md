@@ -5,7 +5,7 @@ h1: "How to debug state changes in React"
 mainKeyword: "react debug state change"
 kind: use-case
 published: 2026-11-23
-updated: 2026-11-23
+updated: 2026-12-12
 draft: false
 author: n-uf
 takeaways:
@@ -23,7 +23,7 @@ faq:
   - q: "Why does console.log show the old value right after I call the setter?"
     a: "Because setting state only changes it for the next render. React's State as a Snapshot page says a state variable's value never changes within a render. Log the next value in an effect, or compute it first and log that."
   - q: "Does debugsy track my state by itself?"
-    a: "No. debugsy sees only the components where you call useWhyDidYouUpdate or useRenderTracker, and only the values you pass in, compared by reference. Your own dsy.log calls go to a debug point you switch on. debugsy doesn't remove itself from production builds, so guard the import or the mount yourself."
+    a: "No. debugsy sees only the components where you call useWhyDidYouUpdate or useRenderTracker, and only the values you pass in, compared by reference. Your own dsy.log calls go to a debug point you switch on. debugsy doesn't remove itself from production builds, so load it with a dynamic import behind a development check."
 sources:
   - title: "React Developer Tools (react.dev)"
     url: "https://react.dev/learn/react-developer-tools"
@@ -335,8 +335,8 @@ If the changed value is an effect's dependency, [see which dependency an effect 
 | Shows the action | No | No | Yes | Yes, with `dsy.log` |
 | Keeps a history | A Profiler recording | The browser console | The browser console | An ordered log, up to 10,000 entries |
 | Edit a value to test a guess | Yes; of hooks, State and Reducer only | No | No | No |
-| In production | Nothing in your code | Stays until deleted | Stays until deleted | Not removed for you: guard it |
+| In production | Nothing in your code | Stays until deleted | Stays until deleted | Not removed for you: dynamic import in development |
 
 Use DevTools first, as your React state debugger, when you don't know where the state lives or you want to change a value and see what happens. A hook with `console.log` is enough for one value on one afternoon. Logging at dispatch answers "which action?" whichever tool you use. debugsy makes more sense when the bug takes several steps and you want them in one list with the changed values, switched on from a URL without a rebuild. The price is a hook call in each component you care about.
 
-It sees only the values you pass in and doesn't read React's internals. It never stops a render or an update, and it doesn't remove itself from production builds: put the import or the mount behind a check such as `process.env.NODE_ENV !== "production"`.
+It sees only the values you pass in and doesn't read React's internals. It never stops a render or an update, and it doesn't remove itself from production builds. Load the panel with a dynamic `import()` behind a development check, since a static import ships it whatever check surrounds the mount. `dsy` and `useWhyDidYouUpdate` ship too, and importing them from `@n-uf/debugsy/core` is the lighter choice.

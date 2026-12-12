@@ -5,7 +5,7 @@ h1: "How to find what's causing a React component to re-render"
 mainKeyword: "react find what causes re render"
 kind: use-case
 published: 2026-11-03
-updated: 2026-11-05
+updated: 2026-12-12
 author: n-uf
 takeaways:
   - "A React component renders again when its own state changes, when a parent renders, or when a context it reads changes."
@@ -22,7 +22,7 @@ faq:
   - q: "How do I see re-renders in React DevTools?"
     a: "Turn on \"Highlight updates when components render\" in the DevTools settings to see components as they render. For the reason, tick \"Record why each component rendered while profiling\" in the Profiler settings, record a session, and select the component to read its \"Why did this render?\" section. The labels are taken from the DevTools source on GitHub (checked 2026-11-03)."
   - q: "Can I leave the re-render tracking in production?"
-    a: "Not without a guard. debugsy doesn't remove itself from production builds, so guard the import or the mount yourself, for example behind process.env.NODE_ENV !== \"production\". The why-did-you-render README says it should never be used in production. A hook you wrote yourself stays in your bundle until you delete it."
+    a: "Not without a guard. debugsy doesn't remove itself from production builds, and a static import ships even when the mount is guarded, so load it with a dynamic import() behind a development check. The why-did-you-render README says it should never be used in production. A hook you wrote yourself stays in your bundle until you delete it."
 sources:
   - title: "React Developer Tools (react.dev)"
     url: "https://react.dev/learn/react-developer-tools"
@@ -255,7 +255,7 @@ const ShippingForm = memo(function ShippingForm({ onSubmit }: Props) {
 | Setup | Install, tick the setting, record | Dev dependency, JSX `importSource` in Babel, `wdyr.js` as the first import | Paste, call per component | Install from npm, mount, call the hook, switch on Deps |
 | Shows | Props, state, hooks or context changed, or the parent rendered | Re-renders it flags as potentially avoidable | Changed keys you pass | From and to per key you pass, a counter, a frequent flag |
 | React | Not stated on react.dev's DevTools page | Latest version tested with React 19 only; React 18 uses its v8 readme, 16 and 17 v7 | Whatever your app runs | 19 |
-| In production | Nothing in your code | README says never | Stays until deleted | Not removed for you: guard it |
+| In production | Nothing in your code | README says never | Stays until deleted | Not removed for you: dynamic import in development |
 
 The why-did-you-render cells come from its README, checked 2026-11-03. {{live:/blog/why-did-you-render-alternative}}Its setup in Next.js and Vite, and two more tools, React Scan and React Render Tracker, are in [this comparison of the alternatives](/blog/why-did-you-render-alternative).{{/live}}
 
