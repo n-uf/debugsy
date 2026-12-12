@@ -553,7 +553,59 @@ describe("equal by value (A3)", () => {
     expect(labels()).toEqual(["Card ×2 · v (same value)", "Card ×2 · v (same value)"]);
     mount(<Pair a={[1]} b={[2]} />);
     expect(labels()).toEqual(["Card ×3 · v", "Card ×3 · v"]);
+    // Whichever instance commits last: the first one's difference isn't forgotten
+    mount(<Pair a={[3]} b={[2]} />);
+    expect(labels()).toEqual(["Card ×4 · v", "Card ×4 · v"]);
     expect(logs()).toHaveLength(0);
+  });
+
+  it("doesn't mark a key one instance left past its label limit, whatever another says of it", () => {
+    // In one instance `z` is the fifth changed key, so nothing compared it there; in the other it is equal
+    const Many = (props: { n: number; z: unknown }) => (
+      <Card name={name} deps={{ a: props.n, b: props.n, c: props.n, d: props.n, z: props.z }} />
+    );
+    const Both = (props: { manyFirst: boolean; n: number }) => {
+      const many = <Many key="many" n={props.n} z={[props.n]} />;
+      const one = <Card key="one" name={name} deps={{ z: [0] }} />;
+      return props.manyFirst ? [many, one] : [one, many];
+    };
+    for (const manyFirst of [true, false]) {
+      mount(<Both key={String(manyFirst)} manyFirst={manyFirst} n={1} />);
+      labels();
+      mount(<Both key={String(manyFirst)} manyFirst={manyFirst} n={2} />);
+      for (const label of labels()) expect(label).not.toContain("same value");
+    }
+  });
+
+  it("has no avoidable line with another filter, though every key it kept is the same", () => {
+    depsSettingsControls.setFilter("objects-only");
+    render({ items: [1], n: 1 });
+    render({ items: [1], n: 2 }); // the filter drops n, the change that did matter
+    expect(lines()).toEqual(["📦 items: object changed (#1), same value"]);
+  });
+
+  it("looks at a value with a huge object in it once, then leaves the prop alone until the next baseline", () => {
+    const keys = Array.from({ length: 5000 }, (_, i) => `k${i}`);
+    let enumerated = 0;
+    const huge = () => new Proxy(Object.fromEntries(keys.map((k) => [k, 0])), {
+      ownKeys: (t) => (enumerated++, Reflect.ownKeys(t)),
+    });
+    const verdictsOf = () => records().map((r) => Object.values(r.changes).map((c) => c.verdict));
+    const step = () => {
+      render({ map: huge(), items: [1] });
+      advance(500);
+    };
+    step();
+    for (let i = 0; i < 4; i++) step();
+    expect(enumerated).toBe(2); // each side, once
+    // The other props are still compared
+    expect(verdictsOf()).toEqual(Array(4).fill(["unknown", "same"]));
+
+    getDebugsy().disable("dependencies");
+    getDebugsy().enable("dependencies");
+    step(); // the baseline
+    step();
+    expect(enumerated).toBe(4);
   });
 });
 
@@ -667,6 +719,19 @@ describe("nothing passed in changed (A4)", () => {
     advance(500);
     expect(logs()).toHaveLength(0);
     expect(labels()).toEqual(["Card ×2"]);
+  });
+
+  it("doesn't explain a first mount with another instance's render", () => {
+    const List = (props: { second: boolean }) => (
+      <>
+        <Card name={name} deps={{ v: 7 }} />
+        {props.second && <Card name={name} deps={{ v: 8 }} />}
+      </>
+    );
+    mount(<List second={false} />);
+    labels();
+    mount(<List second />);
+    expect(labels()).toEqual(["Card ×2 · own state, context or parent", "Card ×1"]);
   });
 
   it("lets another instance's changed keys win the label", () => {

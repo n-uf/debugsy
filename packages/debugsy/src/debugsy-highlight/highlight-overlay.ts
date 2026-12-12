@@ -169,10 +169,12 @@ export function recordChangedKeys(
   const { verdicts } = reasonsOf(h);
   let ofName = verdicts.get(name);
   if (!ofName) verdicts.set(name, (ofName = new Map()));
-  for (const key of keys.slice(0, MAX_LABEL_KEYS)) {
+  keys.forEach((key, i) => {
+    // Past the limit nothing is compared. Another instance may still name the key: its "same" isn't this one's.
+    const verdict = i < MAX_LABEL_KEYS ? verdictOf(key) : "unknown";
     const earlier = ofName.get(key);
-    ofName.set(key, earlier ? joinVerdicts(earlier, verdictOf(key)) : verdictOf(key));
-  }
+    ofName.set(key, earlier ? joinVerdicts(earlier, verdict) : verdict);
+  });
   scheduleDraw(h);
 }
 
@@ -218,7 +220,8 @@ function scheduleDraw(h: HighlightHolder): void {
 
 /**
  * The label for one flash: `Card ×7 · items (same value), onClick`, or `Card ×7 · own state, context or parent`
- * when a commit came with no passed value changed and no instance of the name has changed keys.
+ * when a commit came with no passed value changed and no instance of the name has changed keys. A first mount
+ * (count 1) never says that: the commit was another instance's.
  */
 export function highlightLabel(
   name: string,
@@ -228,7 +231,9 @@ export function highlightLabel(
   unchanged = false
 ): string {
   const base = `${name} ×${count}`;
-  if (!changed || changed.length === 0) return unchanged ? `${base} · own state, context or parent` : base;
+  if (!changed || changed.length === 0) {
+    return unchanged && count > 1 ? `${base} · own state, context or parent` : base;
+  }
   const shown = changed
     .slice(0, MAX_LABEL_KEYS)
     .map((key) => (verdicts?.get(key) === "same" ? `${key} (same value)` : key))
