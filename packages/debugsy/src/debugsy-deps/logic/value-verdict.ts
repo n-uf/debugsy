@@ -36,11 +36,17 @@ interface Walk {
   unsure: boolean;
   /** Pairs being compared right now, outermost first: meeting one again is a cycle */
   open: Array<[object, object]>;
+  onHuge?: () => void;
 }
 
-/** Compares two values of one key that `Object.is` tells apart */
-export function valueVerdict(from: unknown, to: unknown): ValueVerdict {
-  const walk: Walk = { pairs: 0, unsure: false, open: [] };
+/**
+ * Compares two values of one key that `Object.is` tells apart.
+ *
+ * Counting an object's keys takes as long as it has keys, whatever the limits. One with more than 1,000 is only
+ * counted, never read, and `onHuge` is called, so the caller can leave the value alone from then on.
+ */
+export function valueVerdict(from: unknown, to: unknown, onHuge?: () => void): ValueVerdict {
+  const walk: Walk = { pairs: 0, unsure: false, open: [], onHuge };
   if (differ(walk, from, to, 1)) return "different";
   return walk.unsure ? "unknown" : "same";
 }
@@ -49,8 +55,8 @@ export function valueVerdict(from: unknown, to: unknown): ValueVerdict {
 function differ(walk: Walk, a: unknown, b: unknown, level: number): boolean {
   if (isSpent(walk)) return false;
   walk.pairs++;
+  if (Object.is(a, b)) return false; // equal at any level
   if (level > MAX_LEVELS) return unsure(walk);
-  if (Object.is(a, b)) return false;
   if (!isObject(a) || !isObject(b)) return true; // primitives, functions, or an object against either
   if (walk.open.some(([x, y]) => x === a && y === b)) return false;
 
@@ -141,11 +147,11 @@ function mapsDiffer(walk: Walk, a: Map<unknown, unknown>, b: Map<unknown, unknow
 
 function setsDiffer(walk: Walk, a: Set<unknown>, b: Set<unknown>, level: number): boolean {
   if (a.size !== b.size) return true;
-  if (level === MAX_LEVELS && a.size > 0) return unsure(walk); // the members are a level too deep
   for (const member of a) {
     if (isSpent(walk)) return false;
     walk.pairs++;
-    if (!b.has(member)) return true;
+    // The members are a level of their own: past the last one, only an identical member is equal
+    if (!b.has(member)) return level < MAX_LEVELS || unsure(walk);
   }
   return false;
 }
@@ -154,7 +160,11 @@ function setsDiffer(walk: Walk, a: Set<unknown>, b: Set<unknown>, level: number)
 function fieldsDiffer(walk: Walk, a: object, b: object, level: number): boolean {
   if (Array.isArray(a) && Array.isArray(b) && a.length !== b.length) return true;
   const keys = fieldsOf(a);
-  if (keys.length !== fieldsOf(b).length) return true;
+  const others = fieldsOf(b).length;
+  const isHuge = Math.max(keys.length, others) > MAX_PAIRS;
+  if (isHuge) walk.onHuge?.();
+  if (keys.length !== others) return true;
+  if (isHuge) return unsure(walk);
   for (const key of keys) {
     if (isSpent(walk)) return false;
     const from = Object.getOwnPropertyDescriptor(a, key);
