@@ -215,26 +215,29 @@ describe("reading and keeping it", () => {
 });
 
 describe("next to React DevTools", () => {
-  // DevTools wraps the console and appends the component stack: as text, or (since 6.0) as an Error made for it
+  // DevTools wraps the console and appends the component stack: as text, or as an Error made for it. These are the
+  // two names its console hook (installHook.js) gives that Error: the second with owner stacks, as in React 19.1+
   const asText = "\n    at Child (http://localhost:3000/app.js:1:1)\n    at Parent (http://localhost:3000/app.js:2:1)";
-  const asError = () => {
+  const asError = (name: "Error Component Stack" | "Error Stack") => {
     const error = new Error("");
-    error.name = "Error Component Stack";
-    error.stack = `Error Component Stack: ${asText}`;
+    error.name = name;
+    error.stack = `${name}:${asText}`;
     return error;
   };
 
   it("an appended stack changes neither the kind, the names nor the grouping", async () => {
     console.error(UPDATE_FORMAT, "Parent", "Child", "Child");
     console.error(UPDATE_FORMAT, "Parent", "Child", "Child", asText);
-    console.error(UPDATE_FORMAT, "Parent", "Child", "Child", asError());
+    console.error(UPDATE_FORMAT, "Parent", "Child", "Child", asError("Error Component Stack"));
+    console.error(UPDATE_FORMAT, "Parent", "Child", "Child", asError("Error Stack"));
     console.error(MAX_DEPTH);
     console.error(MAX_DEPTH, asText);
-    console.error(MAX_DEPTH, asError());
+    console.error(MAX_DEPTH, asError("Error Component Stack"));
+    console.error(MAX_DEPTH, asError("Error Stack"));
     await settle();
     expect(entries("react").map((entry) => entry.message)).toEqual([
-      "Cannot update Parent while rendering Child (×3)",
-      "Maximum update depth exceeded (×3)",
+      "Cannot update Parent while rendering Child (×4)",
+      "Maximum update depth exceeded (×4)",
     ]);
     expect(dataOf(entries("react")[0])).toMatchObject({
       kind: "update-while-rendering",
