@@ -5,7 +5,7 @@ h1: "How to debug a React app, from symptom to cause"
 mainKeyword: "debug react app"
 kind: how-to
 published: 2026-11-16
-updated: 2026-11-16
+updated: 2026-12-12
 draft: false
 author: n-uf
 takeaways:
@@ -250,7 +250,7 @@ Turn on the panel's Deps toggle (⌘+D opens the panel, and a second press shows
 
 It compares each key with the previous render by reference, so a new object with the same contents counts as a change. It sees only the components where you call it and the values you pass, and it only logs: it doesn't stop a render or a loop. `(#1)` counts the changes to that key, and 🚀 marks the start-up phase; the page on [finding what causes a re-render](/use-cases/why-did-this-component-render) explains the marks.
 
-Install debugsy with `npm i @n-uf/debugsy`; the home page linked above has the mount steps. It doesn't remove itself from production builds, so guard the import or the mount yourself, for example behind `process.env.NODE_ENV !== "production"`.
+Install debugsy with `npm i @n-uf/debugsy`; the home page linked above has the mount steps. It doesn't remove itself from production builds, and a check around the mount doesn't keep it out: load the panel with a dynamic `import()` behind a development check. `useWhyDidYouUpdate` ships too, and importing it from `@n-uf/debugsy/core` is the lighter choice.
 
 ## Debug a React app in Chrome
 

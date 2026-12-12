@@ -5,7 +5,7 @@ h1: "Why your useEffect runs twice, and what to do about it"
 mainKeyword: "useeffect runs twice"
 kind: what-is
 published: 2026-11-19
-updated: 2026-11-19
+updated: 2026-12-12
 draft: false
 author: n-uf
 takeaways:
@@ -315,4 +315,4 @@ A call to a debug point that isn't switched on is dropped, so switch `todos` on 
 
 The `🚀` marks debugsy's start-up phase, which ends 5 seconds after the last tracked change.
 
-The use case on how to [see which dependency changed](/use-cases/useeffect-which-dependency-changed) covers the hook in full. debugsy sees only the components where you call its hooks and the values you pass, and it never stops an effect or a loop. It doesn't remove itself from production builds either, so guard the import or the mount yourself, for example behind `process.env.NODE_ENV !== "production"`.
+The use case on how to [see which dependency changed](/use-cases/useeffect-which-dependency-changed) covers the hook in full. debugsy sees only the components where you call its hooks and the values you pass, and it never stops an effect or a loop. It doesn't remove itself from production builds either, so load the panel with a dynamic `import()` behind a development check; a check around the mount alone isn't enough. The hook ships too, and importing it from `@n-uf/debugsy/core` is the lighter choice.

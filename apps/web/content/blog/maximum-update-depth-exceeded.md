@@ -5,7 +5,7 @@ h1: "Fix the \"Maximum update depth exceeded\" error in React"
 mainKeyword: "maximum update depth exceeded react"
 kind: how-to
 published: 2026-11-03
-updated: 2026-11-05
+updated: 2026-12-12
 author: n-uf
 takeaways:
   - "React counts nested state updates. In its v19.3.1 source the limit is 50: past it, React throws (Minified React error #185 in production) or, for useEffect in development, logs a console error and lets the loop run on."
@@ -380,7 +380,7 @@ debugsy warns. It doesn't stop the loop or block a render or a state update. In 
 
 One more limit comes from how the hooks work. They log from effects, which run after a commit, so they see loops that go through effects. "Too many re-renders" is thrown while React is still rendering the component (the check is in `renderWithHooksAgain` in React's source), before that render is committed. For that error, go by the component React names in its development log, not by the panel.{{live:/blog/too-many-re-renders}} There's a guide to [finding the call behind that error](/blog/too-many-re-renders).{{/live}}
 
-debugsy is independent and not affiliated with Meta or the React team. It doesn't remove itself from production builds, so guard the import or the mount yourself, for example behind `process.env.NODE_ENV !== "production"`. If the loop turns out to be a plain extra render and not an infinite one, the sibling guide on how to [find what causes a re-render in React](/use-cases/why-did-this-component-render/) covers that case.
+debugsy is independent and not affiliated with Meta or the React team. It doesn't remove itself from production builds, so load the panel with a dynamic `import()` behind a development check; guarding only the mount still ships it. The two hooks ship too, and importing them from `@n-uf/debugsy/core` is the lighter choice. If the loop turns out to be a plain extra render and not an infinite one, the sibling guide on how to [find what causes a re-render in React](/use-cases/why-did-this-component-render/) covers that case.
 
 ## A checklist for next time
 
