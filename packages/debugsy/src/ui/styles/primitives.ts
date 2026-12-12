@@ -94,8 +94,6 @@ button.dbg-notice-body:focus-visible{outline:2px solid rgb(var(--dbg-led));outli
   font-family:var(--dbg-font);font-size:var(--dbg-fs-chrome);line-height:1.4;letter-spacing:.02em;color:rgb(var(--dbg-text));
   background:rgb(var(--dbg-canvas));box-shadow:inset 0 0 0 1px rgb(var(--dbg-line));transition:box-shadow .2s,background-color .2s}
 .dbg-field:focus{box-shadow:inset 0 0 0 1px rgb(var(--dbg-led))}
-.dbg-field[data-miss="true"]{background:rgb(var(--dbg-caution) / .08);box-shadow:inset 0 0 0 1px rgb(var(--dbg-caution))}
-textarea.dbg-field{height:auto;min-height:22px;resize:none;overflow:hidden}
 .dbg-scroll{overflow:auto;scrollbar-width:thin;scrollbar-color:rgb(var(--dbg-dim) / .35) transparent}
 .dbg-scroll::-webkit-scrollbar{width:6px;height:6px}
 .dbg-scroll::-webkit-scrollbar-track{background:transparent}
