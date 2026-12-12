@@ -311,7 +311,7 @@ react.dev's recipe needs no library. Add `console.log([userId, options])` after 
 
 ## How to debug a useEffect loop with debugsy
 
-debugsy is a [React debug panel](/) that runs inside your app. When React says nothing about a loop, two of its hooks still report on it. One names the values that keep changing, and the other warns when the render count reaches your threshold. Install debugsy with `npm i @n-uf/debugsy`. It doesn't remove itself from production builds, so load the panel with a dynamic `import()` behind a development check. The hooks below come from `/core`, so they don't bring the panel along.
+debugsy is a [React debug panel](/) that runs inside your app. When React says nothing about a loop, two of its hooks still report on it. One names the values that keep changing, and the other warns when the render count reaches your threshold. Install debugsy with `npm i @n-uf/debugsy`. It doesn't remove itself from production builds, so load the panel with a dynamic `import()` behind a development check. The hooks below still ship, but they come from `/core`, so they don't bring the panel along.
 
 Add both hooks to the broken `Orders` component:
 

@@ -344,7 +344,7 @@ The log call sits in an effect on purpose. debugsy reads the URL parameter and `
 
 ### Hooks and `dsy` ship to production too
 
-The check around the panel doesn't cover `useWhyDidYouUpdate`, `useRenderTracker` or `dsy`. You call them inside your components, so they run in production as well. The example above imports them from `@n-uf/debugsy/core`, the entry without the panel, because the root entry pulls the panel back in: in our builds `dsy` and the two hooks added 17 to 18 KB (gzip) from `/core`, against 35 to 48 KB from the root entry. That was measured with Next.js 16.5.1 (Turbopack and webpack) and Vite 8.4.2.
+The check around the panel doesn't cover `useWhyDidYouUpdate`, `useRenderTracker` or `dsy`. You call them inside your components, so they run in production as well. The example above imports from `@n-uf/debugsy/core`, the entry without the panel, because the root entry pulls the panel back in: in our builds `dsy` and the two hooks together added 17 to 18 KB (gzip) from `/core`, against 35 to 48 KB from the root entry. That was measured with Next.js 16.5.1 (Turbopack and webpack) and Vite 8.4.2.
 
 To leave them out of the production build entirely, alias the package to a stub that has the same names and does nothing. Only a production build uses the alias, so development still gets the real thing:
 
@@ -385,7 +385,7 @@ export default (phase) => {
 
 If you already have a Next.js config, merge these keys into it and return your own settings in both cases.
 
-We built the layout and the `CartSummary` example above together, with the alias on. In Next.js 16.5.1 with Turbopack and webpack, the page's client JavaScript grew by about 55 bytes (gzip) over the same page without debugsy, against about 16 KB for the same page importing from `/core` without the alias. The stub has to export every name your app imports from debugsy, with the shape your code reads; anything else you import, such as `captureReactWarnings`, needs a line of its own. A missing name fails the Turbopack build, and webpack only warns, then fails when it prerenders. TypeScript still reads the real types, so there's nothing to stub there. In Vite, the same idea is `resolve.alias` in `vite.config.ts`, applied only when `mode === "production"`, with a regular expression that matches both `@n-uf/debugsy` and `@n-uf/debugsy/core`.
+We built the layout and the `CartSummary` example above together, with the alias on. In Next.js 16.5.1 with Turbopack and webpack, the build's client JavaScript grew by about 55 bytes (gzip) over the same page without debugsy, against about 16 KB for the same page importing from `/core` without the alias (it doesn't use `useRenderTracker`). The stub has to export every name your app imports from debugsy, with the shape your code reads; anything else you import, such as `captureReactWarnings`, needs a line of its own. A missing name fails the Turbopack build, and webpack only warns, then fails when it prerenders. TypeScript still reads the real types, so there's nothing to stub there. In Vite, the same idea is `resolve.alias` in `vite.config.ts`, applied only when `mode === "production"`, with a regular expression that matches both `@n-uf/debugsy` and `@n-uf/debugsy/core`.
 
 debugsy makes no network requests and keeps its settings in `localStorage`. It sees only the components where you call its hooks, and only the values you pass in. For plain logging in the browser, here's [how logging libraries for React compare](/blog/react-logging-library).
 

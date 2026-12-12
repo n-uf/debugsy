@@ -254,8 +254,8 @@ export default function HomePage(): React.ReactElement {
               <p>
                 In a Next.js app, use this layout instead of step 2: a static import leaves the panel in
                 the build even when a check around the mount is false, and a dynamic import() behind a
-                development check doesn't. In Vite, load it with{" "}
-                {"React.lazy(() => import(…))"} behind {"import.meta.env.DEV"}.
+                development check doesn't. In Vite, use the React.lazy version shown in our{" "}
+                <Link href="/blog/react-logging-library">React logging library</Link> guide.
               </p>
             </li>
           </ol>
