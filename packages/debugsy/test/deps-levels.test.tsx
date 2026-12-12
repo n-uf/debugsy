@@ -201,6 +201,38 @@ describe("dependency changes per level", () => {
   });
 });
 
+describe("advanced strip tally", () => {
+  it("counts the renders a change line stands for, not the lines", () => {
+    const changed = (renders: number | undefined, tag = "dep-change"): DebugLogEntry => ({
+      timestamp: Date.now(),
+      point: "dependencies",
+      level: "info",
+      message: "m",
+      data: renders === undefined ? undefined : { component: "Card", renders, changes: {} },
+      sessionId: "default",
+      tags: [tag],
+    });
+    const tally = (logs: DebugLogEntry[]): string => {
+      getGlobalDebugState().logs = logs;
+      const container = document.createElement("div");
+      const root = createRoot(container);
+      act(() =>
+        root.render(<DependencyAdvancedPanel showToggle={false} isVisible />)
+      );
+      const text = container.textContent ?? "";
+      act(() => root.unmount());
+      return text;
+    };
+
+    expect(tally([changed(1)])).toMatch(/1\s*render with changes/);
+    expect(tally([changed(1), changed(3)])).toMatch(/4\s*renders with changes/);
+    // An entry without a record counts as one; renders of other lines don't count here
+    expect(tally([changed(undefined), changed(3), changed(5, "no-prop-change")])).toMatch(
+      /4\s*renders with changes/
+    );
+  });
+});
+
 describe("advanced strip copy", () => {
   function stripHints(): string[] {
     const container = document.createElement("div");
