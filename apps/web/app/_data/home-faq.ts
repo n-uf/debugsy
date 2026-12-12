@@ -20,7 +20,7 @@ export const HOME_FAQ: readonly HomeFaq[] = [
   },
   {
     q: "How do I keep a React debug panel out of production?",
-    a: "Load it only in development. debugsy doesn't remove itself, so import it behind a `NODE_ENV` check to keep it out of production builds. Its console command, `window.debugsy`, is also left off in production builds. It makes no network requests and sends no telemetry, and its settings stay in localStorage.",
+    a: "Load it with a dynamic `import()` behind a development check. debugsy doesn't remove itself, and a static import ships the panel to production even when the check around `<DebugsyLook />` is false. Its console command, `window.debugsy`, is also left off in production builds. It makes no network requests and sends no telemetry.",
   },
   {
     q: "How can I see why a React component re-rendered?",
