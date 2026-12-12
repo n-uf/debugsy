@@ -173,15 +173,15 @@ describe("render highlight", () => {
 
     render(<WhyCard onClick={() => {}} items={["a"]} title="x" />);
     flushFrame();
-    expect(labels()).toEqual(["WhyCard ×2 · onClick, items"]);
+    expect(labels()).toEqual(["WhyCard ×2 · onClick, items (same value)"]);
 
-    // A commit with nothing changed names nothing
+    // A commit with nothing changed says so
     const stable = () => {};
     render(<WhyCard onClick={stable} items={items} title="x" />);
     flushFrame();
     render(<WhyCard onClick={stable} items={items} title="x" />);
     flushFrame();
-    expect(labels()).toEqual(["WhyCard ×4"]);
+    expect(labels()).toEqual(["WhyCard ×4 · own state, context or parent"]);
   });
 
   it("names the changes whichever hook comes first", () => {
@@ -284,5 +284,13 @@ describe("highlightLabel", () => {
     expect(highlightLabel("Card", 7)).toBe("Card ×7");
     expect(highlightLabel("Card", 7, ["onClick", "items"])).toBe("Card ×7 · onClick, items");
     expect(highlightLabel("Card", 2, ["a", "b", "c", "d", "e", "f"])).toBe("Card ×2 · a, b, c, d +2");
+  });
+
+  it("marks equal values only, and falls back to the other causes when no key changed", () => {
+    const verdicts = new Map([["items", "same"], ["style", "unknown"], ["onClick", "different"]] as const);
+    expect(highlightLabel("Card", 7, ["items", "style", "onClick"], verdicts, true)).toBe(
+      "Card ×7 · items (same value), style, onClick"
+    );
+    expect(highlightLabel("Card", 7, undefined, undefined, true)).toBe("Card ×7 · own state, context or parent");
   });
 });
