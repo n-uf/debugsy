@@ -451,10 +451,31 @@ describe("what isn't recorded, said both when nothing is found and beside the re
   it("says nothing more when renders are recorded and the records are old", () => {
     const [found, none] = both();
     expect(found).toBe("");
-    // Nothing found: a first change may still be held
-    expect(none).toContain("last 100 ms may not be written yet");
+    expect(none).toMatch(/^No render of "Card" is recorded\. +A component is recorded once it calls/);
+  });
+
+  it("changes still held, only beside a record young enough to hold them back", () => {
+    const held = "last 100 ms may not be written yet: ask again";
+    logChanges("Card", { a: change(1, 2) });
+    expect(notes(why({ component: "Card" }))).toContain(held);
+
+    // A first change is written at once, so with no record there's nothing to wait for
+    expect(why({ component: "Crad" }).message).not.toContain("ask again");
+    dsy.deps.functionsOnly();
+    expect(why({ component: "Crad" }).message).not.toContain("ask again");
+    dsy.deps.all();
+
+    getGlobalDebugState().deps.excludedHooks = ["Card", "Crad"];
+    expect(notes(why({ component: "Card" }))).not.toContain("ask again");
+    expect(why({ component: "Crad" }).message).not.toContain("ask again");
+    getGlobalDebugState().deps.excludedHooks = [];
+    getGlobalDebugState().deps.allowedHooks = ["List"];
+    expect(notes(why({ component: "Card" }))).not.toContain("ask again");
+    expect(why({ component: "Crad" }).message).not.toContain("ask again");
+    getGlobalDebugState().deps.allowedHooks = null;
+
     getGlobalDebugState().deps.throttleMs = 0;
-    expect(both()[1]).not.toContain("may not be written yet");
+    expect(notes(why({ component: "Card" }))).not.toContain("ask again");
   });
 
   it("the filter", () => {
@@ -542,6 +563,15 @@ describe("renders recorded by the real hook", () => {
     act(() => root.unmount());
     act(() => void vi.runOnlyPendingTimers());
     vi.useRealTimers();
+  });
+
+  it("none of a fresh component, and nothing to ask again for", () => {
+    render({ page: 1 });
+    expect(why({ component }).message).toContain("No render of");
+    expect(why({ component }).message).not.toContain("ask again");
+    // Its first change is there at once
+    render({ page: 2 });
+    expect(why({ component }).records).toHaveLength(1);
   });
 
   it("an avoidable one, and one that isn't", () => {
