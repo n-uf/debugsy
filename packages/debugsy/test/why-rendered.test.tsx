@@ -1,13 +1,20 @@
 import { act, Activity, memo, StrictMode, useState, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import superjson from "superjson";
 import type { ChangeRecord } from "../src/debugsy-deps/logic/change-record";
+import { ChangeRecorder } from "../src/debugsy-deps/logic/change-recorder";
 import { initializationPhase } from "../src/debugsy-deps/logic/change-tracking";
 import * as verdicts from "../src/debugsy-deps/logic/value-verdict";
 import { useRenderTracker, useWhyDidYouUpdate, type DependencyChangeInfo } from "../src/debugsy-deps/use-deps";
 import type { DebugLogEntry } from "../src/debugsy-space/debugsy-constants";
 import { getDebugsy } from "../src/debugsy-space/debugsy-space";
-import { depsSettingsControls, getGlobalDebugState } from "../src/debugsy-space/debugsy-space-settings";
+import {
+  depsSettingsControls,
+  getGlobalDebugState,
+  initializeDebugSettings,
+} from "../src/debugsy-space/debugsy-space-settings";
+import { highlightRenders } from "../src/debugsy-highlight/highlight-overlay";
 
 /**
  * What `useWhyDidYouUpdate` logs and labels: every commit is compared with the one right before it, lines are
@@ -313,6 +320,93 @@ describe("no change is lost (A1)", () => {
     expect(records()).toHaveLength(1);
     render({ a: [4] });
     expect(records()[1]!.changes.a).toMatchObject({ from: [3], to: [4] });
+  });
+
+  it.each([
+    ["disable and enable", () => (getDebugsy().disable("dependencies"), getDebugsy().enable("dependencies"))],
+    ["toggle twice", () => (getDebugsy().toggle("dependencies"), getDebugsy().toggle("dependencies"))],
+    ["disableAll and enable", () => (getDebugsy().disableAll(), getDebugsy().enable("dependencies"))],
+    ["the deps switch", () => (depsSettingsControls.setEnabled(false), depsSettingsControls.setEnabled(true))],
+    [
+      "a saved configuration read again",
+      () => {
+        localStorage.setItem("surface-debug-config", superjson.stringify({ enabled: ["session"] }));
+        initializeDebugSettings();
+        localStorage.removeItem("surface-debug-config");
+        getDebugsy().enable("dependencies");
+      },
+    ],
+  ])("drops held changes switched off and on again in one tick: %s", (_, offAndOn) => {
+    render({ a: [0] });
+    render({ a: [1] });
+    render({ a: [2] });
+    offAndOn();
+    advance(500);
+    expect(records()).toHaveLength(1);
+    // And the next commit is a baseline
+    offAndOn();
+    render({ a: [3] });
+    advance(500);
+    expect(records()).toHaveLength(1);
+  });
+
+  it("keeps held changes when another point is switched, or this one is switched on again", () => {
+    render({ a: [0] });
+    render({ a: [1] });
+    render({ a: [2] });
+    getDebugsy().disable("performance");
+    getDebugsy().enable("dependencies");
+    advance(500);
+    expect(records()).toHaveLength(2);
+  });
+
+  it("sees the point switched in a second copy of debugsy, whose settings the page now uses", async () => {
+    const page = globalThis as Record<symbol, unknown>;
+    const space = Symbol.for("@n-uf/debugsy");
+    const first = page[space];
+    try {
+      vi.resetModules();
+      const copy = (await import("../src/debugsy-space/debugsy-space")).getDebugsy();
+      expect(page[space]).not.toBe(first);
+      copy.setConsoleEnabled(false);
+      copy.enable("dependencies");
+      const written = () =>
+        (copy.getDebugState() as { logs: DebugLogEntry[] }).logs.filter((l) => l.tags?.includes("dep-change"));
+      render({ a: [0] });
+      render({ a: [1] });
+      render({ a: [2] });
+      expect(written()).toHaveLength(1);
+      copy.disable("dependencies");
+      advance(50); // the second copy has told its own subscribers by now
+      copy.enable("dependencies");
+      advance(500);
+      expect(written()).toHaveLength(1);
+      copy.disable("dependencies");
+    } finally {
+      page[space] = first;
+    }
+  });
+
+  it("clears the timer when it drops, and keeps no props while the label and the point are off", () => {
+    const recorder = new ChangeRecorder();
+    const set = vi.spyOn(globalThis, "setTimeout");
+    const clear = vi.spyOn(globalThis, "clearTimeout");
+    const last = { a: [2] };
+    recorder.commit(name, { a: [0] });
+    recorder.commit(name, { a: [1] });
+    recorder.commit(name, last);
+    const at = set.mock.calls.findIndex(([run]) => /\bwrite\b/.test(String(run)));
+    const timer: unknown = set.mock.results[at]!.value;
+    expect(clear).not.toHaveBeenCalledWith(timer);
+    expect(Object.values(recorder)).toContain(last);
+
+    highlightRenders(false);
+    getDebugsy().disable("dependencies");
+    const off = { a: [3] };
+    recorder.commit(name, off);
+    expect(clear).toHaveBeenCalledWith(timer);
+    expect(Object.values(recorder)).not.toContain(last);
+    expect(Object.values(recorder)).not.toContain(off);
   });
 
   it("drops held changes on unmount when the point is off", () => {
