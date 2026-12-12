@@ -61,7 +61,11 @@ import { DebugsyShortcutsDisplay } from "./debugsy-shortcuts";
 import { DebugsyStats } from "./debugsy-stats";
 import { DependencyControls } from "./dependency-controls";
 import { DependencyAdvancedPanel } from "./dependency-advanced-panel";
-import { filterLogsByTextAndLevel, type LogLevelFilter } from "./log-filter";
+import {
+  filterLogsByTags,
+  filterLogsByTextAndLevel,
+  type LogLevelFilter,
+} from "./log-filter";
 import { LogSearch } from "./log-search";
 import { ModuleNav, SYSTEM_MODULE_KEY } from "./module-nav";
 import { TagFilter, useDiscoveredTags, type TagFilterMode } from "./tag-filter";
@@ -148,6 +152,7 @@ const DebugsyLookInternal: React.FC<DebugsyLookProps> = ({
   const containerRef = useRef<HTMLDivElement>(null);
   const logsContainerRef = useRef<HTMLDivElement>(null);
   const logsOnlyRef = useRef<HTMLDivElement>(null); // For Cmd+A selection (logs only, no banners)
+  const findRef = useRef<HTMLInputElement>(null); // The find field, to put focus back after Clear filters
 
   // State
   const [isVisible, setIsVisible] = useState(initialVisible);
@@ -160,7 +165,19 @@ const DebugsyLookInternal: React.FC<DebugsyLookProps> = ({
   const [clearLocalStateCallback, setClearLocalStateCallback] = useState<
     (() => void) | null
   >(null);
-  const [expandedEntries, setExpandedEntries] = useState<Set<number>>(
+  // Expanded rows are kept by entry, not by position: a filter or a new line
+  // moves every row, and the expansion stays with its entry
+  const entryIds = useRef(new WeakMap<DebugLogEntry, string>());
+  const entryIdCounter = useRef(0);
+  const idOfEntry = (log: DebugLogEntry): string => {
+    let id = entryIds.current.get(log);
+    if (id === undefined) {
+      id = `entry-${entryIdCounter.current++}`;
+      entryIds.current.set(log, id);
+    }
+    return id;
+  };
+  const [expandedEntries, setExpandedEntries] = useState<Set<string>>(
     new Set(),
   );
   const [selectedTags, setSelectedTags] = useState<Set<string>>(new Set());
@@ -226,25 +243,17 @@ const DebugsyLookInternal: React.FC<DebugsyLookProps> = ({
   const { tags: knownTags, refresh: refreshTags } =
     useDiscoveredTags(pointFilteredLogs);
 
-  // 3c. Tag Filtering — apply after point filtering (AND/OR mode)
-  const tagFilteredLogs = useMemo(() => {
-    if (selectedTags.size === 0) return pointFilteredLogs;
-    if (tagMode === "or") {
-      return pointFilteredLogs.filter(
-        (log) => log.tags?.some((t: string) => selectedTags.has(t)) ?? false,
-      );
-    }
-    const required = [...selectedTags];
-    return pointFilteredLogs.filter((log) =>
-      required.every((t) => log.tags?.includes(t) ?? false),
-    );
-  }, [pointFilteredLogs, selectedTags, tagMode]);
-
-  // 3d. Find — the text and the level, on top of the tags. What follows the
-  // tags (the list, the counts, the copy of the shown lines) follows these.
+  // 3c. Tags (AND/OR mode), then 3d. Find — the text and the level — after
+  // the point filter. What follows the tags (the list, the counts, the copy
+  // of the shown lines) follows the find controls too.
   const filteredLogs = useMemo(
-    () => filterLogsByTextAndLevel(tagFilteredLogs, searchText, levelFilter),
-    [tagFilteredLogs, searchText, levelFilter],
+    () =>
+      filterLogsByTextAndLevel(
+        filterLogsByTags(pointFilteredLogs, selectedTags, tagMode),
+        searchText,
+        levelFilter,
+      ),
+    [pointFilteredLogs, selectedTags, tagMode, searchText, levelFilter],
   );
   const hasFilters =
     selectedTags.size > 0 || searchText !== "" || levelFilter !== "all";
@@ -288,7 +297,8 @@ const DebugsyLookInternal: React.FC<DebugsyLookProps> = ({
   });
 
   // Determine which logs to display (paused, snapshot, or live). A frozen
-  // list keeps the lines it froze; the find controls still narrow it.
+  // list is every line there was when it froze; it is shown through the same
+  // chain as the live list (point, tags, text, level), as they are now.
   const frozenLogs = pauseState.isPaused
     ? pauseState.pausedItems
     : scrollFollowing.isFollowing
@@ -296,18 +306,24 @@ const DebugsyLookInternal: React.FC<DebugsyLookProps> = ({
       : scrollFollowing.snapshotItems.length > 0
         ? scrollFollowing.snapshotItems
         : null;
-  const activeLogs = useMemo(
-    () =>
-      frozenLogs
-        ? filterLogsByTextAndLevel(frozenLogs, searchText, levelFilter)
-        : filteredLogs,
-    [frozenLogs, filteredLogs, searchText, levelFilter],
-  );
+  const frozenInPoints = frozenLogs
+    ? frozenLogs.filter((log) => debug.isEnabled(log.point as DebugPoint))
+    : null;
+  const activeLogs = frozenInPoints
+    ? filterLogsByTextAndLevel(
+        filterLogsByTags(frozenInPoints, selectedTags, tagMode),
+        searchText,
+        levelFilter,
+      )
+    : filteredLogs;
+  // Compact mode shows the newest live lines: the filters took away all of them
+  const compactHidesAll =
+    isCompact && hasFilters && filteredLogs.length === 0 && pointFilteredLogs.length > 0;
   // Filters took away every line there was to show
   const filtersHideAll =
     hasFilters &&
     activeLogs.length === 0 &&
-    (frozenLogs ?? pointFilteredLogs).length > 0;
+    (frozenInPoints ?? pointFilteredLogs).length > 0;
 
   // Resizable panel
   //
@@ -576,6 +592,17 @@ const DebugsyLookInternal: React.FC<DebugsyLookProps> = ({
           },
         ]
       : []),
+    // Compact mode has no list to hold the empty state's action
+    ...(compactHidesAll
+      ? [
+          {
+            label: "Clear filters",
+            onClick: handleClearFilters,
+            title: "Clear the text, the level and the chosen tags",
+            tone: "caution" as const,
+          },
+        ]
+      : []),
     {
       label: isCompact ? "Expand" : "Compact",
       onClick: toggleCompact,
@@ -637,9 +664,9 @@ const DebugsyLookInternal: React.FC<DebugsyLookProps> = ({
                   items={[...activeLogs]
                     .slice(-MAX_RENDERED)
                     .reverse()
-                    .map((log, idx) => ({
+                    .map((log) => ({
                       ...log,
-                      _uniqueId: `${log.timestamp}-${log.point}-${log.sessionId}-${idx}`,
+                      _uniqueId: idOfEntry(log),
                     }))}
                   renderItem={(
                     log: DebugLogEntry & { _uniqueId: string },
@@ -658,14 +685,14 @@ const DebugsyLookInternal: React.FC<DebugsyLookProps> = ({
                       <LogEntry
                         entry={entry}
                         index={index}
-                        isExpanded={expandedEntries.has(index)}
+                        isExpanded={expandedEntries.has(log._uniqueId)}
                         onToggleExpand={() => {
                           setExpandedEntries((prev) => {
                             const next = new Set(prev);
-                            if (next.has(index)) {
-                              next.delete(index);
+                            if (next.has(log._uniqueId)) {
+                              next.delete(log._uniqueId);
                             } else {
-                              next.add(index);
+                              next.add(log._uniqueId);
                             }
                             return next;
                           });
@@ -698,7 +725,8 @@ const DebugsyLookInternal: React.FC<DebugsyLookProps> = ({
                   }}
                   truncationThreshold={1000}
                   maxRendered={MAX_RENDERED}
-                  totalCount={totalLogs}
+                  // The truncation banner counts the lines the filters leave
+                  totalCount={activeLogs.length}
                   topBanners={[
                     {
                       show: clearConfirmation,
@@ -710,6 +738,33 @@ const DebugsyLookInternal: React.FC<DebugsyLookProps> = ({
                         >
                           Storage cleared. Press Clear again to clear the
                           snapshot and resume following.
+                        </Notice>
+                      ),
+                    },
+                    {
+                      // Few lines pass the filters, but the log is long: the
+                      // truncation banner (and its Copy all) is not shown, so
+                      // keep Copy all in reach
+                      show:
+                        hasFilters &&
+                        totalLogs > MAX_RENDERED &&
+                        activeLogs.length <= MAX_RENDERED,
+                      content: (
+                        <Notice
+                          tone="info"
+                          actions={
+                            <Word
+                              size="sm"
+                              tone="led"
+                              onClick={handleCopyAllLogs}
+                              title="Copy all logs to clipboard"
+                            >
+                              Copy all
+                            </Word>
+                          }
+                        >
+                          Showing {activeLogs.length} of {totalLogs} logs
+                          (filters on)
                         </Notice>
                       ),
                     },
@@ -732,7 +787,10 @@ Enable debug points and interact with the surface to see logs here.`
                       <Word
                         size="sm"
                         tone="caution"
-                        onClick={handleClearFilters}
+                        onClick={() => {
+                          handleClearFilters();
+                          findRef.current?.focus(); // the field is in the sidebar, on screen
+                        }}
                         title="Clear the text, the level and the chosen tags"
                       >
                         Clear filters
@@ -745,7 +803,7 @@ Enable debug points and interact with the surface to see logs here.`
               <WindowRail>
                 <DebugsyActions
                   activeLogs={activeLogs}
-                  filteredLogs={tagFilteredLogs}
+                  filteredLogs={logs}
                   copyState={copyState}
                   pauseState={pauseState}
                   scrollFollowing={scrollFollowing}
@@ -762,6 +820,7 @@ Enable debug points and interact with the surface to see logs here.`
                     onTextChange={setSearchText}
                     level={levelFilter}
                     onLevelChange={setLevelFilter}
+                    inputRef={findRef}
                   />
                 </SidebarSection>
 
@@ -900,7 +959,9 @@ Enable debug points and interact with the surface to see logs here.`
               }
               emptyMessage={
                 isCompact
-                  ? "No debug logs yet. Enable debug points and interact."
+                  ? compactHidesAll
+                    ? "No logs match the filters."
+                    : "No debug logs yet. Enable debug points and interact."
                   : "" // Full mode: empty message not used (status entry always present)
               }
               actions={trayActions}

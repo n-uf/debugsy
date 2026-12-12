@@ -303,7 +303,7 @@ const chip = (label: string) =>
 /** The user scrolls the log away from its newest end */
 function scrollAway(): void {
   const scroller = container.querySelector<HTMLElement>(".dbg-log-scroll")!;
-  Object.defineProperty(scroller, "scrollTop", { configurable: true, value: 600 });
+  Object.defineProperty(scroller, "scrollTop", { configurable: true, writable: true, value: 600 });
   act(() => {
     scroller.dispatchEvent(new Event("scroll"));
   });
@@ -369,11 +369,15 @@ describe("a frozen list goes through the same point, tag, text and level chain a
 });
 
 describe("compact mode with filters hiding every line", () => {
-  beforeEach(() => {
+  beforeEach(async () => {
     logLines(LINES);
     openPanel();
     type(field()!, "zzzz");
     click(wordIn(container.querySelector(".dbg-tray"), "Compact"));
+    // The tray shows "Mode: Compact" first, for 1.5 s, then the lines or the empty message
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 1700));
+    });
   });
 
   it("says no logs match the filters, not that the log is empty, and offers Clear filters in the tray", () => {
@@ -416,7 +420,7 @@ describe("the truncation banner counts the filtered list", () => {
     type(field()!, "cart");
     expect(messages()).toHaveLength(2);
     expect(container.textContent).not.toContain("Showing latest");
-    expect(container.textContent).not.toContain("hidden");
+    expect(container.textContent).not.toMatch(/\d+ hidden/);
     click(wordIn(container.querySelector(".dbg-log-scroll"), "Copy all"));
     expect(writeText).toHaveBeenCalledTimes(1);
     expect(JSON.parse(String(writeText.mock.calls[0]![0]))).toHaveLength(1104); // every entry
