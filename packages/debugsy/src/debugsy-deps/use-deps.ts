@@ -351,6 +351,18 @@ function getMountCounter(componentName: string): MountCounter {
  * - Performance-conscious throttling
  * - Clean separation between React logic and analysis utilities
  * - Returns change information for caller to handle
+ *
+ * It logs wherever the dependencies point is on, production builds included;
+ * with the point off it keeps and compares nothing (in development the render
+ * highlight's label still uses it).
+ *
+ * A component that also subscribes to the log (`useDebugSubscription`)
+ * re-renders on its own lines, so with props that change on every render it
+ * keeps itself rendering, once per throttleMs.
+ *
+ * @param onFrequentChanges Called after a commit whose changes include a
+ * frequent one, at most once per throttleMs for each instance, and never from
+ * the timer that writes held lines. It may set state.
  */
 export function useWhyDidYouUpdate(
   name: string,
@@ -377,7 +389,7 @@ export function useWhyDidYouUpdate(
 
   // ✅ RULES OF HOOKS FIX: useEffect MUST always be called - move conditions inside
   useEffect(() => {
-    if (!isDevelopment() || recordedRender.current === thisRender) return;
+    if (recordedRender.current === thisRender) return;
     recordedRender.current = thisRender;
 
     const changes = recorder.commit(name, props);
