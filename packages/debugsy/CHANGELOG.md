@@ -35,7 +35,7 @@ within the month), the same scheme as `@n-uf/hypr-tiling`.
   ⌘/Ctrl+D and ⌘/Ctrl+K work from it as elsewhere.
 - Captured React warnings and uncaught errors carry `ownerStack` in their
   data, the components that created the one concerned, where React gives one
-  (React 19.1 or later, development). A repeat of a warning keeps the first
+  (development). A repeat of a warning keeps the first
   stack it got.
 - `exposeToAgents(on)`, from the root and `/core` (experimental, off by
   default, development only): a coding agent connected through Chrome DevTools
@@ -128,9 +128,9 @@ within the month), the same scheme as `@n-uf/hypr-tiling`.
 - `captureReactWarnings(true)` at module level in the entry file hears warnings
   from the first render; `<DebugsyLook captureReactWarnings />` starts
   listening after it.
-- `exposeToAgents` sends the log to the agent's model: messages, logged data and
-  the values passed to `useWhyDidYouUpdate`. Long values are cut and nothing is
-  redacted, so don't log secrets on a page you expose. `exposeConsole(false)`
+- With `exposeToAgents(true)`, what an agent reads goes to its model: messages,
+  logged data and the values passed to `useWhyDidYouUpdate`. Long values are
+  cut and nothing is redacted, so don't log secrets on a page you expose. `exposeConsole(false)`
   doesn't switch it off; `exposeToAgents(false)` does.
 - Tags `avoidable` and `no-prop-change` are registered on the `dependencies`
   point.
