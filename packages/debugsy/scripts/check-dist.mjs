@@ -8,6 +8,9 @@
 // - process.env.NODE_ENV is left for the app's bundler (not baked in);
 // - core.js, with every chunk it loads, holds no panel: no DebugsyLook, no
 //   panel markup (dbg-window), no react18-json-view;
+// - an app's production bundle (made here with tsup's own esbuild) holds
+//   nothing of the agent tools, whether it imports the hooks only or
+//   exposeToAgents too; a development bundle that imports it has them;
 // - the type definitions exist: index.d.ts declares the panel, core.d.ts
 //   declares dsy and not the panel;
 // - Node can import both entries, they share one dsy (one state), it can
@@ -17,6 +20,7 @@
 // Exits 1 with a list of problems.
 
 import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
@@ -89,6 +93,47 @@ if (jsFiles.includes("core.js")) {
   }
 }
 
+// The agent tools are for development only: bundlers must be able to leave them out of a production app. They
+// can't when something at the top level of those files may have an effect (a call, a template with a variable).
+const AGENT_MARKERS = [
+  "debugsy_why_rendered",
+  "debugsy_read_log",
+  "debugsy_status",
+  "[object, not opened]", // reading values
+  "with no passed value changed: its own state", // the sentences
+  "emergency stop is on, so nothing is logged", // the state of the log
+];
+if (jsFiles.includes("index.js") && jsFiles.includes("core.js")) {
+  const { build } = createRequire(createRequire(import.meta.url).resolve("tsup"))("esbuild");
+  const agentCodeIn = async (entry, names, mode) => {
+    const { outputFiles } = await build({
+      stdin: { contents: `export { ${names} } from "./${entry}";`, resolveDir: dist },
+      bundle: true,
+      minify: true,
+      write: false,
+      format: "esm",
+      packages: "external",
+      define: { "process.env.NODE_ENV": JSON.stringify(mode) },
+      logLevel: "silent",
+    });
+    return AGENT_MARKERS.filter((marker) => outputFiles[0].text.includes(marker));
+  };
+  for (const entry of ["core.js", "index.js"]) {
+    for (const names of ["useWhyDidYouUpdate, useRenderTracker, dsy", "useWhyDidYouUpdate, exposeToAgents"]) {
+      const held = await agentCodeIn(entry, names, "production");
+      if (held.length > 0) {
+        problems.push(`${entry}: a production bundle of { ${names} } holds the agent tools (${held.join("; ")})`);
+      }
+    }
+    // Or the check above would pass once a text changes
+    const inDevelopment = await agentCodeIn(entry, "exposeToAgents", "development");
+    const missing = AGENT_MARKERS.filter((marker) => !inDevelopment.includes(marker));
+    if (missing.length > 0) {
+      problems.push(`${entry}: a development bundle of exposeToAgents lacks ${missing.join("; ")} (or AGENT_MARKERS is out of date)`);
+    }
+  }
+}
+
 const dtsPath = join(dist, "index.d.ts");
 if (!existsSync(dtsPath)) problems.push("index.d.ts: missing");
 else if (!readFileSync(dtsPath, "utf8").includes("DebugsyLook")) problems.push("index.d.ts: no DebugsyLook");
@@ -130,4 +175,4 @@ if (problems.length > 0) {
   console.error(`dist check failed:\n- ${problems.join("\n- ")}`);
   process.exit(1);
 }
-console.log("dist check: use client, NODE_ENV kept, no CSS or private imports, core without the panel, one shared state, types, Node import and server render ok");
+console.log("dist check: use client, NODE_ENV kept, no CSS or private imports, core without the panel, production without the agent tools, one shared state, types, Node import and server render ok");
