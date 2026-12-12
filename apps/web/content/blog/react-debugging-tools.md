@@ -194,9 +194,9 @@ Chrome's Console panel shows messages and runs JavaScript. Reactotron has `React
 debugsy is an in-process [React debug panel](/) by n-uf: a component you mount in your own app that shows one ordered log of structured debug messages, render counts and dependency changes. The source is on [GitHub](https://github.com/n-uf/debugsy).
 
 ```tsx
-import { DebugsyLook, dsy, registerModule, useWhyDidYouUpdate } from "@n-uf/debugsy";
+import { dsy, registerModule, useWhyDidYouUpdate } from "@n-uf/debugsy/core";
 
-// once, near the app root: <DebugsyLook />
+// <DebugsyLook /> is loaded once, near the app root, with a dynamic import()
 
 registerModule("auth", {
   label: "Auth",
@@ -225,7 +225,7 @@ What it doesn't do:
 - It sees only the components where you call its hooks, and only the values you pass in. It doesn't patch React, read React's internals or trace context changes on its own.
 - It doesn't stop a render loop. `useRenderTracker` warns and calls your callback.
 - It needs React 19. No React Native, no React 18.
-- It doesn't remove itself from production builds, and a check around the mount doesn't help: a static import still ships the panel. Load it with a dynamic `import()` behind a development check. Its hooks and `dsy` ship too, and importing them from `@n-uf/debugsy/core` is the lighter choice: 17 to 18 KB (gzip) in our builds, against 35 to 48 KB from the root entry.
+- It doesn't remove itself from production builds, and a check around the mount doesn't help: a static import still leaves the panel in the build. Load it with a dynamic `import()` behind a development check. Its hooks and `dsy` ship too, so import them from `@n-uf/debugsy/core`: 17 to 18 KB (gzip) in our builds, against 35 to 48 KB from the root entry, which includes the panel (debugsy 26.11.7; Vite 8.4.2, and Next.js 16.5.1 with Turbopack and webpack).
 - It makes no network requests and sends no telemetry. Settings live in `localStorage`. It isn't a remote logger.
 
 Install debugsy with `npm i @n-uf/debugsy`. The licence is PolyForm Perimeter 1.0.1: the source is public and any use is allowed except providing others a product that competes with debugsy. It isn't MIT, and no price is published. The mount steps are on the [home page](/).
@@ -256,6 +256,6 @@ Match the symptom to the tool:
 - The page freezes, or React reports "Maximum update depth exceeded": read the [fix for that error](/blog/maximum-update-depth-exceeded), then log which value changes on every render.
 - A Next.js error appears on the server: `--inspect`, or the full stack launch configuration from the Next.js guide.
 
-Whatever you pick, watch what reaches production. The why-did-you-render README says never to use it there. React Scan's README marks forcing it to run in production as not recommended, and React Render Tracker's says a production build captures less data. debugsy doesn't remove itself either, so load it with a dynamic `import()` behind a development check.
+Whatever you pick, watch what reaches production. The why-did-you-render README says never to use it there. React Scan's README marks forcing it to run in production as not recommended, and React Render Tracker's says a production build captures less data. debugsy doesn't remove itself either: load its panel with a dynamic `import()` behind a development check, and expect its hooks to ship.
 
 debugsy is independent. It isn't affiliated with Meta, the React team, Google, Microsoft, Vercel or the authors of React Scan, why-did-you-render, React Render Tracker or Reactotron.
