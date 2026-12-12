@@ -52,6 +52,7 @@ import { useDebugsySubscription } from "../debugsy-logs/hooks/debugsy-notificati
 import { useDebugsy } from "../debugsy-logs/use-debugsy";
 import { captureReactWarnings } from "../debugsy-react/react-capture";
 import type { DebugLogEntry, DebugPoint } from "../debugsy-space";
+import { entryId } from "../debugsy-space/log-entry-id";
 import {
   processObjectForDisplay,
   type DepthSetting,
@@ -166,17 +167,7 @@ const DebugsyLookInternal: React.FC<DebugsyLookProps> = ({
     (() => void) | null
   >(null);
   // Expanded rows are kept by entry, not by position: a filter or a new line
-  // moves every row, and the expansion stays with its entry
-  const entryIds = useRef(new WeakMap<DebugLogEntry, string>());
-  const entryIdCounter = useRef(0);
-  const idOfEntry = (log: DebugLogEntry): string => {
-    let id = entryIds.current.get(log);
-    if (id === undefined) {
-      id = `entry-${entryIdCounter.current++}`;
-      entryIds.current.set(log, id);
-    }
-    return id;
-  };
+  // moves every row, and the expansion stays with its entry (ids: log-entry-id)
   const [expandedEntries, setExpandedEntries] = useState<Set<string>>(
     new Set(),
   );
@@ -666,7 +657,7 @@ const DebugsyLookInternal: React.FC<DebugsyLookProps> = ({
                     .reverse()
                     .map((log) => ({
                       ...log,
-                      _uniqueId: idOfEntry(log),
+                      _uniqueId: entryId(log),
                     }))}
                   renderItem={(
                     log: DebugLogEntry & { _uniqueId: string },

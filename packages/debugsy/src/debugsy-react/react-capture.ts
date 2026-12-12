@@ -34,6 +34,7 @@
 import { notifySubscribers } from "../debugsy-logs/hooks/debugsy-notifications";
 import type { DebugLogEntry, DebugPoint, LogLevel } from "../debugsy-space/debugsy-constants";
 import { getDebugsy } from "../debugsy-space/debugsy-space";
+import { carryEntryId } from "../debugsy-space/log-entry-id";
 import { isDevelopment } from "../shared/dev-mode";
 import { readOwnerStack } from "./owner-stack";
 
@@ -247,6 +248,7 @@ function record(
       // The first owner stack stays: an occurrence without one doesn't remove it, nor does a later one replace it
       data: { ...earlier, ...data, ...(earlier?.ownerStack ? { ownerStack: earlier.ownerStack } : {}), count },
     };
+    carryEntryId(known, updated); // the same line to the panel: an open row stays open
     state.logs = [...state.logs.filter((entry) => entry !== known), updated];
     h.groups.delete(key); // re-inserted: the Map keeps the most recent last
     h.groups.set(key, updated);
