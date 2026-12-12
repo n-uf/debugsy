@@ -232,7 +232,7 @@ For levels, namespaces and a way to switch logs off, see [how logging libraries 
 Breakpoints and `console.log` are weakest at one question: which value changed on which render. debugsy, an in-process [React debug panel](/), is built for that. Mount `<DebugsyLook />` once near the root and call `useWhyDidYouUpdate` in the component you suspect, passing the values to watch:
 
 ```tsx
-import { useWhyDidYouUpdate } from "@n-uf/debugsy";
+import { useWhyDidYouUpdate } from "@n-uf/debugsy/core";
 
 function OrderList({ filters, onSelect }: Props) {
   useWhyDidYouUpdate("OrderList", { filters, onSelect });
@@ -250,7 +250,7 @@ Turn on the panel's Deps toggle (⌘+D opens the panel, and a second press shows
 
 It compares each key with the previous render by reference, so a new object with the same contents counts as a change. It sees only the components where you call it and the values you pass, and it only logs: it doesn't stop a render or a loop. `(#1)` counts the changes to that key, and 🚀 marks the start-up phase; the page on [finding what causes a re-render](/use-cases/why-did-this-component-render) explains the marks.
 
-Install debugsy with `npm i @n-uf/debugsy`; the home page linked above has the mount steps. It doesn't remove itself from production builds, and a check around the mount doesn't keep it out: load the panel with a dynamic `import()` behind a development check. `useWhyDidYouUpdate` ships too, and importing it from `@n-uf/debugsy/core` is the lighter choice.
+Install debugsy with `npm i @n-uf/debugsy`; the home page linked above has the mount steps. It doesn't remove itself from production builds, and a check around the mount doesn't keep it out: load the panel with a dynamic `import()` behind a development check. `useWhyDidYouUpdate` stays in the build, without the panel as long as you import it from `/core`.
 
 ## Debug a React app in Chrome
 

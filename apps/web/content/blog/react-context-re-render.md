@@ -307,7 +307,7 @@ The Profiler's "Context changed" line, described above, tells you that a context
 debugsy is an in-process [React debug panel](/): a component you mount in your own app, with one ordered log of debug messages, render counts and dependency changes. Its `useWhyDidYouUpdate` hook compares the object you pass with the previous render, key by key and by reference. It doesn't watch context on its own, so pass in what you want checked. Put it in the provider to see why the value changed:
 
 ```tsx
-import { useWhyDidYouUpdate } from "@n-uf/debugsy";
+import { useWhyDidYouUpdate } from "@n-uf/debugsy/core";
 
 // inside the first example's CartProvider, rendering <CartContext value={value}>
 const value = { items, addItem };
@@ -326,4 +326,4 @@ The 🚀 marks debugsy's start-up phase, which ends five seconds after the last 
 
 The hook sees only the components where you call it and only the values you pass, and does nothing while Deps is off. It logs; it never stops a render.
 
-Install debugsy with `npm i @n-uf/debugsy`. debugsy doesn't remove itself from production builds, so load the panel with a dynamic `import()` behind a development check. `useWhyDidYouUpdate` ships too, and importing it from `@n-uf/debugsy/core` is the lighter choice. It is independent and not affiliated with Meta, the React team or the Zustand project.
+Install debugsy with `npm i @n-uf/debugsy`. debugsy doesn't remove itself from production builds, so load the panel with a dynamic `import()` behind a development check. That covers the panel only; the hook call stays in your code. It is independent and not affiliated with Meta, the React team or the Zustand project.

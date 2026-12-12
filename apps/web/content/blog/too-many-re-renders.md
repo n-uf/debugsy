@@ -296,7 +296,7 @@ debugsy can't catch this error. Its hooks, `useRenderTracker` and `useWhyDidYouU
 It helps with the cases around this one: a component that re-renders too often without throwing, or checking that your fix did what you wanted. `useRenderTracker` counts committed renders (it counts in an effect), so it never sees the extra passes this error is about. Its sibling `useWhyDidYouUpdate` shows [which value changed between renders](/use-cases/why-did-this-component-render) when something does commit too often. Mount `<DebugsyLook />` once near the app root. The panel starts hidden; ⌘+D opens it. Switch on the **Deps** toggle, because both hooks do nothing until the `dependencies` debug point is on, then track the component:
 
 ```jsx
-import { useRenderTracker } from "@n-uf/debugsy";
+import { useRenderTracker } from "@n-uf/debugsy/core";
 
 function Counter() {
   useRenderTracker("Counter", {
@@ -307,4 +307,4 @@ function Counter() {
 }
 ```
 
-When the count reaches `renderThreshold`, it logs a warning, shows a short notice in the panel and starts counting again. Install the [React debug panel](/) with `npm i @n-uf/debugsy`. debugsy is independent and not affiliated with Meta or the React team. It doesn't remove itself from production builds, and a check around the mount doesn't change that: load the panel with a dynamic `import()` behind a development check. `useRenderTracker` ships too, and importing it from `@n-uf/debugsy/core` is the lighter choice.
+When the count reaches `renderThreshold`, it logs a warning, shows a short notice in the panel and starts counting again. Install the [React debug panel](/) with `npm i @n-uf/debugsy`. debugsy is independent and not affiliated with Meta or the React team. It doesn't remove itself from production builds, and a check around the mount doesn't change that: load the panel with a dynamic `import()` behind a development check. `useRenderTracker` isn't covered by that check and ships with the component.

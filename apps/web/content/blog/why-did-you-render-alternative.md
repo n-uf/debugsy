@@ -178,9 +178,9 @@ A reference-only version of the idea fits in a short hook: keep the previous val
 The name borrows the idea, but `useWhyDidYouUpdate` is a hook you call inside a component, not a patch of React. debugsy is an in-process [React debug panel](/): a component you mount in your own app that shows one ordered log of debug messages, render counts and dependency changes.
 
 ```tsx
-import { DebugsyLook, useWhyDidYouUpdate } from "@n-uf/debugsy";
+import { useWhyDidYouUpdate } from "@n-uf/debugsy/core";
 
-// once, near the app root: <DebugsyLook />
+// <DebugsyLook /> is loaded once, near the app root, with a dynamic import()
 
 function CheckoutForm({ values, errors, onSubmit }: Props) {
   useWhyDidYouUpdate("CheckoutForm", { values, errors, onSubmit });
@@ -198,7 +198,7 @@ After each render it compares every key of the object you pass with the previous
 
 A key that keeps changing gets a `⚠️ FREQUENT` mark once start-up is over. Nothing runs until you switch on the Deps toggle in the panel (⌘+D opens it) or run `window.debugsy.enable("dependencies")` in the console. `useRenderTracker` adds render counts, as the [render count guide](/use-cases/react-render-count) shows.
 
-It sees only the components where you call the hook, and only the values you pass in. Because it compares by reference, it can't tell you a new object had equal contents. It doesn't read React's internals, so a context shows up only if you pass its value in. It needs React 19 (the package's peer range starts at 19.2.0), and the sources say nothing about the React Compiler, so test that if you use it. It isn't removed from production builds. As with the `wdyr` file above, a dynamic `import()` behind a development check is what keeps the panel out, and a check around the mount doesn't. The hook ships too, and importing it from `@n-uf/debugsy/core` is the lighter choice.
+It sees only the components where you call the hook, and only the values you pass in. Because it compares by reference, it can't tell you a new object had equal contents. It doesn't read React's internals, so a context shows up only if you pass its value in. It needs React 19 (the package's peer range starts at 19.2.0), and the sources say nothing about the React Compiler, so test that if you use it. It isn't removed from production builds. As with the `wdyr` file above, a dynamic `import()` behind a development check is what keeps the panel out, and a check around the mount doesn't. The hook isn't covered by that check: it ships until you remove the call.
 
 Install debugsy with `npm i @n-uf/debugsy`.
 
@@ -211,7 +211,7 @@ Install debugsy with `npm i @n-uf/debugsy`.
 | React Scan | Script tag or package | `init` command or a script tag | Highlights renders that cause performance issues | Peer range 16.8 to 19 on npm | `dangerouslyForceRunInProduction`, default false, "not recommended" |
 | React Render Tracker | Script tag, UI in the page or devtools | One `<script>` | Tree over time, event log with context, state and props changes | 16.9+ per README | README: some data isn't captured in production builds |
 | Hook you write | Your component code | Paste, call per component | Changed keys you pass | Whatever your app runs | Stays until deleted |
-| debugsy `useWhyDidYouUpdate` | Hook in your component, panel in your app | Install from npm, mount, call the hook, Deps on | From and to per key you pass, a counter, a frequent mark | 19 | Not removed for you: dynamic import in development |
+| debugsy `useWhyDidYouUpdate` | Hook in your component, panel in your app | Install from npm, mount, call the hook, Deps on | From and to per key you pass, a counter, a frequent mark | 19 | Hook ships; load the panel with a dynamic import |
 
 ## When why-did-you-render is still the better choice
 

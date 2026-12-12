@@ -234,7 +234,7 @@ A breakpoint shows one moment. To find out which prop changed across the last te
 debugsy is an in-process [React debug panel](/). Mount `<DebugsyLook />` once near the app root, then call `useWhyDidYouUpdate` in the component you were stepping through, with the values you were reading in VARIABLES:
 
 ```tsx
-import { useWhyDidYouUpdate } from "@n-uf/debugsy";
+import { useWhyDidYouUpdate } from "@n-uf/debugsy/core";
 
 function OrderTable({ columns, onSort }: Props) {
   useWhyDidYouUpdate("OrderTable", { columns, onSort });
@@ -250,7 +250,7 @@ It does nothing until the `dependencies` debug point is on: use the panel's Deps
 📝 [OrderTable] onSort: function changed (#1) (function → function) 🚀
 ```
 
-It only logs. It doesn't pause, stop a render or watch components you didn't add it to. Install debugsy with `npm i @n-uf/debugsy`. It doesn't remove itself from production builds, so load the panel with a dynamic `import()` behind a development check; guarding only the mount isn't enough. `useWhyDidYouUpdate` ships too, and importing it from `@n-uf/debugsy/core` is the lighter choice.
+It only logs. It doesn't pause, stop a render or watch components you didn't add it to. Install debugsy with `npm i @n-uf/debugsy`. It doesn't remove itself from production builds, so load the panel with a dynamic `import()` behind a development check; guarding only the mount isn't enough. The hook itself still ships, which is why the example imports it from `/core`, the entry without the panel.
 
 For the other options, React DevTools' Components panel among them, see the list of [React JS debugging tools](/blog/react-debugging-tools).
 
