@@ -5,6 +5,10 @@
  * The library's own cleaning (`sanitizeLogData`, then `cutObjectDepth`) does the last step. It reads a value to its
  * end, though, which takes seconds for a list of 100,000 rows, and runs getters. So a bounded copy is made first,
  * level by level, so that what is near the top of a value is kept and what is deep in it goes.
+ *
+ * Reading runs none of the app's code: fields are read by their descriptors, and built-ins through their own
+ * prototypes, so a getter or an overridden method isn't called. The exception is a `Proxy`. Nothing tells one apart,
+ * so its traps do run; what they throw is caught.
  */
 import { sanitizeLogData } from "../debugsy-logs/logic/log-data-sanitization";
 import { cutObjectDepth } from "../shared/object-depth-utils";
@@ -17,8 +21,15 @@ const MAX_LEVELS = 6;
 const MEMBER_COST = 20;
 /** What a member that is an object or array costs on top, so that its own members have room too */
 const NESTED_COST = 40;
-/** Keys superjson refuses to write */
-const REFUSED_KEYS: ReadonlySet<string> = new Set(["__proto__", "constructor", "prototype"]);
+/** Keys the cleaning fails on: superjson refuses the first three, and calls an own `hasOwnProperty` */
+const REFUSED_KEYS: ReadonlySet<string> = new Set(["__proto__", "constructor", "prototype", "hasOwnProperty"]);
+/** An object with more keys than this is a label with its size */
+const MAX_KEYS_OPENED = 1_000;
+/**
+ * Keys listed for one answer before it opens no more objects. A list of keys can't be stopped halfway, and takes about
+ * a second for a million of them: this way one answer does that once, not for every record.
+ */
+const MAX_KEYS_LISTED = 100_000;
 
 const ELEMENT_TYPES: ReadonlySet<unknown> = new Set([
   Symbol.for("react.transitional.element"),
@@ -30,9 +41,35 @@ export function clipText(text: string, max: number): string {
   return text.length > max ? `${text.slice(0, max)}… ${text.length - max} more characters` : text;
 }
 
-/** `value` as plain data of roughly `maxChars` characters at most */
-export function plainValue(value: unknown, maxChars: number): unknown {
-  const clean = sanitizeLogData({ value: boundedCopy(value, maxChars) }) as { json?: { value?: unknown } };
+/** Gives `value` as plain data of roughly `maxChars` characters at most */
+export type ReadValue = (value: unknown, maxChars: number) => unknown;
+
+/** A reader for the values of one answer, which share the keys it may list */
+export function valueReader(): ReadValue {
+  const listKeys = keyLister();
+  return (value, maxChars) => plainValue(value, maxChars, listKeys);
+}
+
+/** An object's first keys and how many it has; undefined once the answer has listed too many */
+type ListKeys = (source: object) => { first: string[]; total: number } | undefined;
+
+function keyLister(): ListKeys {
+  const known = new WeakMap<object, { first: string[]; total: number }>();
+  let listed = 0;
+  return (source) => {
+    const before = known.get(source);
+    if (before) return before;
+    if (listed > MAX_KEYS_LISTED) return undefined;
+    const keys = Object.keys(source);
+    listed += keys.length;
+    const found = { first: keys.slice(0, MAX_MEMBERS), total: keys.length };
+    known.set(source, found);
+    return found;
+  };
+}
+
+function plainValue(value: unknown, maxChars: number, listKeys: ListKeys): unknown {
+  const clean = sanitizeLogData({ value: boundedCopy(value, maxChars, listKeys) }) as { json?: { value?: unknown } };
   if (!clean.json) return "[unreadable]";
   const cut = cutObjectDepth(clean.json, MAX_LEVELS + 1, {
     // The copy is small already: the time limit would only make the same value come out differently
@@ -56,10 +93,10 @@ interface Visit {
 }
 
 /**
- * A copy of the arrays and plain objects in `value`, the nearest levels first, until `maxChars` are used up. Other
- * objects become a label, except those the library's cleaning writes out by itself (dates, functions…).
+ * A copy of the arrays and plain objects in `value`, the nearest levels first, until `maxChars` are used up.
+ * Functions and other objects become a text or a label.
  */
-function boundedCopy(value: unknown, maxChars: number): unknown {
+function boundedCopy(value: unknown, maxChars: number, listKeys: ListKeys): unknown {
   let copy: unknown;
   let left = maxChars;
   const maxText = Math.ceil(maxChars / 3);
@@ -99,36 +136,49 @@ function boundedCopy(value: unknown, maxChars: number): unknown {
       return text;
     }
     if (typeof source === "bigint") return `${source}n`;
+    if (typeof source === "function") return `[Function: ${functionName(source) ?? "anonymous"}]`;
     if (typeof source !== "object" || source === null) return source;
     for (let a = visit.above; a; a = a.up) if (a.value === source) return "[Circular]";
 
     if (Array.isArray(source)) return copyList(visit, source.length, (i) => ownValue(source, i));
     if (source instanceof Map) {
-      const entries = firstOf(source.entries());
-      return { [`Map(${source.size})`]: copyList(visit, source.size, (i) => entries[i]) };
+      const size = getWith(Map.prototype, "size", source) as number;
+      const entries = firstOf(Map.prototype.entries.call(source));
+      return { [`Map(${size})`]: copyList(visit, size, (i) => entries[i]) };
     }
     if (source instanceof Set) {
-      const members = firstOf(source.values());
-      return { [`Set(${source.size})`]: copyList(visit, source.size, (i) => members[i]) };
+      const size = getWith(Set.prototype, "size", source) as number;
+      const members = firstOf(Set.prototype.values.call(source));
+      return { [`Set(${size})`]: copyList(visit, size, (i) => members[i]) };
     }
-    if (source instanceof Date || source instanceof RegExp) return source;
-    if (source instanceof Error) return clipText(`[${source.name}: ${source.message}]`, maxText);
+    if (source instanceof Date) return dateText(source);
     if (typeof Node !== "undefined" && source instanceof Node) return nodeLabel(source);
 
     const proto: unknown = Object.getPrototypeOf(source);
+    if (source instanceof Error) {
+      // A DOMException (an aborted fetch) has both on its prototype, as getters of the browser's own
+      const native = typeof DOMException !== "undefined" && source instanceof DOMException ? DOMException.prototype : {};
+      const name = ownText(source, "name") ?? getWith(native, "name", source) ?? constructorName(proto as object);
+      const message = ownText(source, "message") ?? getWith(native, "message", source);
+      return clipText(message ? `[${name}: ${message}]` : `[${name}]`, maxText);
+    }
+    // Its text is made of fields: only a plain one's are sure to be its own
+    if (proto === RegExp.prototype && Reflect.ownKeys(source).length === 1) return RegExp.prototype.toString.call(source);
     if (proto !== null && Object.getPrototypeOf(proto) !== null) return `[${constructorName(proto as object)}]`;
 
     const object: Record<string, unknown> = {};
     if (ELEMENT_TYPES.has(ownValue(source, "$$typeof"))) {
       object.element = `<${elementName(ownValue(source, "type"))}>`;
-      const key = ownValue(source, "key");
-      if (key !== null && key !== undefined) object.key = String(key);
+      const key = ownText(source, "key");
+      if (key !== undefined) object.key = clipText(key, 80);
       take(visit, 1, -Infinity, () => ({ cost: 30, value: ownValue(source, "props"), put: (c) => void (object.props = c) }));
       return object;
     }
-    const keys = Object.keys(source);
-    if (left <= 0 && keys.length > 0) return `[${keys.length} ${keys.length === 1 ? "key" : "keys"}]`;
-    const more = take(visit, keys.length, 0, (i) => {
+    const listed = listKeys(source);
+    if (!listed) return "[object, not opened]";
+    const { first: keys, total } = listed;
+    if (total > MAX_KEYS_OPENED || (left <= 0 && total > 0)) return `[${total} ${total === 1 ? "key" : "keys"}]`;
+    const more = take(visit, total, 0, (i) => {
       const key = clipText(REFUSED_KEYS.has(keys[i]!) ? `[${keys[i]}]` : keys[i]!, 80);
       object[key] = undefined; // keeps the keys in their order
       return { cost: key.length, value: ownValue(source, keys[i]!), put: (c) => void (object[key] = c) };
@@ -154,6 +204,29 @@ function ownValue(source: object, key: PropertyKey): unknown {
   return field && (field.get || field.set) ? "[getter]" : field?.value;
 }
 
+function ownText(source: object, key: PropertyKey): string | undefined {
+  const value = ownValue(source, key);
+  return typeof value === "string" && value !== "[getter]" ? value : undefined;
+}
+
+/** What `proto`'s own getter says of `source`, whatever a class in between or the object itself says */
+function getWith(proto: object, key: PropertyKey, source: object): unknown {
+  return Object.getOwnPropertyDescriptor(proto, key)?.get?.call(source);
+}
+
+/** A function's or class's own name, unless the app computes it */
+function functionName(source: unknown): string | undefined {
+  return typeof source === "function" ? ownText(source, "name") || undefined : undefined;
+}
+
+function dateText(date: Date): string {
+  try {
+    return Date.prototype.toISOString.call(date);
+  } catch {
+    return "[Invalid Date]";
+  }
+}
+
 function firstOf<T>(values: Iterator<T>): T[] {
   const first: T[] = [];
   for (let next = values.next(); !next.done && first.length < MAX_MEMBERS; next = values.next()) first.push(next.value);
@@ -162,21 +235,24 @@ function firstOf<T>(values: Iterator<T>): T[] {
 
 /** `[DOM: div#id.class]`, as the library's cleaning writes the nodes React rendered */
 function nodeLabel(node: Node): string {
-  if (typeof Element === "undefined" || !(node instanceof Element)) return `[DOM: ${node.nodeName}]`;
-  const id = node.id ? `#${node.id}` : "";
-  const classes = (node.getAttribute("class") ?? "").split(/\s+/).filter(Boolean);
-  return clipText(`[DOM: ${[node.tagName.toLowerCase() + id, ...classes].join(".")}]`, 200);
+  if (typeof Element === "undefined" || !(node instanceof Element)) {
+    return `[DOM: ${getWith(Node.prototype, "nodeName", node) || constructorName(Object.getPrototypeOf(node) as object)}]`;
+  }
+  const attribute = (name: string) => Element.prototype.getAttribute.call(node, name);
+  const tag = String(getWith(Element.prototype, "tagName", node)).toLowerCase();
+  const id = attribute("id");
+  const classes = (attribute("class") ?? "").split(/\s+/).filter(Boolean);
+  return clipText(`[DOM: ${[id ? `${tag}#${id}` : tag, ...classes].join(".")}]`, 200);
 }
 
 function constructorName(proto: object): string {
-  const made = ownValue(proto, "constructor");
-  return (typeof made === "function" && made.name) || "Object";
+  return functionName(ownValue(proto, "constructor")) ?? "Object";
 }
 
 /** A host tag, a component's name, or what is inside `memo` and `forwardRef` */
 function elementName(type: unknown): string {
   if (typeof type === "string") return type;
-  if (typeof type === "function") return type.name || "Anonymous";
+  if (typeof type === "function") return functionName(type) ?? "Anonymous";
   if (typeof type === "symbol") return (type.description ?? "").replace(/^react\./, "") || "Anonymous";
   if (typeof type !== "object" || type === null) return "Anonymous";
   const inner = ownValue(type, "type") ?? ownValue(type, "render");
