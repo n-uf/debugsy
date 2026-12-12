@@ -8,9 +8,19 @@ import { clipText } from "./plain-value";
 /** The point `useWhyDidYouUpdate` logs to */
 export const RENDERS_POINT = "dependencies";
 
-/** The log, oldest first */
+/** The log, oldest first. `tags` is a list of texts or missing, whatever JavaScript code passed for it. */
 export function readEntries(): readonly DebugLogEntry[] {
-  return getDebugsy().getLogs();
+  return getDebugsy().getLogs().map(withTextTags);
+}
+
+function withTextTags(entry: DebugLogEntry): DebugLogEntry {
+  const tags: unknown = entry.tags;
+  if (tags === undefined || (Array.isArray(tags) && tags.every(isText))) return entry;
+  return { ...entry, tags: Array.isArray(tags) ? tags.filter(isText) : undefined };
+}
+
+function isText(value: unknown): value is string {
+  return typeof value === "string";
 }
 
 export function enabledPoints(): string[] {

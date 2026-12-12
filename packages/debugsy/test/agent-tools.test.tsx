@@ -760,6 +760,22 @@ describe("debugsy_read_log", () => {
     expect(read({ text: "alp" }).entries).toHaveLength(1);
   });
 
+  it("takes whatever JavaScript code passes as tags, and keeps the texts", () => {
+    const toJSON = vi.fn(() => "ran");
+    const tagged = (tags: unknown) => dsy.log("dependencies", "line", undefined, "info", tags as string[]);
+    tagged("abc");
+    tagged(5);
+    tagged(["own", 5, null, { toJSON }]);
+    tagged([{ toJSON }]);
+    expect(read().entries!.map((e) => e.tags)).toEqual([undefined, ["own"], undefined, undefined]);
+    expect(read({ text: "own" }).entries).toHaveLength(1);
+    logChanges("Card", { a: change(1, 2) });
+    expect(why({ component: "Card" }).records).toHaveLength(1);
+    expect(status().error).toBeUndefined();
+    printed(read());
+    expect(toJSON).not.toHaveBeenCalled();
+  });
+
   it("says which point to turn on, and how, when the one asked for is off", () => {
     dsy.disable("performance");
     const answer = read({ point: "performance" });
