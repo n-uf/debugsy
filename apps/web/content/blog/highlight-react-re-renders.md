@@ -266,7 +266,7 @@ For a changed prop's from and to values, switch on the `dependencies` debug poin
 
 `amount` isn't listed because it stayed 49. `format` is listed although its contents matched each time: the object was new. The mount wrote no change line. With the constant `USD`, nothing was logged.
 
-Install debugsy with `npm i @n-uf/debugsy`. It needs React 19. Mount `<DebugsyLook />` from a client component, press ⌘+D (Ctrl+D) to show the panel, and switch the point on with `dsy.enable("dependencies")` in code; in development you can also run `window.debugsy.enable("dependencies")` in the console. Load debugsy only in development to keep it out of production builds. For other ways to get this answer, including DevTools alone, see how to [find what causes a re-render in React](/use-cases/why-did-this-component-render).
+Install debugsy with `npm i @n-uf/debugsy`. It needs React 19. Mount `<DebugsyLook />` from a client component, press ⌘+D (Ctrl+D) to show the panel, and switch the point on with `dsy.enable("dependencies")` in code; in development you can also run `window.debugsy.enable("dependencies")` in the console. To keep the panel out of production builds, load it with a dynamic `import()` behind a development check; a static import ships it even when the mount is guarded. The hooks ship too, and importing them from `@n-uf/debugsy/core` is the lighter choice. For other ways to get this answer, including DevTools alone, see how to [find what causes a re-render in React](/use-cases/why-did-this-component-render).
 
 ## Is every highlighted component a problem?
 
