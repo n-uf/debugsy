@@ -994,6 +994,10 @@ describe("values", () => {
     expect(JSON.stringify(data.failure)).toContain("bad");
   });
 
+  it("name an aborted request, whose name and message are the browser's own getters", () => {
+    expect(dataOf({ aborted: new DOMException("gone", "AbortError") }).aborted).toBe("[AbortError: gone]");
+  });
+
   it("label an object with over 1,000 keys by its size, and list its keys once for a whole answer", () => {
     const listed = vi.fn();
     const keyed = (size: number) => Object.fromEntries(Array.from({ length: size }, (_, i) => [`k${i}`, i]));
