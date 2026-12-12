@@ -23,6 +23,7 @@ export const LOG_CSS = `
 .dbg-log-list[data-empty="true"]{display:flex}
 .dbg-log-empty{margin:auto;padding:20px;text-align:center;white-space:pre-line;font-family:var(--dbg-mono);
   font-size:var(--dbg-fs-small);line-height:1.6;color:rgb(var(--dbg-dim))}
+.dbg-log-empty-action{display:flex;justify-content:center;margin-top:10px;white-space:normal}
 .dbg-log-vempty{display:flex;align-items:center;justify-content:center;padding:32px}
 
 .dbg-log-item{display:block}
