@@ -320,6 +320,8 @@ describe("debugsy_why_rendered", () => {
     const answer = why({ component: "Card" });
     expect(answer.components).toEqual([]);
     expect(answer.message).toContain('useWhyDidYouUpdate("Card", ');
+    // The first render with the point on is only compared with
+    expect(answer.message).toContain('twice with the "dependencies" point on');
     expect(answer.message).not.toContain("is off");
   });
 
@@ -658,6 +660,21 @@ describe("values", () => {
     expect(list.at(-1)).toMatch(/^… 9\d\d more$/);
     const text = dataOf({ text: "x".repeat(10_000) }).text as string;
     expect(text).toMatch(/x… \d+ more characters$/);
+  });
+
+  it("show every field of a long list's first rows, and label what there was no room to open", () => {
+    const rows = Array.from({ length: 5000 }, (_, id) => ({ id, name: `row ${id}`, tags: ["a", "b"], size: { w: 1, h: 2 } }));
+    logChanges("Table", { rows: change(rows, [...rows]) });
+    const shown = why({ component: "Table" }).records![0]!.changes.rows!.from as unknown[];
+    expect(shown.length).toBeGreaterThan(5);
+    for (const [id, row] of shown.slice(0, 3).entries()) {
+      expect(row).toEqual({ id, name: `row ${id}`, tags: "[2 items]", size: "[2 keys]" });
+    }
+    expect(shown.at(-1)).toBe(`… ${5000 - (shown.length - 1)} more`);
+    expect(JSON.stringify(shown)).not.toContain('{"…"');
+    // A short list has the room
+    logChanges("Table", { rows: change(rows.slice(0, 3), []) });
+    expect(why({ component: "Table" }).records![0]!.changes.rows!.from).toEqual(rows.slice(0, 3));
   });
 
   it("leave the log and the settings as they were", () => {
