@@ -166,7 +166,7 @@ Mount `<DebugsyLook />` once near the app root, then call the hook next to the e
 
 ```tsx
 import { useEffect, useState } from "react";
-import { useWhyDidYouUpdate } from "@n-uf/debugsy";
+import { useWhyDidYouUpdate } from "@n-uf/debugsy/core";
 
 function SearchPanel({ query, onResults }: Props) {
   const [sort, setSort] = useState("recent");
@@ -271,8 +271,8 @@ React's `StrictMode` page says that with Strict Mode on, React runs one extra se
 | You give it | The array itself | Effect, array and names | An object with the values |
 | Shows | Same or different, one index at a time | Names, old and new value of what changed | From and to per key, a counter, a frequent flag |
 | Reads your real array | Yes | Yes | No, you pass the values |
-| In production | Delete the log | Stays until deleted | Not removed for you: dynamic import in development |
+| In production | Delete the log | Stays until deleted | Hook ships; load the panel with a dynamic import |
 
 The console is enough for a one-off. The hook suits several effects without installing anything. debugsy fits when the dependency changes only now and then and you want the change in the same ordered log as your own debug messages. It needs React 19 and a call in each component you care about. If the component re-renders but the effect isn't the problem, start from how to [find what causes a re-render in React](/use-cases/why-did-this-component-render).
 
-debugsy is independent. It isn't affiliated with Meta, the React team or the author of use-deep-compare-effect. It doesn't remove itself from production builds, so load the panel with a dynamic `import()` behind a development check; a check around the mount alone still ships it. `useWhyDidYouUpdate` ships too, and importing it from `@n-uf/debugsy/core` is the lighter choice.
+debugsy is independent. It isn't affiliated with Meta, the React team or the author of use-deep-compare-effect. It doesn't remove itself from production builds, so load the panel with a dynamic `import()` behind a development check; a check around the mount alone still ships it. The hook call ships with the effect it sits next to.

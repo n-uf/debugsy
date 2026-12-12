@@ -308,7 +308,7 @@ react.dev's Pitfall box says that when dependencies don't match the code, there 
 After you add the value, the effect may fire more often than you expect. To [check which useEffect dependency changed](/use-cases/useeffect-which-dependency-changed), a small hand-written hook works. debugsy is an in-process React debug panel, and its `useWhyDidYouUpdate` hook compares the values you pass with the previous render, key by key and by reference. It doesn't read your dependency array, so you pass the same values:
 
 ```tsx
-import { useWhyDidYouUpdate } from "@n-uf/debugsy";
+import { useWhyDidYouUpdate } from "@n-uf/debugsy/core";
 
 // in Feed, next to the effect that lists [topic, load]
 useWhyDidYouUpdate("FeedEffect", { topic, load });
@@ -323,4 +323,4 @@ Mount `<DebugsyLook />` once near the app root. The hook does nothing until the 
 
 `topic` isn't listed, so it stayed the same. `🚀` marks a line logged during debugsy's start-up phase and `📋 INIT` a key that keeps changing in it. Start-up ends five seconds after the last tracked change, so a loop that never pauses keeps both marks. debugsy warns and never stops a loop, and it sees only the components where you call its hooks.
 
-Install debugsy with `npm i @n-uf/debugsy`. It doesn't remove itself from production builds, so load the panel with a dynamic `import()` behind a development check; a check around the mount alone still ships it. `useWhyDidYouUpdate` ships too, and importing it from `@n-uf/debugsy/core` is the lighter choice. The mount steps are on [debugsy's home page](/). debugsy is independent and not affiliated with Meta, the React team or the React Router project.
+Install debugsy with `npm i @n-uf/debugsy`. It doesn't remove itself from production builds, so load the panel with a dynamic `import()` behind a development check; a check around the mount alone still ships it. Delete the hook call once the dependency is sorted, because it ships as well. The mount steps are on [debugsy's home page](/). debugsy is independent and not affiliated with Meta, the React team or the React Router project.

@@ -268,7 +268,7 @@ debugsy is an in-process [React debug panel](/): a component you mount in your o
 
 ```tsx
 import { memo } from "react";
-import { useWhyDidYouUpdate } from "@n-uf/debugsy";
+import { useWhyDidYouUpdate } from "@n-uf/debugsy/core";
 
 const ResultsList = memo(function ResultsList({ items, onPick }: ResultsProps) {
   useWhyDidYouUpdate("ResultsList", { items, onPick });
@@ -288,7 +288,7 @@ An array counts as an object here. `(#1)` counts that key's changes since the pa
 
 The hook compares the values you pass by reference, and sees only the components where you call it. It does nothing until the Deps toggle (the `dependencies` debug point) is on, in the panel or with `window.debugsy.enable("dependencies")`. By default it skips a render that comes within 100 ms of its last comparison. It logs; it never stops a render. For a count instead of a reason, `useRenderTracker` counts committed renders. The [React render count](/use-cases/react-render-count) guide shows it, with the `trackRenders: true` option that version 26.11.0 needs.
 
-Install debugsy with `npm i @n-uf/debugsy`. It needs React 19. Mount `<DebugsyLook />` once near the root; it starts hidden, and ⌘+D opens it. debugsy doesn't remove itself from production builds, and a static import ships the panel whatever check surrounds the mount, so load it with a dynamic `import()` behind a development check. `useWhyDidYouUpdate` ships too, and importing it from `@n-uf/debugsy/core` is the lighter choice. It is independent and not affiliated with Meta or the React team.
+Install debugsy with `npm i @n-uf/debugsy`. It needs React 19. Mount `<DebugsyLook />` once near the root; it starts hidden, and ⌘+D opens it. debugsy doesn't remove itself from production builds, and a static import leaves the panel in the build whatever check surrounds the mount, so load it with a dynamic `import()` behind a development check. The hook call ships until you delete it. It is independent and not affiliated with Meta or the React team.
 
 ## Which fix for which problem
 

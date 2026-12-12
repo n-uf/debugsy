@@ -284,7 +284,7 @@ The Components tab shows values as they are now, and the Profiler covers the ses
 debugsy is an in-process [React debug panel](/) by n-uf: a component you mount in your app that shows one ordered log of debug messages, render counts and dependency changes. Its `useWhyDidYouUpdate` hook compares each key of the object you pass with the previous render, by reference, and logs the keys that changed:
 
 ```tsx
-import { useWhyDidYouUpdate } from "@n-uf/debugsy";
+import { useWhyDidYouUpdate } from "@n-uf/debugsy/core";
 
 // inside CartRow
 useWhyDidYouUpdate("CartRow", { item, onRemove });
@@ -292,6 +292,6 @@ useWhyDidYouUpdate("CartRow", { item, onRemove });
 
 Mount `<DebugsyLook />` once near the root and switch on the Deps toggle, or run `window.debugsy.enable("dependencies")` in the console: the hook does nothing until the `dependencies` debug point is on. Each change then gets a line that starts `📝 [CartRow] onRemove: function changed`, in order with your other debug messages, for as long as the page runs. `useRenderTracker`, which counts renders, is covered in [counting renders](/use-cases/react-render-count).
 
-It sees only the components where you call its hooks, and only the values you pass in. It has no component tree, no editing and no flame charts, so it doesn't replace React DevTools. It doesn't stop renders, and it doesn't remove itself from production builds. Load the panel with a dynamic `import()` behind a development check, because a static import ships it whatever check surrounds the mount; `useWhyDidYouUpdate` ships too, and importing it from `@n-uf/debugsy/core` is the lighter choice. Install debugsy with `npm i @n-uf/debugsy`.
+It sees only the components where you call its hooks, and only the values you pass in. It has no component tree, no editing and no flame charts, so it doesn't replace React DevTools. It doesn't stop renders, and it doesn't remove itself from production builds. Load the panel with a dynamic `import()` behind a development check, because a static import leaves the panel in the build whatever check surrounds the mount; the hook stays in your bundle either way. Install debugsy with `npm i @n-uf/debugsy`.
 
 debugsy is independent and isn't affiliated with Meta or the React team.

@@ -278,7 +278,7 @@ Install it with `npm i @n-uf/debugsy`; the home page has the mount steps. Declar
 
 ```tsx
 import { useEffect } from "react";
-import { dsy, registerModule, useWhyDidYouUpdate } from "@n-uf/debugsy";
+import { dsy, registerModule, useWhyDidYouUpdate } from "@n-uf/debugsy/core";
 
 registerModule("effects", {
   label: "Effects",
@@ -315,4 +315,4 @@ A call to a debug point that isn't switched on is dropped, so switch `todos` on 
 
 The `🚀` marks debugsy's start-up phase, which ends 5 seconds after the last tracked change.
 
-The use case on how to [see which dependency changed](/use-cases/useeffect-which-dependency-changed) covers the hook in full. debugsy sees only the components where you call its hooks and the values you pass, and it never stops an effect or a loop. It doesn't remove itself from production builds either, so load the panel with a dynamic `import()` behind a development check; a check around the mount alone isn't enough. The hook ships too, and importing it from `@n-uf/debugsy/core` is the lighter choice.
+The use case on how to [see which dependency changed](/use-cases/useeffect-which-dependency-changed) covers the hook in full. debugsy sees only the components where you call its hooks and the values you pass, and it never stops an effect or a loop. It doesn't remove itself from production builds either, so load the panel with a dynamic `import()` behind a development check; a check around the mount alone isn't enough. The log calls and the hook are part of your component, so they ship too.

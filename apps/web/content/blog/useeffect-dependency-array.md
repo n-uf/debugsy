@@ -283,7 +283,7 @@ A hook can do the comparing for you. The use case on how to [check which useEffe
 debugsy is an in-process debug panel for React 19 apps. Its `useWhyDidYouUpdate` hook compares the values you pass with the previous render, key by key and by reference, and logs the ones that changed. It doesn't read the useEffect dependency array, so you pass the same values in:
 
 ```tsx
-import { useWhyDidYouUpdate } from "@n-uf/debugsy";
+import { useWhyDidYouUpdate } from "@n-uf/debugsy/core";
 
 // inside SearchResults, next to the effect
 useWhyDidYouUpdate("SearchEffect", { query, pageSize, params });
@@ -298,4 +298,4 @@ Mount `<DebugsyLook />` once near the app root. The hook does nothing until the 
 
 `🚀` marks lines logged during debugsy's start-up phase, and `📋 INIT` marks a key that keeps changing in that phase. Start-up ends five seconds after the last tracked change, so a loop that never pauses keeps both marks. debugsy warns; it never stops a loop, and it sees only the components where you call its hooks. If the changing dependency sets state, the [article on that error](/blog/maximum-update-depth-exceeded) has a checklist.
 
-Install debugsy with `npm i @n-uf/debugsy`. It doesn't remove itself from production builds: load the panel with a dynamic `import()` behind a development check, because a static import ships it whatever surrounds the mount. `useWhyDidYouUpdate` ships too, and importing it from `@n-uf/debugsy/core` is the lighter choice. The mount code is on [debugsy's home page](/). debugsy is independent and not affiliated with Meta or the React team.
+Install debugsy with `npm i @n-uf/debugsy`. It doesn't remove itself from production builds: load the panel with a dynamic `import()` behind a development check, because a static import leaves the panel in the build whatever surrounds the mount. The hook ships with your component. The mount code is on [debugsy's home page](/). debugsy is independent and not affiliated with Meta or the React team.

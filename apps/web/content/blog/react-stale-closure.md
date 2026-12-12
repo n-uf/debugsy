@@ -206,7 +206,7 @@ debugsy, our in-app [React debug panel](/), puts both lines in one ordered log. 
 
 ```tsx
 import { useEffect, useState } from "react";
-import { dsy, registerModule } from "@n-uf/debugsy";
+import { dsy, registerModule } from "@n-uf/debugsy/core";
 
 registerModule("timer", {
   label: "Timer",
@@ -251,7 +251,7 @@ The third line has the new state. The lines after it come from a callback that s
 
 debugsy can't detect a React stale closure by itself. It records what you pass to it. We also called `useWhyDidYouUpdate("Ticker", { count })` with the `dependencies` point on: it logged one change, from 0 to 1, and nothing on later ticks. That tells you about the values you passed in at render, not about what an old callback holds.
 
-Install debugsy with `npm i @n-uf/debugsy`. Mount `<DebugsyLook />` once from a client component to see the log, and keep debugsy out of production builds by loading the panel with a dynamic `import()` behind a development check. `dsy` ships too, and importing it from `@n-uf/debugsy/core` is the lighter choice. debugsy is independent and not affiliated with Meta or the React team.
+Install debugsy with `npm i @n-uf/debugsy`. Mount `<DebugsyLook />` once from a client component to see the log, and keep debugsy out of production builds by loading the panel with a dynamic `import()` behind a development check. The `dsy` calls stay in the build until you take them out. debugsy is independent and not affiliated with Meta or the React team.
 
 ## How to fix a React stale closure
 

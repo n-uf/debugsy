@@ -23,7 +23,7 @@ faq:
   - q: "Why does console.log show the old value right after I call the setter?"
     a: "Because setting state only changes it for the next render. React's State as a Snapshot page says a state variable's value never changes within a render. Log the next value in an effect, or compute it first and log that."
   - q: "Does debugsy track my state by itself?"
-    a: "No. debugsy sees only the components where you call useWhyDidYouUpdate or useRenderTracker, and only the values you pass in, compared by reference. Your own dsy.log calls go to a debug point you switch on. debugsy doesn't remove itself from production builds, so load it with a dynamic import behind a development check."
+    a: "No. debugsy sees only the components where you call useWhyDidYouUpdate or useRenderTracker, and only the values you pass in, compared by reference. Your own dsy.log calls go to a debug point you switch on. Those calls ship to production; only the panel stays out, with a dynamic import behind a development check."
 sources:
   - title: "React Developer Tools (react.dev)"
     url: "https://react.dev/learn/react-developer-tools"
@@ -209,7 +209,7 @@ Install debugsy with `npm i @n-uf/debugsy`. It needs React 19.
 A debug point is a named log channel. Declare it once with `registerModule`, in a file such as `cart-debug.ts`. The module and every point need a `description`.
 
 ```ts
-import { registerModule } from "@n-uf/debugsy";
+import { registerModule } from "@n-uf/debugsy/core";
 
 registerModule("shop", {
   label: "Shop",
@@ -233,7 +233,7 @@ This is the `Cart` from before with two changes: `dsy.log` replaces `console.log
 
 ```tsx
 import { useCallback, useReducer } from "react";
-import { dsy, useWhyDidYouUpdate } from "@n-uf/debugsy";
+import { dsy, useWhyDidYouUpdate } from "@n-uf/debugsy/core";
 import "./cart-debug"; // registers the "basket" point
 import { cartReducer, type Action } from "./cart";
 
@@ -275,7 +275,7 @@ The signature is `dsy.log(point, message, data?, level?, tags?)`. If you'd rathe
 dsy.log("basket", `${name} changed`, { from: previous.current, to: value });
 ```
 
-`dsy` also works outside components, in a store or a request callback. Mount `<DebugsyLook />` once near the app root; in Next.js, render it from your own `"use client"` component. It starts hidden: press ⌘+D to open it, once for the compact controls and again for the full log.
+`dsy` also works outside components, in a store or a request callback. Mount `<DebugsyLook />` once near the app root; in Next.js, load it from the root layout with `await import()` behind a development check. It starts hidden: press ⌘+D to open it, once for the compact controls and again for the full log.
 
 ### Switch the points on
 
@@ -335,8 +335,8 @@ If the changed value is an effect's dependency, [see which dependency an effect 
 | Shows the action | No | No | Yes | Yes, with `dsy.log` |
 | Keeps a history | A Profiler recording | The browser console | The browser console | An ordered log, up to 10,000 entries |
 | Edit a value to test a guess | Yes; of hooks, State and Reducer only | No | No | No |
-| In production | Nothing in your code | Stays until deleted | Stays until deleted | Not removed for you: dynamic import in development |
+| In production | Nothing in your code | Stays until deleted | Stays until deleted | Hook ships; load the panel with a dynamic import |
 
 Use DevTools first, as your React state debugger, when you don't know where the state lives or you want to change a value and see what happens. A hook with `console.log` is enough for one value on one afternoon. Logging at dispatch answers "which action?" whichever tool you use. debugsy makes more sense when the bug takes several steps and you want them in one list with the changed values, switched on from a URL without a rebuild. The price is a hook call in each component you care about.
 
-It sees only the values you pass in and doesn't read React's internals. It never stops a render or an update, and it doesn't remove itself from production builds. Load the panel with a dynamic `import()` behind a development check, since a static import ships it whatever check surrounds the mount. `dsy` and `useWhyDidYouUpdate` ship too, and importing them from `@n-uf/debugsy/core` is the lighter choice.
+It sees only the values you pass in and doesn't read React's internals. It never stops a render or an update, and it doesn't remove itself from production builds. Load the panel with a dynamic `import()` behind a development check, since a static import leaves the panel in the build whatever check surrounds the mount. The `dsy` and hook calls are in your own code and ship with it.

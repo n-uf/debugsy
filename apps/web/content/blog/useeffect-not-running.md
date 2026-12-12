@@ -273,13 +273,13 @@ Listing a primitive field behaves differently. After we mutated `user.name`, an 
 
 ### See which values changed with debugsy
 
-The two console logs from the start show that the effect stayed quiet, not which value React saw as new. debugsy, a debugging panel you mount inside your React app, puts the dependency changes and the effect's own messages in one ordered list. Install debugsy with `npm i @n-uf/debugsy`. It needs React 19 and doesn't remove itself from production builds, so load the panel with a dynamic `import()` behind a development check. `dsy` and `useWhyDidYouUpdate` ship too, and importing them from `@n-uf/debugsy/core` is the lighter choice. [debugsy's home page](/) shows the panel.
+The two console logs from the start show that the effect stayed quiet, not which value React saw as new. debugsy, a debugging panel you mount inside your React app, puts the dependency changes and the effect's own messages in one ordered list. Install debugsy with `npm i @n-uf/debugsy`. It needs React 19 and doesn't remove itself from production builds, so load the panel with a dynamic `import()` behind a development check. `dsy` and the hook come from `/core` in the example below, the part of the package with no panel. [debugsy's home page](/) shows the panel.
 
 Mount `<DebugsyLook />` once from a client component, and press ⌘+D (Ctrl+D) to show it. Then pass the effect's dependencies to `useWhyDidYouUpdate`, along with any other value that helps you follow the renders, and log from inside the effect:
 
 ```tsx
 import { useEffect, useState } from "react";
-import { dsy, registerModule, useWhyDidYouUpdate } from "@n-uf/debugsy";
+import { dsy, registerModule, useWhyDidYouUpdate } from "@n-uf/debugsy/core";
 
 registerModule("tags", {
   label: "Tags",

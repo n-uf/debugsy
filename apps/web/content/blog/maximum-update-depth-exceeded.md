@@ -334,7 +334,7 @@ Put both hooks in the looping component, here `Results` from the parent and chil
 
 ```jsx
 import { useEffect } from "react";
-import { useRenderTracker, useWhyDidYouUpdate } from "@n-uf/debugsy";
+import { useRenderTracker, useWhyDidYouUpdate } from "@n-uf/debugsy/core";
 
 function Results({ filters, onChange }) {
   useWhyDidYouUpdate("Results", { filters, onChange });
@@ -380,7 +380,7 @@ debugsy warns. It doesn't stop the loop or block a render or a state update. In 
 
 One more limit comes from how the hooks work. They log from effects, which run after a commit, so they see loops that go through effects. "Too many re-renders" is thrown while React is still rendering the component (the check is in `renderWithHooksAgain` in React's source), before that render is committed. For that error, go by the component React names in its development log, not by the panel.{{live:/blog/too-many-re-renders}} There's a guide to [finding the call behind that error](/blog/too-many-re-renders).{{/live}}
 
-debugsy is independent and not affiliated with Meta or the React team. It doesn't remove itself from production builds, so load the panel with a dynamic `import()` behind a development check; guarding only the mount still ships it. The two hooks ship too, and importing them from `@n-uf/debugsy/core` is the lighter choice. If the loop turns out to be a plain extra render and not an infinite one, the sibling guide on how to [find what causes a re-render in React](/use-cases/why-did-this-component-render/) covers that case.
+debugsy is independent and not affiliated with Meta or the React team. It doesn't remove itself from production builds, so load the panel with a dynamic `import()` behind a development check; guarding only the mount still ships it. The two hooks remain in your components, so remove the calls when the loop is fixed. If the loop turns out to be a plain extra render and not an infinite one, the sibling guide on how to [find what causes a re-render in React](/use-cases/why-did-this-component-render/) covers that case.
 
 ## A checklist for next time
 

@@ -344,7 +344,7 @@ The rules narrow the search, but only your app can tell you which one fired. To 
 debugsy is an in-process [React debug panel](/): a component you mount in your own app, with one ordered log for debug messages, render counts and dependency changes. Its `useWhyDidYouUpdate` hook compares the values you pass with the previous render, key by key, by reference (`!==`). That catches the new-object and new-function cases from the memo section:
 
 ```tsx
-import { useWhyDidYouUpdate } from "@n-uf/debugsy";
+import { useWhyDidYouUpdate } from "@n-uf/debugsy/core";
 
 type ResultsProps = { filters: { limit: number }; onPick: () => void };
 
@@ -356,4 +356,4 @@ function Results({ filters, onPick }: ResultsProps) {
 
 A changed object shows up as `📦 [Results] filters: object changed (#2)`, and a changed function as `📝 [Results] onPick: function changed (#3) (function → function)`. When the component renders and none of the keys changed, nothing is logged, which points at the parent, a context or the component's own state. The hook sees only components where you call it and only the values you pass, and it does nothing until the Deps toggle (the `dependencies` debug point) is on. It logs. It never stops a render.
 
-Install debugsy with `npm i @n-uf/debugsy`. debugsy doesn't remove itself from production builds, and guarding the mount doesn't change that: load the panel with a dynamic `import()` behind a development check. `useWhyDidYouUpdate` ships too, and importing it from `@n-uf/debugsy/core` is the lighter choice. It is independent and not affiliated with Meta or the React team.
+Install debugsy with `npm i @n-uf/debugsy`. debugsy doesn't remove itself from production builds, and guarding the mount doesn't change that: load the panel with a dynamic `import()` behind a development check. That check doesn't cover the hook, which ships wherever you call it. It is independent and not affiliated with Meta or the React team.
