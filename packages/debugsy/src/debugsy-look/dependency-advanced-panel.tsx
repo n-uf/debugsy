@@ -2,6 +2,7 @@
 
 import { Word } from "../ui";
 import React, { useState } from "react";
+import { CHANGE_TAG, isChangeRecord } from "../debugsy-deps/logic/change-record";
 import type { DepsFilter, DepsLogLevel } from "../debugsy-space/debugsy-constants";
 import { useDepsSettings } from "../debugsy-space/debugsy-space-settings";
 
@@ -92,7 +93,7 @@ const QUIET_LEAVES_NONE: ReadonlySet<DepsFilter> = new Set(["functions-only", "o
 
 // Dependency log tags counted in the summary; the rest only count in the total.
 const TALLY: ReadonlyArray<{ tags: readonly string[]; one: string; many: string }> = [
-  { tags: ["dep-change"], one: "render with changes", many: "renders with changes" },
+  { tags: [CHANGE_TAG], one: "render with changes", many: "renders with changes" },
   { tags: ["fn-recreation"], one: "function", many: "functions" },
   { tags: ["obj-recreation"], one: "object", many: "objects" },
   { tags: ["prim-change"], one: "value", many: "values" },
@@ -145,7 +146,9 @@ export const DependencyAdvancedPanel: React.FC<DependencyAdvancedPanelProps> = (
   for (const log of logs) {
     const tags = log.tags ?? [];
     for (const t of counted) {
-      if (t.tags.some((tag) => tags.includes(tag))) t.n++;
+      if (!t.tags.some((tag) => tags.includes(tag))) continue;
+      // One change line can stand for several renders
+      t.n += tags.includes(CHANGE_TAG) && isChangeRecord(log.data) ? log.data.renders : 1;
     }
   }
   const tally = counted
