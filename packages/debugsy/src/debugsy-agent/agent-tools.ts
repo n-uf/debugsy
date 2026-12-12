@@ -11,12 +11,13 @@ import type { DebugLogEntry, LogLevel } from "../debugsy-space/debugsy-constants
 import { answerWithin, BadInput, withNotes, type AgentAnswer } from "./agent-answer";
 import {
   enabledPoints,
+  fullLogNote,
   knownPoints,
   offNote,
   readEntries,
+  renderGaps,
   RENDERS_POINT,
-  renderTracking,
-  rendersOffNote,
+  renderSettings,
   stoppedNote,
 } from "./log-state";
 import { clipText, valueReader, type ReadValue } from "./plain-value";
@@ -152,7 +153,7 @@ function whyRendered(args: unknown): AgentAnswer {
 
   const records = readRecords();
   const found = records.filter(({ record }) => record.component === component);
-  const off = rendersOffNote();
+  const gaps = renderGaps(component, found[0]?.entry.timestamp);
   if (found.length === 0) {
     const names = [...new Set(records.map(({ record }) => record.component))];
     const others = names.length > 0 ? ` "components" lists the names that have one.` : "";
@@ -160,17 +161,14 @@ function whyRendered(args: unknown): AgentAnswer {
       `A component is recorded once it calls useWhyDidYouUpdate(${quoted(component)}, { …its props }) ` +
       `and renders twice with the "${RENDERS_POINT}" point on: the first render is what the second is compared with.`;
     return {
-      message: `No render of ${quoted(component)} is recorded.${others} ${off ? `${off} ` : ""}${howSeen}`,
+      message: `No render of ${quoted(component)} is recorded.${others} ${[...gaps, howSeen].join(" ")}`,
       components: names.slice(0, MAX_NAMES).map((name) => clipText(name, 200)),
       ...(names.length > MAX_NAMES ? { notes: [`${names.length - MAX_NAMES} more names not shown.`] } : {}),
     };
   }
 
-  const { level, filter } = renderTracking();
-  const missing: string[] = [];
-  if (off) missing.push(off);
-  if (filter !== "all") {
-    missing.push(`The render tracking filter is "${filter}": changes it leaves out, and renders with no passed value changed, are not recorded.`);
+  if (renderSettings().level === "normal" && found.some(({ record }) => Object.keys(record.changes).length === 0)) {
+    gaps.push(`At the render tracking level "normal", only the first of a run of renders with no passed value changed is recorded.`);
   }
   const read = valueReader();
   return answerWithin({
@@ -178,14 +176,7 @@ function whyRendered(args: unknown): AgentAnswer {
     limit,
     words: ["record", "records"],
     item: (one) => recordItem(one, read),
-    answer: (items, notes) => {
-      const firstOfRun =
-        level === "normal" && found.slice(0, items.length).some(({ record }) => Object.keys(record.changes).length === 0);
-      const runs = firstOfRun
-        ? [`At the render tracking level "normal", only the first of a run of renders with no passed value changed is recorded.`]
-        : [];
-      return withNotes({ component, records: items }, [...notes, ...missing, ...runs]);
-    },
+    answer: (items, notes) => withNotes({ component, records: items }, [...notes, ...gaps]),
   });
 }
 
@@ -198,10 +189,19 @@ function entryItem(entry: DebugLogEntry, read: ReadValue): unknown {
     time: timeOf(entry),
     point: entry.point,
     level: entry.level,
-    message: clipText(entry.message, MESSAGE_CHARS),
-    ...(entry.tags && entry.tags.length > 0 ? { tags: entry.tags } : {}),
+    message: isText(entry.message) ? clipText(entry.message, MESSAGE_CHARS) : read(entry.message, MESSAGE_CHARS),
+    ...(entry.tags && entry.tags.length > 0 ? { tags: [...entry.tags] } : {}),
     ...(entry.data === undefined || entry.data === null ? {} : { data: read(entry.data, ITEM_CHARS / 2) }),
   };
+}
+
+/** A log call typed as any in JavaScript can pass something else for its message */
+function isText(message: unknown): message is string {
+  return typeof message === "string";
+}
+
+function matchesText(entry: DebugLogEntry, text: string): boolean {
+  return text === "" || matchesLogText(isText(entry.message) ? entry : { ...entry, message: "" }, text);
 }
 
 function readLog(args: unknown): AgentAnswer {
@@ -217,15 +217,15 @@ function readLog(args: unknown): AgentAnswer {
   const found = entries
     .filter(
       (entry) =>
-        (point === undefined || entry.point === point) && LEVEL_RANK[entry.level] >= least && matchesLogText(entry, text)
+        (point === undefined || entry.point === point) && LEVEL_RANK[entry.level] >= least && matchesText(entry, text)
     )
     .reverse();
 
-  const off = point ? offNote(point) : nothingOnNote();
+  const gaps = logGaps(point, found[0]?.timestamp);
   if (found.length === 0) {
     const held = `the log holds ${entries.length} ${entries.length === 1 ? "entry" : "entries"}`;
     const none = entries.length === 0 ? "The log is empty." : `No entry matches; ${held}.`;
-    return { message: off ? `${none} ${off}` : none };
+    return { message: [none, ...gaps].join(" ") };
   }
   const read = valueReader();
   return answerWithin({
@@ -233,8 +233,14 @@ function readLog(args: unknown): AgentAnswer {
     limit,
     words: ["entry", "entries"],
     item: (entry) => entryItem(entry, read),
-    answer: (items, notes) => withNotes({ entries: items }, off ? [...notes, off] : notes),
+    answer: (items, notes) => withNotes({ entries: items }, [...notes, ...gaps]),
   });
+}
+
+/** Why something may have happened and not be in the log */
+function logGaps(point: string | undefined, newest: number | undefined): string[] {
+  if (point === RENDERS_POINT) return renderGaps(undefined, newest);
+  return [point ? offNote(point) : nothingOnNote(), fullLogNote()].filter((note) => note !== undefined);
 }
 
 function nothingOnNote(): string | undefined {
@@ -254,16 +260,23 @@ function nothingOnNote(): string | undefined {
 function status(): AgentAnswer {
   const points = knownPoints();
   const on = new Set(enabledPoints());
-  const note = rendersOffNote();
+  const { enabled, level, filter, throttleMs, allowedHooks, excludedHooks } = renderSettings();
   return withNotes(
     {
       pointsOn: points.filter((point) => on.has(point)),
       pointsOff: points.filter((point) => !on.has(point)),
-      renderTracking: renderTracking(),
+      renderTracking: {
+        on: enabled,
+        level,
+        filter,
+        throttleMs,
+        allowedHooks: allowedHooks && [...allowedHooks],
+        excludedHooks: [...excludedHooks],
+      },
       capturesReactWarnings: isCapturingReactWarnings(),
       entries: readEntries().length,
     },
-    note ? [note] : []
+    renderGaps()
   );
 }
 
@@ -278,7 +291,9 @@ export const AGENT_TOOLS: AgentTool[] = [
       "Why a React component re-rendered. Use it when a component renders too often or when you don't expect it to. " +
       "Returns its recorded renders, newest first: a sentence for each, and every passed value that changed, with the value " +
       "before (from) and after (to) and a verdict: same (a new reference, equal by value), different, or unknown (not fully " +
-      "compared). A record can stand for several renders; from is then the value before the first and to the one after the last. " +
+      "compared). timesChanged counts that value's changes so far under this component name, and changesOften: true means it " +
+      "keeps changing within seconds. A record can stand for several renders; from is then the value before the first and to " +
+      "the one after the last. " +
       'A component is visible only if its code calls useWhyDidYouUpdate("Card", { …its props }) from @n-uf/debugsy, and only ' +
       `from its second render with debugsy's "${RENDERS_POINT}" point on. debugsy sees only the values passed to ` +
       "that hook, not the component's state, context or parent, and components that pass the same name are recorded together. " +
@@ -300,10 +315,10 @@ export const AGENT_TOOLS: AgentTool[] = [
     name: "debugsy_read_log",
     description:
       "The page's debugsy log, newest first. Use it to see what the app did around a problem: the lines its code logs with " +
-      `dsy.log, changes between renders (point "${RENDERS_POINT}"), React's render warnings (point "react") and uncaught ` +
-      'errors (point "errors"). A point logs only while it is on, and the last two only while the app captures React\'s ' +
-      "warnings: debugsy_status says what is on. Without any field it returns the newest entries of every point; the fields " +
-      "apply together.",
+      `dsy.log, changes between renders (point "${RENDERS_POINT}"), React's render warnings (point "react"), and errors ` +
+      '(point "errors": those the app logs there itself, and uncaught ones). A point logs only while it is on. React\'s ' +
+      "warnings and uncaught errors are logged only while the app captures them: debugsy_status says what is on. Without any " +
+      "field it returns the newest entries of every point; the fields apply together.",
     inputSchema: {
       type: "object",
       properties: {
@@ -328,7 +343,8 @@ export const AGENT_TOOLS: AgentTool[] = [
   {
     name: "debugsy_status",
     description:
-      "What debugsy records in this page: which debug points are on and off, the level and filter of render tracking, " +
+      "What debugsy records in this page: which debug points are on and off, how render tracking is set (level, filter, " +
+      "throttle, component names let in or left out), " +
       "whether React's warnings are captured, and how many entries the log holds. Use it first, and when another debugsy tool " +
       "finds nothing.",
     inputSchema: { type: "object", properties: {} },
