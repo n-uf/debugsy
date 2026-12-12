@@ -922,13 +922,20 @@ DebugsyLookInternal.displayName = "DebugsyLookInternal";
  *
  * Wrapped with DisplayQueueProvider to ensure display messages are isolated
  * from other components.
+ *
+ * The panel renders only for itself: when the app's component around it
+ * re-renders with the same prop values (`Object.is` per prop), nothing inside
+ * renders. A new prop applies at once. Exported as `React.FC` so the
+ * published type stays what it was.
  */
-export const DebugsyLook: React.FC<DebugsyLookProps> = (props) => {
-  return (
-    <DisplayQueueProvider>
-      <DebugsyLookInternal {...props} />
-    </DisplayQueueProvider>
-  );
-};
+export const DebugsyLook: React.FC<DebugsyLookProps> = React.memo(
+  function DebugsyLook(props: DebugsyLookProps) {
+    return (
+      <DisplayQueueProvider>
+        <DebugsyLookInternal {...props} />
+      </DisplayQueueProvider>
+    );
+  },
+);
 
 DebugsyLook.displayName = "DebugsyLook";
