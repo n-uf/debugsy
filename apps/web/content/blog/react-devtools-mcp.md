@@ -162,7 +162,7 @@ With the package loaded, the third-party list shows the `react_*` tools. On our 
 - `react_get_component_by_uid` returned its props: the 40 items, `options` with its values, and `onSelect` as `[fn onSelect]`. The source tool's lines come from the dev server's transformed file, not your editor.
 - Profiling around the three clicks reported `"commits": 3`, with a `renderDuration` of 7.2, 6.0 and 4.9 ms. In the first commit's report, `Memo(ResultList)` had an `actualDuration` of 5.6 ms of the 7.2.
 
-That's a lead, not an explanation: the list takes most of the time on a click that has nothing to do with it, and the props show the object as it is now, not the one before. The overview's `componentsChanged` was 88 in every commit and 87 in the fixed app below, so we don't read it as a count of components that re-rendered.
+That's a lead, not an explanation: in the first commit the list takes most of the time, on a click that has nothing to do with it, and the props show the object as it is now, not the one before. The overview's `componentsChanged` was 88 in every commit and 87 in the fixed app below, so we don't read it as a count of components that re-rendered.
 
 | Question | Chrome DevTools MCP alone | React's tools | debugsy's tools |
 |---|---|---|---|
@@ -234,7 +234,7 @@ Nothing is redacted in any of them. debugsy's README says in bold not to log sec
 
 So use fake or test data on any page an agent opens, and leave the category flag off when you don't need it. debugsy's agent access is off by default, and `exposeToAgents(false)` switches it off again.
 
-In a production build, debugsy's tools aren't there: `exposeToAgents` does nothing outside development, and the built files held no `debugsy_` string. Two things still ship. `useWhyDidYouUpdate` keeps printing to the console when the URL has `?debug=dependencies`, with the values and the secret, so guard it; the README describes a stub alias, and with it nothing was logged in our run. And `react-devtools-cdt-mcp/register`, if imported unconditionally, ships and answers: 17.7 KB gzipped in our app, with minified names and `null` timings.
+In a production build, debugsy's tools aren't there: `exposeToAgents` does nothing in a production build, and the built files held no `debugsy_` string. Two things still ship. `useWhyDidYouUpdate` keeps printing to the console when the URL has `?debug=dependencies`, with the values and the secret, so guard it; the README describes a stub alias, and with it nothing was logged in our run. And `react-devtools-cdt-mcp/register`, if imported unconditionally, ships and answers: 17.7 KB gzipped in our app, with minified names and `null` timings.
 
 ## What does it cost?
 
