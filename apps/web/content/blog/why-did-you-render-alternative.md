@@ -5,7 +5,7 @@ h1: "Choosing a why did you render alternative for React"
 mainKeyword: "why did you render alternative"
 kind: comparison
 published: 2026-11-12
-updated: 2026-12-12
+updated: 2026-12-13
 draft: false
 author: n-uf
 takeaways:
@@ -20,8 +20,8 @@ faq:
     a: "It can. The README gives only Babel settings, and its Next.js example link returns a 404 today. Next.js's docs say it detects jsxImportSource in tsconfig.json, and on 2026-11-03 we ran the library that way in a Next.js 16.4.5 dev app (App Router), where it logged re-renders. A Babel config works but opts out of the Next.js Compiler, Next.js's docs say."
   - q: "Does why-did-you-render work with Vite?"
     a: "Its README has no Vite section. The @vitejs/plugin-react README documents a jsxImportSource option, and with it set to the library's package name we got why-did-you-render logs in a Vite 8.3.5 dev app with React 19.3.1 on 2026-11-03. Load the library only in development, as the Vite example in this article does, or its code ends up in your production bundle."
-  - q: "Is there a why-did-you-render for hooks?"
-    a: "why-did-you-render tracks hooks itself: its README lists trackHooks (on by default) and trackExtraHooks for custom hooks such as react-redux's useSelector. If you'd rather call a hook yourself, a hand-written one or debugsy's useWhyDidYouUpdate logs which of the values you pass in changed between renders, and debugsy also says when a changed value equals the old one."
+  - q: "Can I find re-renders in Storybook?"
+    a: "Yes, with a hook in the component. Mount debugsy's panel in a decorator in .storybook/preview.tsx, call useWhyDidYouUpdate in the component and switch on the Deps point. Changing a control then logs which args changed, and marks an object with equal contents as same value. We tried it on Storybook 11.0.5 with React 19.3.1 and Vite."
   - q: "What's the difference between why-did-you-render and React DevTools?"
     a: "why-did-you-render patches React inside your app and logs to the console, by default only for re-renders with props or state equal by value. React DevTools is a browser extension (or standalone app) whose Profiler can record why each component rendered, in a session you record. DevTools needs no code change; why-did-you-render needs a build setting and an import."
 sources:
@@ -210,6 +210,40 @@ A key that keeps changing gets a `⚠️ FREQUENT` mark once start-up is over. N
 It sees only the components where you call the hook, and only the values you pass in, so unlike why-did-you-render with `trackAllPureComponents`, it doesn't watch components you didn't add it to, and its "equal" verdict covers only the keys you hand it. It doesn't read React's internals, so a context shows up only if you pass its value in. It needs React 19 (the package's peer range starts at 19.2.0), and the sources say nothing about the React Compiler, so test that if you use it. It isn't removed from production builds. As with the `wdyr` file above, a dynamic `import()` behind a development check is what keeps the panel out, and a check around the mount doesn't. The hook isn't covered by that check: it ships until you remove the call.
 
 Install debugsy with `npm i @n-uf/debugsy`.
+
+## Use debugsy in Storybook
+
+debugsy isn't a Storybook addon. The package README has a short guide for it, and the setup is one decorator in `.storybook/preview.tsx`:
+
+```tsx
+import type { Preview } from "@storybook/react-vite";
+import { captureReactWarnings, DebugsyLook } from "@n-uf/debugsy";
+
+captureReactWarnings(true); // before the first story renders
+
+const preview: Preview = {
+  decorators: [
+    (Story) => (
+      <>
+        <Story />
+        <DebugsyLook />
+      </>
+    ),
+  ],
+};
+
+export default preview;
+```
+
+The panel appears inside the story's frame, at the bottom of the preview and not in Storybook's own panels; click the story so the frame has focus, then press ⌘/Ctrl+D. It logs nothing until the `dependencies` point is on, either with the Deps switch in the panel or with `&debug=dependencies` on the address of the story's frame (the `iframe.html` page). If you use the switch, the first change you make afterwards is only the baseline and isn't logged. We tried it on Storybook 11.0.5 with React 19.3.1 and Vite, not on a webpack build, with a `Card` story that calls `useWhyDidYouUpdate("Card", props)`. Typing an `items` array with the same contents over the old one in Controls logged:
+
+```text
+🔄 [Card] Dependencies changed:
+📦 [Card] items: object changed (#1), same value 🚀
+♻️ [Card] Avoidable unless its own state or context changed: every changed value is equal by value
+```
+
+`storybook build` ships the panel unless you keep it out, and the stub in the [README's section on keeping debugsy out of production](https://github.com/n-uf/debugsy/blob/v26.12.0/packages/debugsy/README.md#keeping-it-out-of-production) needs `captureReactWarnings` and `DebugsyLook` added for this preview.
 
 ## The options side by side
 
