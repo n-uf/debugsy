@@ -325,7 +325,7 @@ The hook and your point log nothing until they're switched on, which the two `ds
 effect ran
 ```
 
-Our first run, with 26.11.6, showed the hook comparing by reference: a new object with the same contents counted as a change, the same object kept from one render to the next didn't, and the array we pushed into never showed up. We repeated the two clicks with 26.12.0 on 2026-12-12 and got the same lines as above. A copy of the array with equal contents is still reported, now with `same value` at the end of its line, and the pushed-into array still isn't.
+A copy of the array with equal contents is reported, with `same value` on its line. The array we pushed into never shows up. (Run with debugsy 26.12.0 on 2026-12-12.)
 
 Read its silence carefully. When the component wasn't rendered, the hook logged nothing at all. Its lines don't say whether the effect ran, either: after **Details** it reported a change, and React still skipped the effect. That's why the snippet also logs from inside. The hook reports only the values you pass, in the components where you call it. debugsy is independent and not affiliated with Meta, the React team or Vercel.
 

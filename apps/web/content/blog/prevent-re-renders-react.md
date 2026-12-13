@@ -290,7 +290,7 @@ With the unfixed `SearchPage`, a theme toggle puts these lines in the log (our j
 📝 [ResultsList] onPick: function changed (#1) (function → function) 🚀
 ```
 
-An array counts as an object here. `same value` says the new `items` array holds what the old one did: the `filter` ran again for nothing. `onPick` is a different function, which only `useCallback` fixes. `(#1)` counts that key's changes since the page loaded, and 🚀 marks debugsy's start-up phase (until 5 seconds after the last tracked change). After the `useMemo` and `useCallback` fix, a toggle logs nothing for `ResultsList`: `memo` skips it, so the hook never runs. We saw both outputs in our jsdom test.
+An array counts as an object here. `same value` says the new `items` array holds what the old one did: the `filter` ran again for nothing. `onPick` is a different function, which `useCallback` fixes here. `(#1)` counts that key's changes since the page loaded, and 🚀 marks debugsy's start-up phase (until 5 seconds after the last tracked change). After the `useMemo` and `useCallback` fix, a toggle logs nothing for `ResultsList`: `memo` skips it, so the hook never runs. We saw both outputs in our jsdom test.
 
 The hook compares the values you pass with `Object.is`, and sees only the components where you call it. It does nothing until the Deps toggle (the `dependencies` debug point) is on, in the panel or with `window.debugsy.enable("dependencies")`. Lines are written at most once per 100 ms by default, but every render is compared and no change is lost to that. It logs; it never stops a render. For a count instead of a reason, `useRenderTracker` counts committed renders. The [React render count](/use-cases/react-render-count) guide shows it.
 

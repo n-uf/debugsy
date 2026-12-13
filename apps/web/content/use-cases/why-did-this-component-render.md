@@ -171,17 +171,18 @@ The choice is kept in `localStorage` (`surface-debug-config`). In development, `
 
 ### Read the log
 
-After each render, the hook compares every key of the object you passed with the previous render, with `Object.is` as React does. In our run with 26.12.0 on 2026-12-12 (a jsdom test; the page passed `errors: {}` and an inline `onSubmit`, and the user typed a third character), a change looked like this:
+After each render, the hook compares every key of the object you passed with the previous render, with `Object.is` as React does. In our run with 26.12.0 on 2026-12-12 (a jsdom test; the page passed `values: { name }`, `errors: {}` and an inline `onSubmit`, and the name changed three times, more than five seconds apart), the third change looked like this:
 
 ```text
 🔄 [CheckoutForm] Dependencies changed:
+📦 [CheckoutForm] values: object changed (#3)
 📦 [CheckoutForm] errors: object changed (#3), same value
 📝 [CheckoutForm] onSubmit: function changed (#3) (function → function)
 ```
 
 The first line carries the from and to value of every changed key as data, with a `verdict` for each: `same`, `different` or `unknown`. The data is `{ component, renders, changes }`, so a key's record is `data.changes[key]`. The number in `(#3)` counts how many times that key has changed so far. A primitive gets its own line only at the verbose or debug level (the panel's Quiet / Normal / Verbose button).
 
-`same value` means the new value equals the old one by content: `errors` was rebuilt as an empty object on every render, which is the kind of change you can fix. Arrays, plain objects, `Date`, `Map`, `Set` and React elements are compared by content, up to 10 levels; two different functions are always different. When every changed value is equal like this, one more line follows: `♻️ [CheckoutForm] Avoidable unless its own state or context changed: every changed value is equal by value`. It is never a verdict on the render, because debugsy sees only the values you pass. Pass state and context beside the props to have them named: `{ ...props, open, theme }`.
+`same value` means the new value equals the old one by content: `errors` was rebuilt as an empty object on every render, which is the kind of change you can fix. Arrays, plain objects, `Date`, `Map`, `Set` and React elements are compared by content, up to 10 levels and 1,000 values per key; two different functions are always different, and class instances and DOM nodes count as equal only if they are the same object. Anything it can't fully compare is left unmarked. When every changed value is equal like this, one more line follows: `♻️ [CheckoutForm] Avoidable unless its own state or context changed: every changed value is equal by value`. It is never a verdict on the render, because debugsy sees only the values you pass. Pass state and context beside the props to have them named: `{ ...props, open, theme }`.
 
 Lines are written at most once per `throttleMs`, 100 ms by default, but every render is still compared with the one before it. Changes inside the window are held and joined into one line, such as `object changed (#6) in 2 renders`, written when the window ends.
 

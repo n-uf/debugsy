@@ -208,7 +208,7 @@ After each render, the hook compares every key of the object with the previous r
 
 `query` isn't listed, so it stayed the same on that render. The first line carries the from and to value of every changed key as data, in `data.changes[key]`, with a `verdict` of `same`, `different` or `unknown`. `(#3)` counts how many times that key has changed so far; your numbers will differ. A changed primitive, such as the `sort` string, gets its own line only at the verbose or debug level (the panel's Quiet / Normal / Verbose button), but it's always in the first line's data.
 
-`same value` on `filters` says the object is new but equal to the old one, so the effect re-ran for nothing. `onResults` is a different function every time, which no comparison by content can fix. Lines are written at most once per `throttleMs`, 100 ms by default; every render is still compared, and changes inside the window are joined into one line (`object changed (#6) in 2 renders`).
+`same value` on `filters` says the object is new but equal to the old one, so on its own it gives the effect no real reason to run again. `onResults` is a different function every time, which no comparison by content can fix. Lines are written at most once per `throttleMs` (100 ms by default); changes inside that window are joined into one line.
 
 The marks come from start-up. debugsy treats the app as starting up until 5 seconds pass with no tracked change, and every tracked change restarts the timer. During start-up each key line ends with ` 🚀`, and a fast-changing key also gets ` 📋 INIT`. After start-up, a key that keeps changing ends in ` ⚠️ FREQUENT` and is logged as a warning. A request loop that never pauses stays in start-up, so it keeps showing `📋 INIT`.
 
