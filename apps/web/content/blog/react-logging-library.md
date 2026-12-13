@@ -5,7 +5,7 @@ h1: "How to choose a React logging library"
 mainKeyword: "react logging library"
 kind: comparison
 published: 2026-11-16
-updated: 2026-12-12
+updated: 2026-12-13
 draft: false
 author: n-uf
 takeaways:
@@ -23,8 +23,8 @@ faq:
     a: "With debug, set localStorage.debug in the console and reload. With loglevel, call setLevel, which saves the level in localStorage, or in a cookie if localStorage isn't available. debugsy has a toggle per debug point in its panel and window.debugsy.enable(\"cart\") in the console, and keeps that choice in localStorage. pino's browser options have a disabled flag."
   - q: "Can I log structured data in the browser console?"
     a: "Yes. console.log shows objects as expandable trees, console.table shows an object or array as a table, and %o and %O substitutions format objects. MDN notes the console reads an object when you first view it, not when it was logged; clone it if you'll change it. pino's browser option asObject logs a {msg, level, time} object, not a string."
-  - q: "Does debugsy send logs to a server?"
-    a: "No. debugsy isn't a remote logger. Its source makes no network requests: log entries stay in memory in the page (the last 10,000), and its settings are saved in localStorage. If you want logs or errors on a server, use pino's transmit option with your own endpoint, or an error-reporting service."
+  - q: "Can I search and filter the log in debugsy's panel?"
+    a: "Yes. Its Find field keeps the lines whose message, point name or tag contains the text, ignoring case, and the All, Warnings and Errors control sets the level. It doesn't search the entries' data. For regular expressions and exclusions, the browser's own Console filter is the better tool."
 sources:
   - title: "console (MDN)"
     url: "https://developer.mozilla.org/en-US/docs/Web/API/console"
