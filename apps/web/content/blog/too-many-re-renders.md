@@ -13,7 +13,7 @@ takeaways:
   - "The usual cause is a set function that runs during render: called in the component body, or written as onClick={setOpen(true)} or onClick={handleClick()} where JSX needs a function."
   - "In React's v19.3.1 source, RE_RENDER_LIMIT is 25: React throws instead of starting a 26th extra pass of the same render. A set call made during render counts even when it sets the same value."
   - "To find it, reproduce it in a development build and read the component name React logs and the component stack. In our own test with React 19.3.1, the thrown error's JavaScript stack held only React's frames."
-  - "debugsy can't show this error: its hooks log from effects, and a render that throws never commits. It warns about loops that do commit and never stops one."
+  - "debugsy's hooks can't show this error: they log from effects, and a render that throws never commits. Its warning capture can name the component; it warns about loops that do commit and never stops one."
 faq:
   - q: "What does \"Too many re-renders. React limits the number of renders to prevent an infinite loop\" mean?"
     a: "A component is setting state while it renders, so each render causes another one. react.dev's useState page says this typically means you're unconditionally setting state during render, very often through a mistake in an event handler such as onClick={handleClick()}. React stops with this error instead of looping forever."
@@ -71,6 +71,12 @@ sources:
   - title: "React source: scripts/error-codes/codes.json (error 301 text)"
     url: "https://raw.githubusercontent.com/facebook/react/main/scripts/error-codes/codes.json"
     checked: 2026-11-03
+  - title: "debugsy 26.12.0: package README"
+    url: "https://github.com/n-uf/debugsy/blob/v26.12.0/packages/debugsy/README.md"
+    checked: 2026-12-12
+  - title: "debugsy 26.12.0: changelog"
+    url: "https://github.com/n-uf/debugsy/blob/v26.12.0/packages/debugsy/CHANGELOG.md"
+    checked: 2026-12-12
 related:
   - /blog/maximum-update-depth-exceeded
   - /blog/when-does-react-re-render
@@ -291,7 +297,9 @@ This error is thrown inside one render, before React commits anything. The other
 
 ## What debugsy can show, and what it can't
 
-debugsy can't catch this error. Its hooks, `useRenderTracker` and `useWhyDidYouUpdate`, log from effects, and react.dev's useEffect page says React runs an effect's setup when the component commits. A render that throws is never committed, so the hooks don't run and the panel stays quiet. debugsy also doesn't stop or block a render loop: it warns and calls your callback.
+debugsy's hooks can't catch this error. `useRenderTracker` and `useWhyDidYouUpdate` log from effects, and react.dev's useEffect page says React runs an effect's setup when the component commits. A render that throws is never committed, so the hooks don't run. debugsy also doesn't stop or block a render loop: it warns and calls your callback.
+
+What can see it is the capture of React's own messages. With `captureReactWarnings(true)` called at module level before the app renders, debugsy writes "Too many re-renders" to its built-in `react` point with the component's name taken from React's report. In a jsdom run with 26.12.0 on 2026-12-12, a component that set state in its body, under an error boundary, gave one `error` entry reading `Too many re-renders in Counter`, with `kind`, `component`, React's full message and an `ownerStack` in its data. It names the component; it doesn't find the line, so React's stack is still what you follow. Development only.
 
 It helps with the cases around this one: a component that re-renders too often without throwing, or checking that your fix did what you wanted. `useRenderTracker` counts committed renders (it counts in an effect), so it never sees the extra passes this error is about. Its sibling `useWhyDidYouUpdate` shows [which value changed between renders](/use-cases/why-did-this-component-render) when something does commit too often. Mount `<DebugsyLook />` once near the app root. The panel starts hidden; ⌘+D opens it. Switch on the **Deps** toggle, because both hooks do nothing until the `dependencies` debug point is on, then track the component:
 
@@ -300,7 +308,6 @@ import { useRenderTracker } from "@n-uf/debugsy/core";
 
 function Counter() {
   useRenderTracker("Counter", {
-    trackRenders: true, // needed with the options form in 26.11
     renderThreshold: 10,
   });
   // ...
