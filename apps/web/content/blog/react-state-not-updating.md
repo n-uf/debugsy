@@ -210,7 +210,7 @@ The first entry is what the handler held and what it asked for. The second is th
 
 The first render adds no entry, and with the `dependencies` point off only the `basket` line appears. Setting the current value again added no change line. Two quick clicks aren't lost: a second click about 10 ms behind another got its own line, `from` 2 `to` 3, written when the 100 ms window ended. If two changes of one key fall inside one window, they are joined into one line from the value before the first to the value after the last.
 
-The hook sees only the values you pass in. A new object with equal contents counts as a change and is marked `same value`. A render where none of the passed values changed writes one line saying so (`Rendered with no passed value changed`). For other ways to find when and where a value changed, read how to [debug state changes in React](/use-cases/react-debug-state-changes). debugsy is independent and not affiliated with Meta or the React team.
+The hook sees only the values you pass in. A new object with equal contents counts as a change and is marked `same value`. When a render comes with none of the passed values changed, the log says so (`Rendered with no passed value changed`), once for a run of such renders at the Normal level. For other ways to find when and where a value changed, read how to [debug state changes in React](/use-cases/react-debug-state-changes). debugsy is independent and not affiliated with Meta or the React team.
 
 ## When do you need an updater function?
 
