@@ -249,7 +249,7 @@ We tried it on Storybook 11.0.5 with React 19.3.1 and Vite, not on a webpack bui
 ♻️ [Card] Avoidable unless its own state or context changed: every changed value is equal by value
 ```
 
-The 🚀 marks a change logged in the first five seconds of tracking.
+The 🚀 is debugsy's start-up mark: it stays on these lines until five seconds pass without a logged change.
 
 The snippet imports debugsy statically, so `storybook build` ships the panel. To keep it out, replace the package with a stub in production builds, as the [README's section on keeping debugsy out of production](https://github.com/n-uf/debugsy/blob/v26.12.0/packages/debugsy/README.md#keeping-it-out-of-production) shows. Add `captureReactWarnings` and `DebugsyLook` to that stub: the preview imports both, and the build fails without them.
 
