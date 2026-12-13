@@ -24,7 +24,7 @@ export const HOME_FAQ: readonly HomeFaq[] = [
   },
   {
     q: "How can I see why a React component re-rendered?",
-    a: "Use `useWhyDidYouUpdate`. With Deps switched on, it compares the values you pass with the previous render and logs each key that changed, with its old and new value. `useRenderTracker` adds a warning when a component reaches its render threshold, and it calls your callback. It doesn't stop renders.",
+    a: "Use `useWhyDidYouUpdate`. With Deps switched on, it compares the values you pass with the previous render and logs each key that changed, with its old and new value, and says \"same value\" when a new object equals the old one. `useRenderTracker` warns when a component reaches its render threshold. Neither stops renders.",
   },
   {
     q: "Does debugsy work with Next.js, Vite and Tailwind?",

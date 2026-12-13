@@ -27,7 +27,7 @@ export const CAPABILITIES: readonly Capability[] = [
     num: "02",
     title: "Which value changed",
     summary:
-      "With Deps switched on, useWhyDidYouUpdate compares the values you pass with the previous render and logs each key that changed, with its old and new value.",
+      "With Deps switched on, useWhyDidYouUpdate compares the values you pass with the previous render and logs each key that changed, with its old and new value. A new object that equals the old one is marked \"same value\".",
   },
   {
     num: "03",
@@ -39,7 +39,7 @@ export const CAPABILITIES: readonly Capability[] = [
     num: "04",
     title: "Render count warnings",
     summary:
-      "With Deps on (and trackRenders: true in 26.11), useRenderTracker warns when a component reaches its render threshold and calls your callback. It doesn't stop renders.",
+      "With Deps on, useRenderTracker warns when a component reaches its render threshold and calls your callback. It doesn't stop renders.",
   },
   {
     num: "05",
