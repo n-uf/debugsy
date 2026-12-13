@@ -177,7 +177,7 @@ That's a lead, not an explanation: in the first commit the list takes most of th
 
 ## Where debugsy comes in
 
-debugsy is an in-process [React debug panel](/) by n-uf. Since 26.12.0 it has an experimental option for agents, off by default and development only. [Its README](https://github.com/n-uf/debugsy/blob/v26.12.0/packages/debugsy/README.md) says it may change or go in any release, because Chrome DevTools MCP's page tools are experimental. `exposeToAgents(true)`, called in the entry file, as above, adds three read-only tools: `debugsy_why_rendered`, `debugsy_read_log` and `debugsy_status`.
+debugsy is an in-process [React debug panel](/) by n-uf. Since 26.12.0 it has an experimental option for agents, off by default and development only. [Its README](https://github.com/n-uf/debugsy/blob/v26.12.0/packages/debugsy/README.md) says it may change or go in any release, because Chrome DevTools MCP's page tools are experimental. `exposeToAgents(true)`, called in the entry file as above, adds three read-only tools: `debugsy_why_rendered`, `debugsy_read_log` and `debugsy_status`.
 
 You have to add the hook to a component first, as our app does, with debugsy's `dependencies` point on (we used `?debug=dependencies` in the URL). It compares from the component's second render. So when you don't know which component misbehaves, start with React's tools: the profiler tells you where to put the hook.
 
