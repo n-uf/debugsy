@@ -24,8 +24,11 @@ faq:
   - q: "Can I log structured data in the browser console?"
     a: "Yes. console.log shows objects as expandable trees, console.table shows an object or array as a table, and %o and %O substitutions format objects. MDN notes the console reads an object when you first view it, not when it was logged; clone it if you'll change it. pino's browser option asObject logs a {msg, level, time} object, not a string."
   - q: "Can I search and filter the log in debugsy's panel?"
-    a: "Yes. Its Find field keeps the lines whose message, point name or tag contains the text, ignoring case, and the All, Warnings and Errors control sets the level. It doesn't search the entries' data. For regular expressions and exclusions, the browser's own Console filter is the better tool."
+    a: "Yes. Its Find field keeps the lines whose message, point name or tag contains the text, ignoring case. The All, Warnings and Errors control sets the lowest level shown. Neither looks in the entries' data. To use a regular expression or leave lines out, filter in Chrome's Console, where the entries are copied too."
 sources:
+  - title: "Console features reference (Chrome DevTools)"
+    url: "https://developer.chrome.com/docs/devtools/console/reference"
+    checked: 2026-12-13
   - title: "console (MDN)"
     url: "https://developer.mozilla.org/en-US/docs/Web/API/console"
     checked: 2026-11-03

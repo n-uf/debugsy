@@ -21,7 +21,7 @@ faq:
   - q: "Does why-did-you-render work with Vite?"
     a: "Its README has no Vite section. The @vitejs/plugin-react README documents a jsxImportSource option, and with it set to the library's package name we got why-did-you-render logs in a Vite 8.3.5 dev app with React 19.3.1 on 2026-11-03. Load the library only in development, as the Vite example in this article does, or its code ends up in your production bundle."
   - q: "Can I find re-renders in Storybook?"
-    a: "Yes, with a hook in the component. Mount debugsy's panel in a decorator in .storybook/preview.tsx, call useWhyDidYouUpdate in the component and switch on the Deps point. Changing a control then logs which args changed, and marks an object with equal contents as same value. We tried it on Storybook 11.0.5 with React 19.3.1 and Vite."
+    a: "Yes, with a hook in the component. Mount debugsy's panel in a decorator in .storybook/preview.tsx, call useWhyDidYouUpdate in the component and switch on Deps in the panel. The next render is the baseline; from then on, changing a control logs which args changed and marks an equal one as same value. Tried on Storybook 11.0.5 with React 19.3.1 and Vite."
   - q: "What's the difference between why-did-you-render and React DevTools?"
     a: "why-did-you-render patches React inside your app and logs to the console, by default only for re-renders with props or state equal by value. React DevTools is a browser extension (or standalone app) whose Profiler can record why each component rendered, in a session you record. DevTools needs no code change; why-did-you-render needs a build setting and an import."
 sources:
@@ -235,7 +235,13 @@ const preview: Preview = {
 export default preview;
 ```
 
-The panel appears inside the story's frame, at the bottom of the preview and not in Storybook's own panels; click the story so the frame has focus, then press ⌘/Ctrl+D. It logs nothing until the `dependencies` point is on, either with the Deps switch in the panel or with `&debug=dependencies` on the address of the story's frame (the `iframe.html` page). If you use the switch, the first change you make afterwards is only the baseline and isn't logged. We tried it on Storybook 11.0.5 with React 19.3.1 and Vite, not on a webpack build, with a `Card` story that calls `useWhyDidYouUpdate("Card", props)`. Typing an `items` array with the same contents over the old one in Controls logged:
+`captureReactWarnings(true)` also puts React's own warnings in the panel, such as a state update during another component's render.
+
+The panel appears inside the story's frame, at the bottom of the preview, not among Storybook's own panels. Click the story so the frame has focus, then press ⌘/Ctrl+D. The panel closes when you switch stories; press the shortcut again to reopen it.
+
+`useWhyDidYouUpdate` logs nothing until the `dependencies` point is on. Click Deps in the panel, or add `&debug=dependencies` to the address of the story's frame (the `iframe.html` page). If you click Deps, the component's next render is only the baseline, so if your first change in Controls causes that render, it isn't logged; the next one is. With the address, the first change is logged too.
+
+We tried it on Storybook 11.0.5 with React 19.3.1 and Vite, not on a webpack build, with a `Card` story that calls `useWhyDidYouUpdate("Card", props)`. Typing an `items` array with the same contents over the old one in Controls logged:
 
 ```text
 🔄 [Card] Dependencies changed:
@@ -243,7 +249,9 @@ The panel appears inside the story's frame, at the bottom of the preview and not
 ♻️ [Card] Avoidable unless its own state or context changed: every changed value is equal by value
 ```
 
-`storybook build` ships the panel unless you keep it out, and the stub in the [README's section on keeping debugsy out of production](https://github.com/n-uf/debugsy/blob/v26.12.0/packages/debugsy/README.md#keeping-it-out-of-production) needs `captureReactWarnings` and `DebugsyLook` added for this preview.
+The 🚀 marks a change logged in the first five seconds of tracking.
+
+The snippet imports debugsy statically, so `storybook build` ships the panel. To keep it out, replace the package with a stub in production builds, as the [README's section on keeping debugsy out of production](https://github.com/n-uf/debugsy/blob/v26.12.0/packages/debugsy/README.md#keeping-it-out-of-production) shows. Add `captureReactWarnings` and `DebugsyLook` to that stub: the preview imports both, and the build fails without them.
 
 ## The options side by side
 
