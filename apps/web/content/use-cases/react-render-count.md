@@ -11,7 +11,7 @@ takeaways:
   - "A render count depends on what you count: commits (DevTools Profiler, the Profiler component), committed renders (a counter in an effect), or calls to your component function (console.count in the body)."
   - "In development, Strict Mode calls a component function twice per render and runs each Effect one extra time on mount, so a body counter doubles and an effect counter reads one too high after mount."
   - "The DevTools Profiler lists the commits each component rendered in, under \"Rendered at:\", for the session you recorded."
-  - "debugsy's useRenderTracker counts committed renders per component instance and warns when the count reaches renderThreshold (10 by default). It needs the Deps toggle on and, in version 26.11.0, trackRenders: true."
+  - "debugsy's useRenderTracker counts committed renders per component instance and warns when the count reaches renderThreshold (10 by default). It needs the Deps toggle on. The options form counts renders by default since 26.11.1; 26.11.0 needed trackRenders: true."
   - "A count is a pointer, not a verdict: run the same interaction before and after a fix and compare."
 faq:
   - q: "How do I count renders in React?"
@@ -70,6 +70,12 @@ sources:
   - title: "React Scan README (GitHub)"
     url: "https://github.com/aidenybai/react-scan"
     checked: 2026-11-03
+  - title: "debugsy 26.12.0: package README"
+    url: "https://github.com/n-uf/debugsy/blob/v26.12.0/packages/debugsy/README.md"
+    checked: 2026-12-12
+  - title: "debugsy 26.12.0: changelog (26.11.1 entry: useRenderTracker options form)"
+    url: "https://github.com/n-uf/debugsy/blob/v26.12.0/packages/debugsy/CHANGELOG.md"
+    checked: 2026-12-12
 related:
   - /use-cases/why-did-this-component-render
   - /blog/maximum-update-depth-exceeded
@@ -210,7 +216,6 @@ import { useRenderTracker } from "@n-uf/debugsy/core";
 
 function ResultRow({ item, onSelect }: { item: Item; onSelect: (id: number) => void }) {
   useRenderTracker(`ResultRow ${item.id}`, {
-    trackRenders: true,
     renderThreshold: 6,
     onExcessiveRenders: (info) => {
       console.log(`ResultRow ${item.id}: ${info.renderCount} renders in ${info.timeElapsed} ms`);
@@ -229,7 +234,7 @@ window.debugsy.enable("dependencies")
 
 The choice is kept in `localStorage` (`surface-debug-config`).
 
-Don't leave out `trackRenders: true`. In version 26.11.0 the options form counts renders only when you pass it; without it the hook stays silent and `renderCount` stays at 0. The older positional form, `useRenderTracker("ResultRow", 6, callback)`, turns render tracking on by itself.
+The options form counts renders and mounts without any further flag. In version 26.11.0 it counted only when you passed `trackRenders: true`; that was fixed in 26.11.1, and passing it is still fine. The older positional form, `useRenderTracker("ResultRow", 6, callback)`, tracks renders too. In our jsdom test with 26.12.0 on 2026-12-12, the options form above counted the same with and without `trackRenders: true`.
 
 When the count reaches `renderThreshold` (10 if you leave it out), the hook logs a warning, shows a short notice in the panel, calls `onExcessiveRenders` with the info and starts counting from zero. With the threshold at 6 and the unmemoized rows above, our jsdom test logged this for each row after the five keystrokes:
 
@@ -262,7 +267,7 @@ A count tells you where to look, not why. To see which prop, state or context di
 |---|---|---|---|---|
 | Runs | Browser extension or standalone app | Your component code | Wraps a subtree in your code | Hook in your component, log in the panel |
 | Counts | Commits, and the ones each component rendered in | Committed renders (+1 on mount in Strict Mode) | Commits of the subtree | Committed renders since the last warning (+1 on mount in Strict Mode) |
-| Setup | Install, record | Paste a hook | Wrap, write a callback | Install from npm, mount, Deps on, `trackRenders: true` |
+| Setup | Install, record | Paste a hook | Wrap, write a callback | Install from npm, mount, Deps on |
 | In production | Nothing in your code | Stays until deleted | Disabled in production by default | Hook ships; load the panel with a dynamic import |
 
 The DevTools Profiler needs nothing in your code, so try it first. A ref counter is enough for a one-off check, and `<Profiler>` for commits of one section. debugsy fits when you want the warning in the same ordered log as your own debug messages and don't mind a hook call in each component.

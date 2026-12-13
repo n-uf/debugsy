@@ -23,7 +23,7 @@ faq:
   - q: "Why does console.log show the old value right after I call the setter?"
     a: "Because setting state only changes it for the next render. React's State as a Snapshot page says a state variable's value never changes within a render. Log the next value in an effect, or compute it first and log that."
   - q: "Does debugsy track my state by itself?"
-    a: "No. debugsy sees only the components where you call useWhyDidYouUpdate or useRenderTracker, and only the values you pass in, compared by reference. Your own dsy.log calls go to a debug point you switch on. Those calls ship to production; only the panel stays out, with a dynamic import behind a development check."
+    a: "No. debugsy sees only the components where you call useWhyDidYouUpdate or useRenderTracker, and only the values you pass in, compared with Object.is. Your own dsy.log calls go to a debug point you switch on. Those calls ship to production; only the panel stays out, with a dynamic import behind a development check."
 sources:
   - title: "React Developer Tools (react.dev)"
     url: "https://react.dev/learn/react-developer-tools"
@@ -70,6 +70,12 @@ sources:
   - title: "debugsy source and README (GitHub)"
     url: "https://github.com/n-uf/debugsy"
     checked: 2026-11-03
+  - title: "debugsy 26.12.0: package README"
+    url: "https://github.com/n-uf/debugsy/blob/v26.12.0/packages/debugsy/README.md"
+    checked: 2026-12-12
+  - title: "debugsy 26.12.0: changelog"
+    url: "https://github.com/n-uf/debugsy/blob/v26.12.0/packages/debugsy/CHANGELOG.md"
+    checked: 2026-12-12
 related:
   - /blog/react-logging-library
   - /use-cases/why-did-this-component-render
@@ -287,7 +293,7 @@ http://localhost:3000/?debug=basket,dependencies
 
 The panel's toggles (Basket, and Deps) and `window.debugsy.enable("basket")` work too, and are remembered in `localStorage`.
 
-Name your points in the URL rather than writing `?debug=all`. debugsy expands "all" to the points registered when it loads, which is before your `registerModule` call runs. In our jsdom run of 26.11.0, `?debug=all` logged the dependency entries and none of the `basket` ones.
+Name your points in the URL rather than writing `?debug=all`. debugsy expands "all" to the points registered when it loads, which is before your `registerModule` call runs. In our jsdom run of 26.12.0 on 2026-12-12, `?debug=all` logged the dependency entries and none of the `basket` ones.
 
 ### Read the log
 
@@ -297,20 +303,22 @@ In the same jsdom run, after the first two clicks, `window.debugsy.getLogs()` he
 basket        action: add
               {"type":"add","id":"mug","price":12}
 dependencies  🔄 [Cart] Dependencies changed:
-              {"items":{"from":[],"to":[{"id":"mug","price":12,"qty":1}]},"total":{"from":0,"to":12}}
+              {"component":"Cart","renders":1,"changes":{"items":{"from":[],"to":[{"id":"mug","price":12,"qty":1}],"verdict":"different"},"total":{"from":0,"to":12,"verdict":"different"}}}
 dependencies  📦 [Cart] items: object changed (#1) 🚀
 basket        action: coupon
               {"type":"coupon","code":"SPRING"}
 dependencies  🔄 [Cart] Dependencies changed:
-              {"coupon":{"from":null,"to":"SPRING"},"total":{"from":12,"to":10}}
+              {"component":"Cart","renders":1,"changes":{"coupon":{"from":null,"to":"SPRING","verdict":"different"},"total":{"from":12,"to":10,"verdict":"different"}}}
 dependencies  📦 [Cart] coupon: object changed (#1) 🚀
 ```
 
-The "Dependencies changed" entry carries the from and to value of every key that changed, and `(#1)` counts how many times that key has changed so far. A primitive like `total` gets its own line only at the verbose or debug level (the panel's Quiet / Normal / Verbose button), but it's in the summary entry's data either way. The 🚀 marker means debugsy still counts the app as starting up, and `📋 INIT` means a key changed again quickly during start-up. [Find what causes a re-render in React](/use-cases/why-did-this-component-render) explains both.
+The "Dependencies changed" entry's data is `{ component, renders, changes }`. Under `changes` it carries the from and to value of every key that changed, each with a `verdict` (`same`, `different` or `unknown`), so code that reads it with `getLogs()` uses `data.changes[key]`. `(#1)` counts how many times that key has changed so far. A primitive like `total` gets its own line only at the verbose or debug level (the panel's Quiet / Normal / Verbose button), but it's in the summary entry's data either way. The 🚀 marker means debugsy still counts the app as starting up, and `📋 INIT` means a key changed again quickly during start-up. [Find what causes a re-render in React](/use-cases/why-did-this-component-render) explains both.
 
 Don't trust the label on `coupon`. Going from `null` to a string shows as "object changed", because debugsy picks the label with `typeof` and `typeof null` is `"object"`. The data has the real values.
 
-Two more things come from the code. Checks are throttled, 100 ms by default: a render inside that window is skipped, and the next check compares against the last values it looked at, so two quick changes can arrive as one entry. And the first render after you switch the point on is only the baseline; changes show from the render after that.
+Two more things to know. Lines are written at most once per `throttleMs`, 100 ms by default, but every render is still compared with the one before it. Changes inside the window are held and joined into one line, from the value before the first change to the value after the last (`object changed (#6) in 2 renders`). And the first render after you switch the point on is only the baseline; changes show from the render after that.
+
+In a long log, the panel's Find field keeps the lines whose message, point name or tag contains the text you type (`Cart`, `basket`), and the All, Warnings and Errors control keeps a level and worse. It doesn't search the entries' data.
 
 An entry also keeps a reference to the object you pass, not a copy. State you replace, as the reducer above does, logs fine. If you mutate an array in place after logging it, the entry points at the changed array. Entries are copied to the browser console as well, and nothing is sent anywhere. The [logging library comparison](/blog/react-logging-library) covers that and the rest of debugsy's logger.
 
@@ -320,7 +328,7 @@ Look for a gap between the action and the change.
 
 An action with no change entry after it means the state wasn't replaced. [React's useState page](https://react.dev/reference/react/useState) says React ignores an update when the next state equals the previous one under `Object.is`, and that this usually happens when you change an object or array in state directly and pass it back. React skips the re-render, so neither hook gets to log. Copy instead: `setItems([...items, item])`. {{live:/blog/react-component-not-rerendering}}For nested objects, Sets, Maps and stores that change their own data, see the fixes for a [component that doesn't re-render](/blog/react-component-not-rerendering).{{/live}}
 
-One entry for two actions is batching, or the throttle above. Its `from` is the value at the previous check.
+One entry for two actions is batching, or the throttle above. Its `from` is the value before the first of them.
 
 If a change follows the wrong action and nothing you dispatched sits right above it, look for an effect or a store that sets the value. And if the value changes over and over with no clicks at all, it's a loop; this guide to [stopping a render loop](/blog/maximum-update-depth-exceeded) covers that. {{live:/blog/useeffect-infinite-loop}}When an effect sets that value each time round, see [why the effect won't stop](/blog/useeffect-infinite-loop).{{/live}}
 
