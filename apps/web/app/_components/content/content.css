@@ -191,6 +191,8 @@
   padding: 1px 5px;
   background: var(--g-inline-code);
   font: 0.86em var(--g-mono);
+  /* A long name breaks instead of widening the page on a phone. */
+  overflow-wrap: break-word;
 }
 .ct-prose pre {
   margin: 8px 0 20px;
