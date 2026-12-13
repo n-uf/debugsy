@@ -79,7 +79,7 @@ The two extra tools in the third-party category, `list_3p_developer_tools` and `
 
 ## Set up the Chrome DevTools MCP React tools
 
-The Chrome DevTools MCP React set-up has two halves: the server and a library in your page.
+Two halves: the server your client starts, and a library in your page.
 
 ### 1. Add Chrome DevTools MCP with the third-party category
 
@@ -128,7 +128,7 @@ boot();
 
 ### 4. Pass the pageId
 
-Chrome DevTools MCP 1.16.0 wants a `pageId` on every page tool. Without it our calls failed with `Input validation error: Invalid arguments for tool wait_for: pageId: Invalid input: expected number, received undefined`. `new_page` prints the id; ours was 2. React's tools are called through `execute_3p_developer_tool` with `pageId`, `toolName` and a JSON string of `params`.
+Chrome DevTools MCP 1.16.0 wants a `pageId` on every page tool. Without it our calls failed with `Input validation error: Invalid arguments for tool wait_for: pageId: Invalid input: expected number, received undefined`. `new_page` prints the id. React's tools are called through `execute_3p_developer_tool` with `pageId`, `toolName` and a JSON string of `params`.
 
 ## What we ran, and what we didn't
 
@@ -152,7 +152,7 @@ We used Vite 8.4.2 and React 19.3.1 and clicked the counter three times.
 
 ## What Chrome DevTools MCP sees on its own
 
-`take_snapshot` returns the accessibility tree: the heading, the textbox and 40 invoice buttons. The console held six messages after three clicks, none about renders (Vite, React's install-DevTools hint, a favicon 404, debugsy's start-up line, a form-field warning). `evaluate_script` can run code in the page and read what it holds, but it can't see why a component rendered.
+`take_snapshot` returns the accessibility tree: the heading, the textbox and 40 invoice buttons. The console held six messages after three clicks, none about renders (Vite, React's install hint, a favicon 404, debugsy's start-up line, a form-field warning). `evaluate_script` can run code in the page and read what it holds, but it can't see why a component rendered.
 
 ## What React's tools add
 
@@ -216,7 +216,7 @@ The verdict points at the fix: `options` is a new object equal by value, and `on
 +  const onSelect = useCallback((item) => setSelected(item), []);
 ```
 
-After the same three clicks, `renderDuration` was 1.0, 0.4 and 0.4 ms, against 7.2, 6.0 and 4.9 before, and `Memo(ResultList)` was gone from the commit's component list. `debugsy_why_rendered` now answered that no render of `ResultList` is recorded, the same words it uses for a component that isn't tracked, so read it with `debugsy_status` (point on, no entries) and the profiler. Typing "01" in the search box made it name only `items`. That's one dev-server run, not a benchmark. For when `useMemo` and `useCallback` are worth it at all, see how to [prevent re-renders in React](/blog/prevent-re-renders-react).
+After the same three clicks, `renderDuration` was 1.0, 0.4 and 0.4 ms, against 7.2, 6.0 and 4.9 before, and `Memo(ResultList)` was gone from the commit's component list. `debugsy_why_rendered` now answered that no render of `ResultList` is recorded, the same words it uses for a component that isn't tracked, so read it with `debugsy_status` (point on, no entries) and the profiler. That's one dev-server run, not a benchmark. If you only need to count renders, see how to check the [React render count](/use-cases/react-render-count) of a component. For when `useMemo` and `useCallback` are worth it at all, see how to [prevent re-renders in React](/blog/prevent-re-renders-react).
 
 ## What leaves your machine
 
