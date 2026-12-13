@@ -122,6 +122,12 @@ sources:
   - title: "React DevTools source: WhatChanged.js (\"Why did this render?\")"
     url: "https://raw.githubusercontent.com/facebook/react/main/packages/react-devtools-shared/src/devtools/views/Profiler/WhatChanged.js"
     checked: 2026-11-03
+  - title: "debugsy 26.12.0: package README"
+    url: "https://github.com/n-uf/debugsy/blob/v26.12.0/packages/debugsy/README.md"
+    checked: 2026-12-12
+  - title: "debugsy 26.12.0: changelog"
+    url: "https://github.com/n-uf/debugsy/blob/v26.12.0/packages/debugsy/CHANGELOG.md"
+    checked: 2026-12-12
 related:
   - /blog/react-debugging-tools
   - /use-cases/react-render-count
@@ -281,7 +287,7 @@ Start outside DevTools.
 
 The Components tab shows values as they are now, and the Profiler covers the session you recorded. A log of your own values that builds up while you use the page needs code in the page.
 
-debugsy is an in-process [React debug panel](/) by n-uf: a component you mount in your app that shows one ordered log of debug messages, render counts and dependency changes. Its `useWhyDidYouUpdate` hook compares each key of the object you pass with the previous render, by reference, and logs the keys that changed:
+debugsy is an in-process [React debug panel](/) by n-uf: a component you mount in your app that shows one ordered log of debug messages, render counts and dependency changes. Its `useWhyDidYouUpdate` hook compares each key of the object you pass with the previous render, with `Object.is`, and logs the keys that changed, saying `same value` when a new object or array equals the old one:
 
 ```tsx
 import { useWhyDidYouUpdate } from "@n-uf/debugsy/core";

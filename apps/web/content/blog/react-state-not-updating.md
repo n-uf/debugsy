@@ -47,6 +47,12 @@ sources:
   - title: "debugsy package README at v26.11.6 (GitHub)"
     url: "https://github.com/n-uf/debugsy/blob/v26.11.6/packages/debugsy/README.md"
     checked: 2026-11-29
+  - title: "debugsy 26.12.0: package README"
+    url: "https://github.com/n-uf/debugsy/blob/v26.12.0/packages/debugsy/README.md"
+    checked: 2026-12-12
+  - title: "debugsy 26.12.0: changelog"
+    url: "https://github.com/n-uf/debugsy/blob/v26.12.0/packages/debugsy/CHANGELOG.md"
+    checked: 2026-12-12
 related:
   - /use-cases/react-debug-state-changes
   - /blog/react-component-not-rerendering
@@ -191,20 +197,20 @@ export function CartButton() {
 }
 ```
 
-Mount `<DebugsyLook />` once from a client component, and press ⌘+D (Ctrl+D) to show the panel. Switch on your Basket point and the `dependencies` point (Deps in the panel), or load the page with `?debug=basket,dependencies`. One click then logged these two entries in our run, shown as point, message and data:
+Mount `<DebugsyLook />` once from a client component, and press ⌘+D (Ctrl+D) to show the panel. Switch on your Basket point and the `dependencies` point (Deps in the panel), or load the page with `?debug=basket,dependencies`. One click then logged these two entries in our run with debugsy 26.12.0 on 2026-12-12, shown as point, message and data (without the `tracking` field debugsy adds to each key):
 
 ```text
 basket        add clicked
               {"count":0,"nextCount":1}
 dependencies  🔄 [Cart] Dependencies changed:
-              {"count":{"from":0,"to":1}}
+              {"component":"Cart","renders":1,"changes":{"count":{"from":0,"to":1,"verdict":"different"}}}
 ```
 
-The first entry is what the handler held and what it asked for. The second is the hook's from and to, logged after the render.
+The first entry is what the handler held and what it asked for. The second is the hook's from and to, logged after the render, under `changes` in the entry's data (`data.changes.count`).
 
-In the same run, the first render added no entry, and with the `dependencies` point off only the `basket` line appeared. Setting the current value again added no change line. Not every render gets its own line, either: after a second click about 10 ms behind the first, no change line followed it, and the line for a later click read from 1 to 3. With clicks 300 ms apart, each had its own.
+In an earlier run with 26.11.6, the first render added no entry, and with the `dependencies` point off only the `basket` line appeared. Setting the current value again added no change line. That earlier run also lost a change: after a second click about 10 ms behind the first, no change line followed it, and the line for a later click read from 1 to 3. 26.12.0 doesn't lose it. A second click about 10 ms behind another got its own change line, `from` 2 `to` 3, written when the 100 ms window ended; clicks 300 ms apart each had theirs. If two changes of one key fall inside one window, they are joined into one line from the value before the first to the value after the last.
 
-The hook sees only the values you pass in. We also gave it an object: the same object on the next render logged nothing, and a new object with equal contents counted as a change. For other ways to find when and where a value changed, read how to [debug state changes in React](/use-cases/react-debug-state-changes). debugsy is independent and not affiliated with Meta or the React team.
+The hook sees only the values you pass in. We also gave it an object in the earlier run: the same object on the next render logged nothing, and a new object with equal contents counted as a change. In 26.12.0 that second case is marked `same value`, and a render where none of the passed values changed writes one line saying so (`Rendered with no passed value changed`) instead of nothing. For other ways to find when and where a value changed, read how to [debug state changes in React](/use-cases/react-debug-state-changes). debugsy is independent and not affiliated with Meta or the React team.
 
 ## When do you need an updater function?
 

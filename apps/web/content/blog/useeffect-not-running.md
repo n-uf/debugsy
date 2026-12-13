@@ -80,6 +80,9 @@ sources:
   - title: "debugsy README, package README and changelog at v26.11.6 (GitHub)"
     url: "https://github.com/n-uf/debugsy/tree/v26.11.6"
     checked: 2026-11-29
+  - title: "debugsy README and changelog at v26.12.0 (GitHub)"
+    url: "https://github.com/n-uf/debugsy/tree/v26.12.0"
+    checked: 2026-12-12
 related:
   - /blog/useeffect-dependency-array
   - /use-cases/useeffect-which-dependency-changed
@@ -314,7 +317,7 @@ export function TagList() {
 }
 ```
 
-The hook and your point log nothing until they're switched on, which the two `dsy.enable` calls do here. Remove those calls and the hook once you've found the cause. In our run, we clicked the broken button, then **Details**. The log's data listed `open` as changed and didn't mention `tags`, although the screen now showed the new tag. After the fixed button, we got:
+The hook and your point log nothing until they're switched on, which the two `dsy.enable` calls do here. Remove those calls and the hook once you've found the cause. In our run, we clicked the broken button, then **Details**. The entry's data (`data.changes`) listed `open` as changed and didn't mention `tags`, although the screen now showed the new tag. After the fixed button, we got:
 
 ```text
 🔄 [TagList] Dependencies changed:
@@ -322,7 +325,7 @@ The hook and your point log nothing until they're switched on, which the two `ds
 effect ran
 ```
 
-In our run the hook compared by reference: a new object with the same contents counted as a change, the same object kept from one render to the next didn't, and the array we pushed into never showed up.
+Our first run, with 26.11.6, showed the hook comparing by reference: a new object with the same contents counted as a change, the same object kept from one render to the next didn't, and the array we pushed into never showed up. We repeated the two clicks with 26.12.0 on 2026-12-12 and got the same lines as above. A copy of the array with equal contents is still reported, now with `same value` at the end of its line, and the pushed-into array still isn't.
 
 Read its silence carefully. When the component wasn't rendered, the hook logged nothing at all. Its lines don't say whether the effect ran, either: after **Details** it reported a change, and React still skipped the effect. That's why the snippet also logs from inside. The hook reports only the values you pass, in the components where you call it. debugsy is independent and not affiliated with Meta, the React team or Vercel.
 

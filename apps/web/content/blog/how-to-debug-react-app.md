@@ -110,6 +110,12 @@ sources:
   - title: "Build options: build.sourcemap (Vite)"
     url: "https://vite.dev/config/build-options"
     checked: 2026-11-03
+  - title: "debugsy 26.12.0: package README"
+    url: "https://github.com/n-uf/debugsy/blob/v26.12.0/packages/debugsy/README.md"
+    checked: 2026-12-12
+  - title: "debugsy 26.12.0: changelog"
+    url: "https://github.com/n-uf/debugsy/blob/v26.12.0/packages/debugsy/CHANGELOG.md"
+    checked: 2026-12-12
 related:
   - /blog/react-debugging-tools
   - /blog/maximum-update-depth-exceeded
@@ -240,15 +246,15 @@ function OrderList({ filters, onSelect }: Props) {
 }
 ```
 
-Turn on the panel's Deps toggle (⌘+D opens the panel, and a second press shows the full log), or run `window.debugsy.enable("dependencies")` in the console. From then on, each render that changes one of those keys adds lines like these to the log:
+Turn on the panel's Deps toggle (⌘+D opens the panel, and a second press shows the full log), or run `window.debugsy.enable("dependencies")` in the console. From then on, each render that changes one of those keys adds lines like these to the log (our jsdom run with 26.12.0 on 2026-12-12, with an inline `filters` object and an inline `onSelect`):
 
 ```text
 🔄 [OrderList] Dependencies changed:
-📦 [OrderList] filters: object changed (#1) 🚀
+📦 [OrderList] filters: object changed (#1), same value 🚀
 📝 [OrderList] onSelect: function changed (#1) (function → function) 🚀
 ```
 
-It compares each key with the previous render by reference, so a new object with the same contents counts as a change. It sees only the components where you call it and the values you pass, and it only logs: it doesn't stop a render or a loop. `(#1)` counts the changes to that key, and 🚀 marks the start-up phase; the page on [finding what causes a re-render](/use-cases/why-did-this-component-render) explains the marks.
+It compares each key with the previous render with `Object.is`, so a new object with the same contents counts as a change, and the line says `same value` when it does. It sees only the components where you call it and the values you pass, and it only logs: it doesn't stop a render or a loop. `(#1)` counts the changes to that key, and 🚀 marks the start-up phase; the page on [finding what causes a re-render](/use-cases/why-did-this-component-render) explains the marks.
 
 Install debugsy with `npm i @n-uf/debugsy`; the home page linked above has the mount steps. It doesn't remove itself from production builds, and a check around the mount doesn't keep it out: load the panel with a dynamic `import()` behind a development check. `useWhyDidYouUpdate` stays in the build, without the panel as long as you import it from `/core`.
 

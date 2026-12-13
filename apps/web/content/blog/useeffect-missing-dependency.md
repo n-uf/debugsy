@@ -62,6 +62,9 @@ sources:
   - title: "React Router: useNavigate"
     url: "https://reactrouter.com/api/hooks/useNavigate"
     checked: 2026-11-03
+  - title: "debugsy 26.12.0: package README"
+    url: "https://github.com/n-uf/debugsy/blob/v26.12.0/packages/debugsy/README.md"
+    checked: 2026-12-12
 related:
   - /blog/useeffect-dependency-array
   - /use-cases/useeffect-which-dependency-changed
@@ -305,7 +308,7 @@ react.dev's Pitfall box says that when dependencies don't match the code, there 
 
 ## Find which dependency keeps changing
 
-After you add the value, the effect may fire more often than you expect. To [check which useEffect dependency changed](/use-cases/useeffect-which-dependency-changed), a small hand-written hook works. debugsy is an in-process React debug panel, and its `useWhyDidYouUpdate` hook compares the values you pass with the previous render, key by key and by reference. It doesn't read your dependency array, so you pass the same values:
+After you add the value, the effect may fire more often than you expect. To [check which useEffect dependency changed](/use-cases/useeffect-which-dependency-changed), a small hand-written hook works. debugsy is an in-process React debug panel, and its `useWhyDidYouUpdate` hook compares the values you pass with the previous render, key by key with `Object.is`. It doesn't read your dependency array, so you pass the same values:
 
 ```tsx
 import { useWhyDidYouUpdate } from "@n-uf/debugsy/core";

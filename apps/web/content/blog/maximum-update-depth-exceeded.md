@@ -76,6 +76,12 @@ sources:
   - title: "React source: scripts/error-codes/codes.json (error 185 and 301 text)"
     url: "https://github.com/facebook/react/blob/main/scripts/error-codes/codes.json"
     checked: 2026-11-03
+  - title: "debugsy 26.12.0: package README"
+    url: "https://github.com/n-uf/debugsy/blob/v26.12.0/packages/debugsy/README.md"
+    checked: 2026-12-12
+  - title: "debugsy 26.12.0: changelog"
+    url: "https://github.com/n-uf/debugsy/blob/v26.12.0/packages/debugsy/CHANGELOG.md"
+    checked: 2026-12-12
 related:
   - /use-cases/why-did-this-component-render/
   - /
@@ -339,7 +345,6 @@ import { useRenderTracker, useWhyDidYouUpdate } from "@n-uf/debugsy/core";
 function Results({ filters, onChange }) {
   useWhyDidYouUpdate("Results", { filters, onChange });
   useRenderTracker("Results", {
-    trackRenders: true, // needed with the options form in 26.11
     renderThreshold: 20,
     onExcessiveRenders: (info) => {
       console.warn("Results render alert", info.renderCount, info.timeElapsed);
@@ -356,17 +361,19 @@ function Results({ filters, onChange }) {
 
 Both hooks do nothing until the `dependencies` debug point is on: flip the Deps toggle in the panel, or run `window.debugsy.enable("dependencies")` in the console. Mount `<DebugsyLook />` once near the app root. It stays hidden until you press ⌘+D.
 
-`useWhyDidYouUpdate` compares each key with the previous render by reference (`!==`), so a new `{ query: "a", limit: 20 }` counts as changed even when its contents are the same. For a loop that starts with the page, the log looks like this, with your own counts:
+`useWhyDidYouUpdate` compares each key with the previous render using `Object.is`, so a new `{ query: "a", limit: 20 }` counts as changed even when its contents are the same, and the line then ends in `same value`. We ran this `Results` and `Page` pair with debugsy 26.12.0 on 2026-12-12 in jsdom, with a cap in the parent that stopped the loop after 60 renders. For a loop that starts with the page, one of the lines in the log looked like this, with your own counts:
 
 ```
 🔄 [Results] Dependencies changed:
-📦 [Results] filters: object changed (#5) 🚀 📋 INIT
-📝 [Results] onChange: function changed (#5) (function → function) 🚀 📋 INIT
+📦 [Results] filters: object changed (#21) in 20 renders, same value 🚀 📋 INIT
+📝 [Results] onChange: function changed (#21) in 20 renders (function → function) 🚀 📋 INIT
 ```
 
-The first entry carries the from and to values for each key. `📋 INIT` marks a key that keeps changing while debugsy is still in its start-up phase, and `🚀` marks every line logged in that phase. Start-up ends five seconds after the last tracked change, and every change restarts that timer. So a loop that never pauses stays in start-up and keeps the `📋 INIT` mark. If the loop starts later, after five quiet seconds (say, on a click), the same lines end in ` ⚠️ FREQUENT` and are logged as warnings. A key's first change is never marked.
+The first entry carries the from and to values for each key, with a `verdict` (`same`, `different` or `unknown`), in `data.changes`. Here `filters` is equal by value every time (it is only recreated), while `onChange` is a different function every time. Both are new references to the effect's dependency array, so the effect runs again; memoizing both breaks the cycle. `📋 INIT` marks a key that keeps changing while debugsy is still in its start-up phase, and `🚀` marks every line logged in that phase. Start-up ends five seconds after the last tracked change, and every change restarts that timer. So a loop that never pauses stays in start-up and keeps the `📋 INIT` mark. If the loop starts later, after five quiet seconds (say, on a click), the same lines end in ` ⚠️ FREQUENT` and are logged as warnings. A key's first change is never marked.
 
-Logs are throttled to one per 100 ms by default, so a fast loop won't log every render, and the `#` number counts logged changes rather than renders. An optional third argument, `onFrequentChanges`, and the returned `{ changesCount, hasFrequentChanges, changeTypes, frequentChangeTypes }` give you the same answer in code.
+Lines are written at most once per 100 ms by default (`throttleMs`), so a fast loop doesn't write a line per render. No change is lost to that: every render is compared with the one before it, the changes inside the window are held and joined into one line, and the line says how many renders it stands for (`in 20 renders`). The `#` number counts changes. An optional third argument, `onFrequentChanges`, and the returned `{ changesCount, hasFrequentChanges, changeTypes, frequentChangeTypes }` give you the same answer in code.
+
+A loop writes a lot of lines. The panel's Find field keeps the ones whose message, point name or tag contains what you type (`Results`), and its level control can show only warnings, such as the render-rate alerts.
 
 `useRenderTracker` counts renders. When the count reaches `renderThreshold` (10 if you leave it out), it writes a warning, shows a short notice in the panel, calls `onExcessiveRenders` and starts counting again:
 

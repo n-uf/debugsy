@@ -53,6 +53,12 @@ sources:
   - title: "MDN: RequestInit"
     url: "https://developer.mozilla.org/en-US/docs/Web/API/RequestInit"
     checked: 2026-11-03
+  - title: "debugsy 26.12.0: package README"
+    url: "https://github.com/n-uf/debugsy/blob/v26.12.0/packages/debugsy/README.md"
+    checked: 2026-12-12
+  - title: "debugsy 26.12.0: changelog"
+    url: "https://github.com/n-uf/debugsy/blob/v26.12.0/packages/debugsy/CHANGELOG.md"
+    checked: 2026-12-12
 related:
   - /use-cases/useeffect-which-dependency-changed
   - /blog/useeffect-dependency-array
@@ -307,7 +313,7 @@ export function TodoList({ userId }: { userId: string }) {
 
 A call to a debug point that isn't switched on is dropped, so switch `todos` on in the panel (⌘+D shows it) and reload, or open the page with `?debug=todos`. A mount in Strict Mode then logs `effect setup`, `effect cleanup` and `effect setup`, each with the same `{ userId }`.
 
-`useWhyDidYouUpdate` adds the other half. After each render it compares the values you pass with the previous render's, by reference, and logs only what changed. Strict Mode's extra cycle re-runs the same render's effect with the same values, so it produces no change line; a real dependency change does. The hook does nothing until the `dependencies` point is on (the panel's Deps toggle, or `window.debugsy.enable("dependencies")`), and the first render after that is the baseline. For a string like `userId`, the default level writes the summary line `🔄 [TodoList] Dependencies changed:` with the values as its data. The Verbose level, set with the panel's level button, adds a line of its own:
+`useWhyDidYouUpdate` adds the other half. After each render it compares the values you pass with the previous render's, using `Object.is`, and logs only what changed. Strict Mode's extra cycle re-runs the same render's effect with the same values, so it produces no change line; a real dependency change does. The hook does nothing until the `dependencies` point is on (the panel's Deps toggle, or `window.debugsy.enable("dependencies")`), and the first render after that is the baseline. For a string like `userId`, the default level writes the summary line `🔄 [TodoList] Dependencies changed:` with the values as its data (under `changes`: `data.changes.userId`). The Verbose level, set with the panel's level button, adds a line of its own:
 
 ```text
 🔧 [TodoList] userId: string → string (#1) 🚀

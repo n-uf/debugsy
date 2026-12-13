@@ -53,6 +53,12 @@ sources:
   - title: "debugsy 26.11.6: changelog"
     url: "https://github.com/n-uf/debugsy/blob/v26.11.6/packages/debugsy/CHANGELOG.md"
     checked: 2026-11-29
+  - title: "debugsy 26.12.0: package README"
+    url: "https://github.com/n-uf/debugsy/blob/v26.12.0/packages/debugsy/README.md"
+    checked: 2026-12-12
+  - title: "debugsy 26.12.0: changelog"
+    url: "https://github.com/n-uf/debugsy/blob/v26.12.0/packages/debugsy/CHANGELOG.md"
+    checked: 2026-12-12
 related:
   - /blog/maximum-update-depth-exceeded
   - /use-cases/useeffect-which-dependency-changed
@@ -325,15 +331,16 @@ useRenderTracker("Orders", { renderThreshold: 20 });
 
 Mount `<DebugsyLook />` from a client component and press ⌘+D (Ctrl+D) to show it. Both hooks stay silent until the `dependencies` debug point is on: call `dsy.enable("dependencies")` in your code or, in development, run `window.debugsy.enable("dependencies")` in the browser console.
 
-We ran this with a stand-in request that took 150 ms. These are lines from that log:
+We ran this again with debugsy 26.12.0 on 2026-12-12, with a stand-in request that took 150 ms and returned the same two rows each time, and cut the loop off after 40 requests. These are lines from that log:
 
 ```text
-📦 [Orders] options: object changed (#26) 🚀 📋 INIT
-📦 [Orders] orders: object changed (#26) 🚀 📋 INIT
-⚠️ [Orders] Excessive render rate detected: 6.87 renders/sec (20 in 2913ms)
+📦 [Orders] options: object changed (#40), same value 🚀 📋 INIT
+📦 [Orders] orders: object changed (#40), same value 🚀 📋 INIT
+♻️ [Orders] Avoidable unless its own state or context changed: every changed value is equal by value
+⚠️ [Orders] Excessive render rate detected: 4.79 renders/sec (20 in 4179ms)
 ```
 
-`userId` didn't change, and a changed number wouldn't get a line of its own at this level anyway: in another run it showed up only in the data of the `🔄 Dependencies changed` entry. `orders` changes because each response is a new array. `options` is the one to fix: it's why the effect runs again. The hook compares by reference. In a separate run, keeping the same object logged nothing, while a new object with equal contents counted as a change. It sees the values you pass, not the effect's own array, so pass the same ones. The [walkthrough for an effect's dependencies](/use-cases/useeffect-which-dependency-changed) covers that setup in more detail.
+`userId` didn't change, and a changed number wouldn't get a line of its own at this level anyway: in another run it showed up only in the data of the `🔄 Dependencies changed` entry (`data.changes.userId`). `orders` is a new array on every response, and because the stand-in returns the same rows, debugsy marks it `same value` too (the very first change, from an empty array to the rows, isn't marked). `options` is the one to fix: it's why the effect runs again, and `orders` only changes because the effect sets it. The `♻️` line is the hook saying that, among the values you passed, nothing differs by content; it can't see the state update behind the render, which is why it says "unless". The hook compares with `Object.is`. In a second run with 26.12.0, `options` wrapped in `useMemo` logged one line for `orders` (the first response) and then stopped, with a single request. It sees the values you pass, not the effect's own array, so pass the same ones. The [walkthrough for an effect's dependencies](/use-cases/useeffect-which-dependency-changed) covers that setup in more detail.
 
 `📋 INIT` doesn't mean the loop is harmless. The changelog says `⚠️ FREQUENT` warnings come only after a start-up phase. Our loop never paused, and its lines still said `📋 INIT` when we last read the log, 11.5 seconds in. A loop that starts on a click can look the same. In one run the loop began after 7 idle seconds with nothing tracked before it, and its lines still said `📋 INIT`. They ended in `⚠️ FREQUENT` only in a run where one tracked change came before those quiet seconds. That matters at the Quiet level, which keeps only warnings. With `window.debugsy.deps.quiet()` in development, the same loop logged no change lines. The render warnings from `useRenderTracker` still came through, three by that point.
 

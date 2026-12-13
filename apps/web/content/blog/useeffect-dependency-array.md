@@ -62,6 +62,12 @@ sources:
   - title: "React: You Might Not Need an Effect"
     url: "https://react.dev/learn/you-might-not-need-an-effect"
     checked: 2026-11-03
+  - title: "debugsy 26.12.0: package README"
+    url: "https://github.com/n-uf/debugsy/blob/v26.12.0/packages/debugsy/README.md"
+    checked: 2026-12-12
+  - title: "debugsy 26.12.0: changelog"
+    url: "https://github.com/n-uf/debugsy/blob/v26.12.0/packages/debugsy/CHANGELOG.md"
+    checked: 2026-12-12
 related:
   - /use-cases/useeffect-which-dependency-changed
   - /blog/maximum-update-depth-exceeded
@@ -280,7 +286,7 @@ When an effect runs more often than you expect, React's useEffect page gives a c
 
 A hook can do the comparing for you. The use case on how to [check which useEffect dependency changed](/use-cases/useeffect-which-dependency-changed) has a hand-written one and the full debugsy walkthrough.
 
-debugsy is an in-process debug panel for React 19 apps. Its `useWhyDidYouUpdate` hook compares the values you pass with the previous render, key by key and by reference, and logs the ones that changed. It doesn't read the useEffect dependency array, so you pass the same values in:
+debugsy is an in-process debug panel for React 19 apps. Its `useWhyDidYouUpdate` hook compares the values you pass with the previous render, key by key with `Object.is`, and logs the ones that changed. It doesn't read the useEffect dependency array, so you pass the same values in:
 
 ```tsx
 import { useWhyDidYouUpdate } from "@n-uf/debugsy/core";
@@ -293,8 +299,11 @@ Mount `<DebugsyLook />` once near the app root. The hook does nothing until the 
 
 ```text
 🔄 [SearchEffect] Dependencies changed:
-📦 [SearchEffect] params: object changed (#3) 🚀 📋 INIT
+📦 [SearchEffect] params: object changed (#30) in 29 renders, same value 🚀 📋 INIT
+♻️ [SearchEffect] Avoidable unless its own state or context changed: every changed value is equal by value
 ```
+
+That is one line from our jsdom run with 26.12.0 on 2026-12-12, with the loop cut off after 40 renders; your counts will differ. `same value` says `params` is a new object with the same contents each time, and `in 29 renders` says one line stands for 29 renders, because lines are written at most once per 100 ms while every render is still compared. The `♻️` line follows when every changed value is equal by value. It's hedged on purpose: debugsy sees only what you pass in, and here the component's own state also changed.
 
 `🚀` marks lines logged during debugsy's start-up phase, and `📋 INIT` marks a key that keeps changing in that phase. Start-up ends five seconds after the last tracked change, so a loop that never pauses keeps both marks. debugsy warns; it never stops a loop, and it sees only the components where you call its hooks. If the changing dependency sets state, the [article on that error](/blog/maximum-update-depth-exceeded) has a checklist.
 
