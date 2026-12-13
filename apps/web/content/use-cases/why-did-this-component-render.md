@@ -11,7 +11,7 @@ takeaways:
   - "A React component renders again when its own state changes, when a parent renders, or when a context it reads changes."
   - "memo compares props, and hooks compare dependencies and context values, with Object.is, so a new object or function counts as a change even when its contents are the same."
   - "The React DevTools Profiler can record why each component rendered, but only for a session you record, and it doesn't show where the new value was created."
-  - "debugsy's useWhyDidYouUpdate logs which keys of an object you pass changed between renders. It sees only the values you pass in."
+  - "debugsy's useWhyDidYouUpdate logs which keys of an object you pass changed between renders, and says \"same value\" when a new object or array equals the old one. It sees only the values you pass in."
 faq:
   - q: "Why did my component render again?"
     a: "Its own or an ancestor's state was updated, or a context it reads got a different value. React's Render and Commit page names the state update as the trigger; by default React then renders every component nested inside the updated one. The useContext page adds that components reading a context re-render when the provider's value changes, compared with Object.is."
@@ -66,6 +66,12 @@ sources:
   - title: "React DevTools changelog (GitHub)"
     url: "https://raw.githubusercontent.com/facebook/react/main/packages/react-devtools/CHANGELOG.md"
     checked: 2026-11-03
+  - title: "debugsy 26.12.0: package README"
+    url: "https://github.com/n-uf/debugsy/blob/v26.12.0/packages/debugsy/README.md"
+    checked: 2026-12-12
+  - title: "debugsy 26.12.0: changelog"
+    url: "https://github.com/n-uf/debugsy/blob/v26.12.0/packages/debugsy/CHANGELOG.md"
+    checked: 2026-12-12
 related:
   - /
   - /blog/maximum-update-depth-exceeded/
@@ -165,23 +171,27 @@ The choice is kept in `localStorage` (`surface-debug-config`). In development, `
 
 ### Read the log
 
-After each render, the hook compares every key of the object you passed with the previous render, by reference (`!==`). A change looks like this:
+After each render, the hook compares every key of the object you passed with the previous render, with `Object.is` as React does. In our run with 26.12.0 on 2026-12-12 (a jsdom test; the page passed `errors: {}` and an inline `onSubmit`, and the user typed a third character), a change looked like this:
 
 ```text
 🔄 [CheckoutForm] Dependencies changed:
+📦 [CheckoutForm] errors: object changed (#3), same value
 📝 [CheckoutForm] onSubmit: function changed (#3) (function → function)
-📦 [CheckoutForm] errors: object changed (#2)
 ```
 
-The first line carries the from and to value of every changed key as data. The number in `(#3)` counts how many times that key has changed so far. A primitive gets its own line only at the verbose or debug level (the panel's Quiet / Normal / Verbose button). Logs are throttled, 100 ms by default: a render inside that window is skipped, and the next check compares against the last values it looked at.
+The first line carries the from and to value of every changed key as data, with a `verdict` for each: `same`, `different` or `unknown`. The data is `{ component, renders, changes }`, so a key's record is `data.changes[key]`. The number in `(#3)` counts how many times that key has changed so far. A primitive gets its own line only at the verbose or debug level (the panel's Quiet / Normal / Verbose button).
 
-A render where none of the keys changed writes nothing. If the form keeps rendering and the log stays quiet, the cause is a value you didn't pass in, the same "parent rendered" case the Profiler reports.
+`same value` means the new value equals the old one by content: `errors` was rebuilt as an empty object on every render, which is the kind of change you can fix. Arrays, plain objects, `Date`, `Map`, `Set` and React elements are compared by content, up to 10 levels; two different functions are always different. When every changed value is equal like this, one more line follows: `♻️ [CheckoutForm] Avoidable unless its own state or context changed: every changed value is equal by value`. It is never a verdict on the render, because debugsy sees only the values you pass. Pass state and context beside the props to have them named: `{ ...props, open, theme }`.
+
+Lines are written at most once per `throttleMs`, 100 ms by default, but every render is still compared with the one before it. Changes inside the window are held and joined into one line, such as `object changed (#6) in 2 renders`, written when the window ends.
+
+A render where none of the keys changed writes one line, tagged `no-prop-change`: `🔁 [CheckoutForm] Rendered with no passed value changed: own state, context or its parent`. At the Normal level only the first of a run is written. If the form keeps rendering and that is all you see, the cause is a value you didn't pass in, the same "parent rendered" case the Profiler reports.
 
 A key that keeps changing gets ` ⚠️ FREQUENT` at the end of its line, and the line is logged as a warning. That only happens after start-up. debugsy treats the app as starting up until 5 seconds pass with no tracked change; each tracked change restarts the 5 seconds. During start-up every key line ends with ` 🚀`, and a fast-changing key gets ` 📋 INIT` instead of the warning. So type a little, stop for five seconds, then type again. A loop that never pauses never leaves start-up, so it shows `📋 INIT`, not `⚠️ FREQUENT`.
 
 "Frequent" means the key changes often, not that it's a bug: `values` should change on every keystroke. The flag is useful on a key you didn't expect to change, like `onSubmit`.
 
-An optional third argument, `onFrequentChanges`, is called with `{ changesCount, hasFrequentChanges, changeTypes, frequentChangeTypes }` when a check finds frequent changes. The hook also returns the latest of that object.
+An optional third argument, `onFrequentChanges`, is called with `{ changesCount, hasFrequentChanges, changeTypes, frequentChangeTypes }` after a commit that finds frequent changes, at most once per `throttleMs` for each instance. The hook also returns the latest of that object, which follows every changed commit, not only the logged ones.
 
 The hook sees only the components where you call it and only the values you pass. It doesn't read React's internals or trace context on its own. To check a context, pass it in: `{ auth: useContext(AuthContext) }`. If a component re-renders in a loop until React gives up, the article on [maximum update depth exceeded](/blog/maximum-update-depth-exceeded/) covers that case.
 
@@ -253,7 +263,7 @@ const ShippingForm = memo(function ShippingForm({ onSubmit }: Props) {
 |---|---|---|---|---|
 | Runs | Browser extension or standalone app | Library that patches React in your app | Your component code | Panel in your app |
 | Setup | Install, tick the setting, record | Dev dependency, JSX `importSource` in Babel, `wdyr.js` as the first import | Paste, call per component | Install from npm, mount, call the hook, switch on Deps |
-| Shows | Props, state, hooks or context changed, or the parent rendered | Re-renders it flags as potentially avoidable | Changed keys you pass | From and to per key you pass, a counter, a frequent flag |
+| Shows | Props, state, hooks or context changed, or the parent rendered | Re-renders it flags as potentially avoidable | Changed keys you pass | From and to per key you pass, a same-value mark, a counter, a frequent flag |
 | React | Not stated on react.dev's DevTools page | Latest version tested with React 19 only; React 18 uses its v8 readme, 16 and 17 v7 | Whatever your app runs | 19 |
 | In production | Nothing in your code | README says never | Stays until deleted | Hook ships; load the panel with a dynamic import |
 
