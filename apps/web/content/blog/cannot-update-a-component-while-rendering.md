@@ -59,6 +59,12 @@ sources:
   - title: "debugsy 26.11.7: changelog"
     url: "https://github.com/n-uf/debugsy/blob/v26.11.7/packages/debugsy/CHANGELOG.md"
     checked: 2026-11-29
+  - title: "debugsy 26.12.0: package README (owner stack of captured warnings)"
+    url: "https://github.com/n-uf/debugsy/blob/v26.12.0/packages/debugsy/README.md"
+    checked: 2026-12-12
+  - title: "debugsy 26.12.0: changelog"
+    url: "https://github.com/n-uf/debugsy/blob/v26.12.0/packages/debugsy/CHANGELOG.md"
+    checked: 2026-12-12
 related:
   - /blog/too-many-re-renders
   - /blog/maximum-update-depth-exceeded
@@ -226,7 +232,7 @@ The entry's data holds both names, a count and React's full message. React's own
 
 A repeat with the same two names raises the count instead of adding an entry. React had printed the message once for `Cart` and didn't again, so the count stayed at 1 through more renders and a remount. When we sent the same arguments to `console.error` twice more ourselves, there was still one entry, now ending in `(×3)`.
 
-React's message and its stack are still what find the bad call. debugsy decodes the names and groups repeats, and our entry held no stack. Capture is development only: our `NODE_ENV=production` run logged no entry, while the same script in development logged one. The prop form, `<DebugsyLook captureReactWarnings />`, captures only while the panel is mounted. In our runs it caught the warning when the page rendered after the panel, even when an effect showed the page right after mount. It missed it when the panel and the broken page mounted in the same render, and since React didn't print the message again, later renders added no entry. That's why the snippet calls `captureReactWarnings(true)` at the top of the module.
+React's message and its stack are still what find the bad call. debugsy decodes the names and groups repeats, and with 26.11.7 our entry held no stack. Since 26.12.0 the entry's data has an `ownerStack` field where React gives one in development: the components that created the one concerned. In a jsdom run of the broken `Cart` with 26.12.0 on 2026-12-12 it read `at CheckoutPage`, the component that rendered `Cart`; the same entry kept `kind`, both names and React's full message. That shows which components led to the warning, not the line of the bad call. Capture is development only: our `NODE_ENV=production` run logged no entry, while the same script in development logged one. The prop form, `<DebugsyLook captureReactWarnings />`, captures only while the panel is mounted. In our runs it caught the warning when the page rendered after the panel, even when an effect showed the page right after mount. It missed it when the panel and the broken page mounted in the same render, and since React didn't print the message again, later renders added no entry. That's why the snippet calls `captureReactWarnings(true)` at the top of the module.
 
 debugsy also helps with the next question, why the new effect runs again. `useWhyDidYouUpdate` logs which of the values you pass it changed between renders. We passed `total` and `onTotal`, switched its point on with `dsy.enable("dependencies")`, and with the inline callback it listed `onTotal` as a changed function each time the parent rendered again. `total` got no line. Install debugsy with `npm i @n-uf/debugsy`. It needs React 19. The snippet above imports the panel statically, so it ships in a production build. To keep it out, import `captureReactWarnings` from `@n-uf/debugsy/core` and load `DebugsyLook` with a dynamic `import()` behind a development check. debugsy is independent and not affiliated with Meta or the React team.
 
