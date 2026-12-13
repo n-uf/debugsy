@@ -297,7 +297,7 @@ Name your points in the URL rather than writing `?debug=all`. debugsy expands "a
 
 ### Read the log
 
-In the same jsdom run, after the first two clicks, `window.debugsy.getLogs()` held these entries, in order, trimmed to point, message and data (without the `tracking` field debugsy adds to each key).
+With the two points named in the URL, after the first two clicks, `window.debugsy.getLogs()` held these entries, in order, trimmed to point, message and data (without the `tracking` field debugsy adds to each key).
 
 ```text
 basket        action: add
