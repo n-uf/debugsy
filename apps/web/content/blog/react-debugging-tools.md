@@ -92,6 +92,12 @@ sources:
   - title: "reactotron-react-js on npm (registry data: licence)"
     url: "https://registry.npmjs.org/reactotron-react-js/latest"
     checked: 2026-11-03
+  - title: "debugsy 26.12.0: package README"
+    url: "https://github.com/n-uf/debugsy/blob/v26.12.0/packages/debugsy/README.md"
+    checked: 2026-12-12
+  - title: "debugsy 26.12.0: changelog"
+    url: "https://github.com/n-uf/debugsy/blob/v26.12.0/packages/debugsy/CHANGELOG.md"
+    checked: 2026-12-12
 related:
   - /blog/why-did-you-render-alternative
   - /use-cases/react-render-count
@@ -217,7 +223,7 @@ function CheckoutForm({ values, errors, onSubmit }: Props) {
 
 A debug point is a named log channel with a bare key like `session`; the module only groups points in the panel. Use `dsy` anywhere, `useDebugsy()` inside components and `window.debugsy` in the browser console. The levels are `.log`, `.warn`, `.error` and `.critical`, plus `.time` and `.timeEnd`. A message sent to a point that's switched off is dropped, so switch points on in the panel or with `window.debugsy.enable(...)`.
 
-`useWhyDidYouUpdate` compares each key of the object you pass with the previous render, by reference, and logs the keys that changed. `useRenderTracker` counts renders (more on [counting renders in React](/use-cases/react-render-count)) and warns when the count reaches a threshold; with the options form, version 26.11 needs `trackRenders: true`. Neither does anything until the `dependencies` debug point is on: the Deps toggle in the panel. The panel starts hidden. ⌘+D opens it, ⌘+K clears the log, Esc closes it. If a component loops until React throws, the guide to [this React error](/blog/maximum-update-depth-exceeded) shows how the two hooks help find it.
+`useWhyDidYouUpdate` compares each key of the object you pass with the previous render, with `Object.is`, and logs the keys that changed, marking a new object or array that equals the old one as `same value`. `useRenderTracker` counts renders (more on [counting renders in React](/use-cases/react-render-count)) and warns when the count reaches a threshold. Neither does anything until the `dependencies` debug point is on: the Deps toggle in the panel. The panel starts hidden. ⌘+D opens it, ⌘+K clears the log, Esc closes it, and its Find field and level control (All, Warnings, Errors) narrow a long log. If a component loops until React throws, the guide to [this React error](/blog/maximum-update-depth-exceeded) shows how the two hooks help find it.
 
 What it doesn't do:
 
@@ -225,7 +231,7 @@ What it doesn't do:
 - It sees only the components where you call its hooks, and only the values you pass in. It doesn't patch React, read React's internals or trace context changes on its own.
 - It doesn't stop a render loop. `useRenderTracker` warns and calls your callback.
 - It needs React 19. No React Native, no React 18.
-- It doesn't remove itself from production builds, and a check around the mount doesn't help: a static import still leaves the panel in the build. Load it with a dynamic `import()` behind a development check. Its hooks and `dsy` ship too, so import them from `@n-uf/debugsy/core`: 17 to 18 KB (gzip) in our builds, against 35 to 48 KB from the root entry, which includes the panel (debugsy 26.11.7; Vite 8.4.2, and Next.js 16.5.1 with Turbopack and webpack).
+- It doesn't remove itself from production builds, and a check around the mount doesn't help: a static import still leaves the panel in the build, adding 31 to 57 KB (gzip). Load it with a dynamic `import()` behind a development check. Its hooks and `dsy` ship too, so import them from `@n-uf/debugsy/core`: 19 to 20 KB (gzip), against 37 to 52 KB from the root entry, which includes the panel. Those are the package README's figures for debugsy 26.12.0, measured over the same app without debugsy in Vite and in Next.js (Turbopack and webpack).
 - It makes no network requests and sends no telemetry. Settings live in `localStorage`. It isn't a remote logger.
 
 Install debugsy with `npm i @n-uf/debugsy`. The licence is PolyForm Perimeter 1.0.1: the source is public and any use is allowed except providing others a product that competes with debugsy. It isn't MIT, and no price is published. The mount steps are on the [home page](/).

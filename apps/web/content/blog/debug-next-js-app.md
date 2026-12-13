@@ -68,6 +68,12 @@ sources:
   - title: "StrictMode (react.dev)"
     url: "https://react.dev/reference/react/StrictMode"
     checked: 2026-11-03
+  - title: "debugsy 26.12.0: package README"
+    url: "https://github.com/n-uf/debugsy/blob/v26.12.0/packages/debugsy/README.md"
+    checked: 2026-12-12
+  - title: "debugsy 26.12.0: changelog"
+    url: "https://github.com/n-uf/debugsy/blob/v26.12.0/packages/debugsy/CHANGELOG.md"
+    checked: 2026-12-12
 related:
   - /blog/how-to-debug-react-app
   - /blog/react-debugging-tools
@@ -286,7 +292,7 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
 }
 ```
 
-debugsy doesn't remove itself from production builds, and a check around `<DebugsyLook />` doesn't keep it out either: with a static `import { DebugsyLook } from "@n-uf/debugsy"` at the top of the layout, the package's modules stay in the build whatever the check says. In our builds (Next.js 16.5.1, debugsy 26.11.7), that static import plus a check added about 54 KB (gzip) to the JavaScript the page downloads with Turbopack, while webpack emitted it as a chunk the page never requested. The `await import()` layout above added nothing in either bundler.
+debugsy doesn't remove itself from production builds, and a check around `<DebugsyLook />` doesn't keep it out either: with a static `import { DebugsyLook } from "@n-uf/debugsy"` at the top of the layout, the package's modules stay in the build whatever the check says. In our builds (Next.js 16.5.1, debugsy 26.12.0, 2026-12-12), that static import plus a check added 56,835 bytes (gzip level 9) to the JavaScript the home page requests with Turbopack, while webpack emitted it as a chunk the page never requested. The package README gives 31 to 57 KB across Vite and Next.js. The `await import()` layout above added nothing in either bundler.
 
 If the panel has to be rendered from a Client Component, load it with `React.lazy` behind the same kind of check:
 
@@ -308,7 +314,7 @@ export const DevPanel = () => (
 );
 ```
 
-The panel starts hidden: ⌘+D (Ctrl+D on Windows and Linux) opens it, a second press shows the full log, ⌘+K or Ctrl+K clears the log and Esc closes it.
+The panel starts hidden: ⌘+D (Ctrl+D on Windows and Linux) opens it, a second press shows the full log, ⌘+K or Ctrl+K clears the log and Esc closes it. In the panel, a Find field and a level control (All, Warnings, Errors) narrow a long list.
 
 Then log from the component you're chasing:
 
@@ -338,13 +344,13 @@ export function CartSummary({ items, coupon }: { items: string[]; coupon: string
 }
 ```
 
-A call to a debug point that isn't switched on is dropped. Switch `totals` on with the panel's toggles, `window.debugsy.enable("totals")` in the browser console or `?debug=totals` in the URL. `useWhyDidYouUpdate` needs the `dependencies` point: the panel's Deps toggle, or `window.debugsy.enable("dependencies")`. It compares each key you pass with the previous render by reference and logs the ones that changed; the page on [finding what causes a re-render](/use-cases/why-did-this-component-render) explains the log lines.
+A call to a debug point that isn't switched on is dropped. Switch `totals` on with the panel's toggles, `window.debugsy.enable("totals")` in the browser console or `?debug=totals` in the URL. `useWhyDidYouUpdate` needs the `dependencies` point: the panel's Deps toggle, or `window.debugsy.enable("dependencies")`. It compares each key you pass with the previous render with `Object.is` and logs the ones that changed, saying `same value` when a new object or array equals the old one; the page on [finding what causes a re-render](/use-cases/why-did-this-component-render) explains the log lines.
 
 The log call sits in an effect on purpose. debugsy reads the URL parameter and `localStorage` only where `window` exists, so on the server every point is off, and a `dsy.log` in the component body would be dropped during the server render. If the effect fires more often than you expect, see how to check [which dependency changed](/use-cases/useeffect-which-dependency-changed).
 
 ### Hooks and `dsy` ship to production too
 
-The check around the panel doesn't cover `useWhyDidYouUpdate`, `useRenderTracker` or `dsy`. You call them inside your components, so they run in production as well. The example above imports from `@n-uf/debugsy/core`, the entry without the panel, because the root entry pulls the panel back in: in our builds `dsy` and the two hooks together added 17 to 18 KB (gzip) from `/core`, against 35 to 48 KB from the root entry. That was measured with Next.js 16.5.1 (Turbopack and webpack) and Vite 8.4.2.
+The check around the panel doesn't cover `useWhyDidYouUpdate`, `useRenderTracker` or `dsy`. You call them inside your components, so they run in production as well. The example above imports from `@n-uf/debugsy/core`, the entry without the panel, because the root entry pulls the panel back in: the package README for 26.12.0 gives 19 to 20 KB (gzip) for `dsy` and the hooks from `/core`, against 37 to 52 KB from the root entry, measured in Vite and in Next.js (Turbopack and webpack). In our own Next.js 16.5.1 build of the `CartSummary` example below, importing from `/core` added 17,844 bytes with Turbopack and 18,584 bytes with webpack.
 
 To leave them out of the production build entirely, alias the package to a stub that has the same names and does nothing. Only a production build uses the alias, so development still gets the real thing:
 
@@ -385,7 +391,7 @@ export default (phase) => {
 
 If you already have a Next.js config, merge these keys into it and return your own settings in both cases.
 
-We built the layout and the `CartSummary` example above together, with the alias on. In Next.js 16.5.1 with Turbopack and webpack, the build's client JavaScript grew by about 55 bytes (gzip) over the same page without debugsy, against about 16 KB for the same page importing from `/core` without the alias (it doesn't use `useRenderTracker`). The stub has to export every name your app imports from debugsy, with the shape your code reads; anything else you import, such as `captureReactWarnings`, needs a line of its own. A missing name fails the Turbopack build, and webpack only warns, then fails when it prerenders. TypeScript still reads the real types, so there's nothing to stub there. In Vite, the same idea is `resolve.alias` in `vite.config.ts`, applied only when `mode === "production"`, with a regular expression that matches both `@n-uf/debugsy` and `@n-uf/debugsy/core`.
+We built the layout and the `CartSummary` example above together, with the alias on. We measured it again with debugsy 26.12.0 on 2026-12-12, in a scratch Next.js 16.5.1 app, as the gzip level 9 size of the JavaScript files the home page requests, against the same page without debugsy. With the alias, Turbopack grew by 37 bytes and webpack by 33 bytes. The same page importing from `/core` without the alias grew by 17,844 bytes (Turbopack) and 18,584 bytes (webpack); it doesn't use `useRenderTracker`. The stub has to export every name your app imports from debugsy, with the shape your code reads; anything else you import, such as `captureReactWarnings`, needs a line of its own. A missing name fails the Turbopack build, and webpack only warns, then fails when it prerenders. TypeScript still reads the real types, so there's nothing to stub there. In Vite, the same idea is `resolve.alias` in `vite.config.ts`, applied only when `mode === "production"`, with a regular expression that matches both `@n-uf/debugsy` and `@n-uf/debugsy/core`.
 
 debugsy makes no network requests and keeps its settings in `localStorage`. It sees only the components where you call its hooks, and only the values you pass in. For plain logging in the browser, here's [how logging libraries for React compare](/blog/react-logging-library).
 
