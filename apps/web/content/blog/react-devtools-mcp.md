@@ -1,6 +1,6 @@
 ---
 title: "React DevTools MCP: let a coding agent see re-renders"
-description: "React DevTools MCP gives a coding agent your component tree and profiler. Set-up that worked on React 19.3.1, what it costs, and what it can't tell."
+description: "React DevTools MCP gives a coding agent your component tree and profiler. Setup that worked on React 19.3.1, what it costs, and what it can't tell."
 h1: "React DevTools MCP: let a coding agent see re-renders"
 mainKeyword: "react devtools mcp"
 kind: how-to
@@ -63,16 +63,18 @@ related:
   - /blog/prevent-re-renders-react
 ---
 
-React DevTools MCP is Chrome DevTools MCP plus `react-devtools-cdt-mcp`, a package from the React repository that registers 12 React tools with it. A coding agent can then read your component tree, props, hooks and source locations, and record a profile. It can't learn why a component rendered: none of the 12 tools says so. Below: the set-up that worked, what the tools answered, what that costs and where your data goes.
+React DevTools MCP is Chrome DevTools MCP plus `react-devtools-cdt-mcp`, a package from the React repository that registers 12 React tools with it. A coding agent can then read your component tree, props, hooks and source locations, and record a profile. It can't learn why a component rendered: none of the 12 tools says so. Below: the setup that worked, what the tools answered, what that costs and where your data goes.
 
-If you searched for react devtools cdt mcp, that's the package. The browser extension is a separate tool: see [how to use React DevTools](/blog/how-to-use-react-devtools).
+MCP (Model Context Protocol) is how a coding agent such as Claude Code or Cursor calls tools outside itself. Chrome DevTools MCP is the Chrome team's MCP server that lets the agent drive a Chrome tab.
+
+The package is `react-devtools-cdt-mcp`. The React DevTools browser extension is a separate tool: see [how to use React DevTools](/blog/how-to-use-react-devtools).
 
 ## What does React DevTools MCP give an agent?
 
 | Piece | Where it runs | What it adds |
 |---|---|---|
 | Chrome DevTools MCP 1.16.0 | Started by your agent's client | 37 tools for driving Chrome, 39 with the third-party category |
-| `react-devtools-cdt-mcp` 0.1.0 | Your page, development only | 12 `react_*` tools |
+| `react-devtools-cdt-mcp` 0.1.0 | Your page, in development builds | 12 `react_*` tools |
 | debugsy 26.12.0 (optional) | Your page, development only | 3 `debugsy_*` tools |
 
 The two extra tools in the third-party category, `list_3p_developer_tools` and `execute_3p_developer_tool`, are how a page offers tools of its own. The package's README says plainly that it is not an MCP server.
@@ -89,7 +91,7 @@ Claude Code's docs give the syntax `claude mcp add [options] <name> -- <command>
 claude mcp add chrome-devtools --scope project -- npx -y chrome-devtools-mcp@1.16.0 --categoryExperimentalThirdParty=true --no-usage-statistics
 ```
 
-We didn't run this command, because it writes to your Claude Code config; we started the same server with the same flags from a script. We pin the version we tried; Chrome's page uses `@latest`.
+We didn't run this command, because it writes to your Claude Code config. Our script started the installed 1.16.0 directly with `node`, headless, with these flags plus `--isolated` and `--no-performance-crux`. We pin the version we tried; Chrome's page uses `@latest`.
 
 For Cursor, Chrome's client page says to open Cursor Settings, then MCP, then New MCP Server, and use its standard config: the JSON below, with the category flag from Chrome's configuration page added. We didn't open Cursor.
 
@@ -125,6 +127,8 @@ async function boot() {
 }
 boot();
 ```
+
+This loads the package in every build; react.dev says to include it only in development builds (see what leaves your machine, below).
 
 ### 4. Pass the pageId
 
@@ -168,12 +172,12 @@ That's a lead, not an explanation: in the first commit the list takes most of th
 |---|---|---|---|
 | Which components exist? | DOM only | Tree and props | No |
 | Where did the time go? | No | Profiler | No |
-| Why did a component render? | No | No | Yes, for components with the hook |
+| Why did a component render? | Only through debugsy's console lines, below | No | Yes, for components with the hook |
 | What did the app log? | Console tools | No | `debugsy_read_log` |
 
 ## Where debugsy comes in
 
-debugsy is an in-process [React debug panel](/) by n-uf. Since 26.12.0 it has an experimental option for agents, off by default and development only. [Its README](https://github.com/n-uf/debugsy/blob/v26.12.0/packages/debugsy/README.md) says it may change or go in any release, because Chrome's tools are experimental. `exposeToAgents(true)`, called before the first render, adds three read-only tools: `debugsy_why_rendered`, `debugsy_read_log` and `debugsy_status`.
+debugsy is an in-process [React debug panel](/) by n-uf. Since 26.12.0 it has an experimental option for agents, off by default and development only. [Its README](https://github.com/n-uf/debugsy/blob/v26.12.0/packages/debugsy/README.md) says it may change or go in any release, because Chrome DevTools MCP's page tools are experimental. `exposeToAgents(true)`, called in the entry file, as above, adds three read-only tools: `debugsy_why_rendered`, `debugsy_read_log` and `debugsy_status`.
 
 You have to add the hook to a component first, as our app does, with debugsy's `dependencies` point on (we used `?debug=dependencies` in the URL). It compares from the component's second render. So when you don't know which component misbehaves, start with React's tools: the profiler tells you where to put the hook.
 
@@ -184,6 +188,7 @@ After three clicks, `debugsy_why_rendered` with `{"component":"ResultList"}` ans
   "component": "ResultList",
   "records": [
     {
+      "time": "2026-12-13T02:46:39.869Z",
       "why": "ResultList rendered with 2 passed values changed: options (new object, equal by value), onSelect (new function).",
       "renders": 1,
       "changes": {
@@ -234,7 +239,7 @@ Nothing is redacted in any of them. debugsy's README says in bold not to log sec
 
 So use fake or test data on any page an agent opens, and leave the category flag off when you don't need it. debugsy's agent access is off by default, and `exposeToAgents(false)` switches it off again.
 
-In a production build, debugsy's tools aren't there: `exposeToAgents` does nothing in a production build, and the built files held no `debugsy_` string. Two things still ship. `useWhyDidYouUpdate` keeps printing to the console when the URL has `?debug=dependencies`, with the values and the secret, so guard it; the README describes a stub alias, and with it nothing was logged in our run. And `react-devtools-cdt-mcp/register`, if imported unconditionally, ships and answers: 17.7 KB gzipped in our app, with minified names and `null` timings.
+In a production build, debugsy's tools aren't there: `exposeToAgents` does nothing, and the built files held no `debugsy_` string. Two things still ship. `useWhyDidYouUpdate` keeps printing to the console whenever its `dependencies` point is on (for example with `?debug=dependencies` in the URL), values and the fake secret included, so guard it; the README describes a stub alias, and with it nothing was logged in our run. And `react-devtools-cdt-mcp/register`, if imported unconditionally, ships and answers: 17.7 KB gzipped in our app, with minified names and `null` timings.
 
 ## What does it cost?
 
@@ -253,10 +258,10 @@ The fixed costs dominate: the tool definitions (37.1 KB with the category on), a
 
 ## Limits and status of React DevTools MCP
 
-- **Experimental.** react.dev says the package is built on an experimental API in Chrome DevTools MCP, and that its tools and output may change between releases. The package README asks for Chrome DevTools MCP 1.3.0 or newer. Chrome's blog (June 18, 2026) says version 0.25.0, which doesn't match npm's numbering. We tried 1.16.0.
+- **Experimental.** react.dev says the package is built on an experimental API in Chrome DevTools MCP, and that its tools and output may change between releases. The package README asks for Chrome DevTools MCP 1.3.0 or newer. Chrome's blog (June 18, 2026) says the feature is in Chrome DevTools for agents starting with version 0.25.0. We tried 1.16.0.
 - **React versions.** react.dev's Experimental badge says the feature is in the latest Experimental version. Stable React 19.3.1 and 19.3.0-experimental-b5cdbc46-20261210 gave the same tools and values.
 - **Development only.** react.dev says the data exists only in development builds and that the package slows your app.
-- **Not tested:** a real agent, `claude mcp add`, Cursor, Windows, loading the package after React, Next.js, Storybook, other Chrome DevTools MCP versions, apps beyond 40 rows.
+- **Not tested:** a real agent, `npx` as clients start it, a visible (headed) Chrome, `claude mcp add`, Cursor, Windows, loading the package after React, Next.js, Storybook, other Chrome DevTools MCP versions, apps beyond 40 rows.
 
 Install debugsy with `npm i @n-uf/debugsy`; it needs React 19 and is source-available under PolyForm Perimeter 1.0.1. For other tools, see [debugging tools for React](/blog/react-debugging-tools); for the hook on its own, how to [find what causes a re-render in React](/use-cases/why-did-this-component-render).
 
