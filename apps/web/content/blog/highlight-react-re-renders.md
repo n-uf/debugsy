@@ -13,7 +13,7 @@ takeaways:
   - "A render is React calling your component, and React changes DOM nodes only where the result differs. In our run, a child rendered five times with no DOM change."
   - "Setting state to an identical value, or mutating an array and setting it again, is skipped or ignored by React, so check that a render happened before blaming the highlighter."
   - "React Performance tracks put component render durations on the browser's Performance panel. react.dev says they work only in development and profiling builds."
-  - "In development, debugsy 26.11.7 outlines components that carry its ref, labelled with a render count. With useWhyDidYouUpdate under the same name, the label adds changed props; since 26.12.0, a new object with equal contents is marked \"same value\"."
+  - "In development, debugsy outlines components that carry its ref, labelled with a render count. With useWhyDidYouUpdate under the same name, the label adds changed props; a new object with equal contents is marked \"same value\"."
 faq:
   - q: "Does a highlighted re-render mean the DOM changed?"
     a: "Don't assume it does. The setting's label is about components rendering, and react.dev defines rendering as React calling your components. React changes DOM nodes only where the new result differs from the last one. To check what the browser repainted, Chrome has a separate option on its Rendering tab, called paint flashing."
@@ -253,9 +253,9 @@ const PriceTag = memo(function PriceTag({ amount, format }: Props) {
 });
 ```
 
-Put `highlightRef` on the component's element. Each committed render flashes an outline there with that instance's render count. With `useWhyDidYouUpdate` under the same name, the label also names the changed props, as in the README's `Card ×7 · onClick, items`.
+Put `highlightRef` on the component's element. Each committed render flashes an outline there with that instance's render count. With `useWhyDidYouUpdate` under the same name, the label also names the changed props, as in the README's `Card ×7 · items (same value), onClick`.
 
-With the broken parent, our run's label read `PriceTag ×1` at mount, then `×2 · format` through `×4 · format` over three input events, with no DOM change on `<b>`. With 26.12.0 (run 2026-12-12) the same labels read `PriceTag ×2 · format (same value)` through `×4`: `(same value)` marks a prop that is a new object equal to the old one by content. With `USD`, no new label followed the mount. The label named `format` with the `dependencies` debug point off and no panel mounted. We read the labels from the DOM in happy-dom, which does no layout, so we gave elements a made-up size; we didn't try a browser. `highlightRenders(false)` or the panel's **Flash** word turns highlights off.
+With the broken parent, our run's label read `PriceTag ×1` at mount, then `×2 · format` through `×4 · format` over three input events, with no DOM change on `<b>`. With 26.12.0 (run 2026-12-12) the same labels read `PriceTag ×2 · format (same value)` through `×4`: `(same value)` marks a prop that is a new object equal to the old one by content. With `USD`, no new label followed the mount. The label named `format` with the `dependencies` debug point off and no panel mounted. We read the labels from the DOM in happy-dom (26.11.7) and jsdom (26.12.0); neither does layout, so we gave elements a made-up size; we didn't try a browser. `highlightRenders(false)` or the panel's **Flash** word turns highlights off.
 
 With the extension, the DevTools setting needs no code change, so it's the simpler first look. debugsy needs `useRenderTracker` and the ref in each component you choose; without the ref there's no outline, and the label can't name a prop you didn't pass to `useWhyDidYouUpdate`. Changed props are matched by component name, so same-named instances that render together share them: when one of three `Row`s changed, all three labels named its prop. The highlight is development only: our production-build run made no highlight layer.
 
@@ -272,7 +272,7 @@ For a changed prop's from and to values, switch on the `dependencies` debug poin
 ♻️ [PriceTag] Avoidable unless its own state or context changed: every changed value is equal by value
 ```
 
-`amount` isn't listed because it stayed 49. `format` is listed although its contents matched each time: the object was new, and the line now says so. The `♻️` line is there because every changed value is equal by content; it says "unless" because debugsy can't see state or context. The mount wrote no change line. With the constant `USD`, nothing was logged. In the same run, the labels named `format` with the `dependencies` point off too, though nothing was written to the log.
+`amount` isn't listed because it stayed 49. `format` is listed although its contents matched each time: the object was new, and the line now says so. The `♻️` line is there because every changed value is equal by content; it says "unless" because debugsy can't see state or context. The mount wrote no change line. With the constant `USD`, nothing was logged.
 
 Install debugsy with `npm i @n-uf/debugsy`. It needs React 19. Mount `<DebugsyLook />` from a client component, press ⌘+D (Ctrl+D) to show the panel, and switch the point on with `dsy.enable("dependencies")` in code; in development you can also run `window.debugsy.enable("dependencies")` in the console. To keep the panel out of production builds, load it with a dynamic `import()` behind a development check; a static import leaves the panel in the build even when the mount is guarded. The hooks still ship; keep them on the `/core` import shown above, because the root entry brings the panel with it. For other ways to get this answer, including DevTools alone, see how to [find what causes a re-render in React](/use-cases/why-did-this-component-render).
 

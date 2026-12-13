@@ -194,10 +194,11 @@ function CheckoutForm({ values, errors, onSubmit }: Props) {
 }
 ```
 
-After each render it compares every key of the object you pass with the previous render, with `Object.is`, and logs the keys that changed. When a changed value equals the old one by content, the line says `same value`. This is from a jsdom run with debugsy 26.12.0 on 2026-12-12, where the parent passed `errors: {}` and an inline `onSubmit`:
+After each render it compares every key of the object you pass with the previous render, with `Object.is`, and logs the keys that changed. When a changed value equals the old one by content, the line says `same value`. This is from a jsdom run with debugsy 26.12.0 on 2026-12-12, where the parent passed `values: { name }`, `errors: {}` and an inline `onSubmit`, and the third change to `name` logged:
 
 ```text
 🔄 [CheckoutForm] Dependencies changed:
+📦 [CheckoutForm] values: object changed (#3)
 📦 [CheckoutForm] errors: object changed (#3), same value
 📝 [CheckoutForm] onSubmit: function changed (#3) (function → function)
 ```
@@ -206,7 +207,7 @@ When every changed value is equal like that, a line follows saying the render wa
 
 A key that keeps changing gets a `⚠️ FREQUENT` mark once start-up is over. Nothing runs until you switch on the Deps toggle in the panel (⌘+D opens it) or run `window.debugsy.enable("dependencies")` in the console. `useRenderTracker` adds render counts, as the [render count guide](/use-cases/react-render-count) shows.
 
-It sees only the components where you call the hook, and only the values you pass in, so unlike why-did-you-render it doesn't watch props and state of components you didn't wire up, and its "equal" verdict covers only the keys you hand it. It doesn't read React's internals, so a context shows up only if you pass its value in. It needs React 19 (the package's peer range starts at 19.2.0), and the sources say nothing about the React Compiler, so test that if you use it. It isn't removed from production builds. As with the `wdyr` file above, a dynamic `import()` behind a development check is what keeps the panel out, and a check around the mount doesn't. The hook isn't covered by that check: it ships until you remove the call.
+It sees only the components where you call the hook, and only the values you pass in, so unlike why-did-you-render with `trackAllPureComponents`, it doesn't watch components you didn't add it to, and its "equal" verdict covers only the keys you hand it. It doesn't read React's internals, so a context shows up only if you pass its value in. It needs React 19 (the package's peer range starts at 19.2.0), and the sources say nothing about the React Compiler, so test that if you use it. It isn't removed from production builds. As with the `wdyr` file above, a dynamic `import()` behind a development check is what keeps the panel out, and a check around the mount doesn't. The hook isn't covered by that check: it ships until you remove the call.
 
 Install debugsy with `npm i @n-uf/debugsy`.
 

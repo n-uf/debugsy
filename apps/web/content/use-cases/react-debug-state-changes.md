@@ -316,7 +316,7 @@ The "Dependencies changed" entry's data is `{ component, renders, changes }`. Un
 
 Don't trust the label on `coupon`. Going from `null` to a string shows as "object changed", because debugsy picks the label with `typeof` and `typeof null` is `"object"`. The data has the real values.
 
-Two more things to know. Lines are written at most once per `throttleMs`, 100 ms by default, but every render is still compared with the one before it. Changes inside the window are held and joined into one line, from the value before the first change to the value after the last (`object changed (#6) in 2 renders`). And the first render after you switch the point on is only the baseline; changes show from the render after that.
+Two more things to know. Lines are written at most once per `throttleMs` (100 ms by default), and changes inside that window are joined into one line, from the value before the first change to the value after the last; the [guide to finding what causes a re-render](/use-cases/why-did-this-component-render) has the detail. And the first render after you switch the point on is only the baseline; changes show from the render after that.
 
 In a long log, the panel's Find field keeps the lines whose message, point name or tag contains the text you type (`Cart`, `basket`), and the All, Warnings and Errors control keeps a level and worse. It doesn't search the entries' data.
 

@@ -11,7 +11,7 @@ takeaways:
   - "A render count depends on what you count: commits (DevTools Profiler, the Profiler component), committed renders (a counter in an effect), or calls to your component function (console.count in the body)."
   - "In development, Strict Mode calls a component function twice per render and runs each Effect one extra time on mount, so a body counter doubles and an effect counter reads one too high after mount."
   - "The DevTools Profiler lists the commits each component rendered in, under \"Rendered at:\", for the session you recorded."
-  - "debugsy's useRenderTracker counts committed renders per component instance and warns when the count reaches renderThreshold (10 by default). It needs the Deps toggle on. The options form counts renders by default since 26.11.1; 26.11.0 needed trackRenders: true."
+  - "debugsy's useRenderTracker counts committed renders per component instance and warns when the count reaches renderThreshold (10 by default). It needs the Deps toggle on."
   - "A count is a pointer, not a verdict: run the same interaction before and after a fix and compare."
 faq:
   - q: "How do I count renders in React?"
@@ -234,15 +234,15 @@ window.debugsy.enable("dependencies")
 
 The choice is kept in `localStorage` (`surface-debug-config`).
 
-The options form counts renders and mounts without any further flag. In version 26.11.0 it counted only when you passed `trackRenders: true`; that was fixed in 26.11.1, and passing it is still fine. The older positional form, `useRenderTracker("ResultRow", 6, callback)`, tracks renders too. In our jsdom test with 26.12.0 on 2026-12-12, the options form above counted the same with and without `trackRenders: true`.
+The options form counts renders and mounts by default; `trackRenders: false` or `trackMounts: false` turns one off. The older positional form, `useRenderTracker("ResultRow", 6, callback)`, does the same.
 
 When the count reaches `renderThreshold` (10 if you leave it out), the hook logs a warning, shows a short notice in the panel, calls `onExcessiveRenders` with the info and starts counting from zero. With the threshold at 6 and the unmemoized rows above, our jsdom test logged this for each row after the five keystrokes:
 
 ```text
-⚠️ [ResultRow 1] Excessive render rate detected: 250.00 renders/sec (6 in 24ms)
+⚠️ [ResultRow 1] Excessive render rate detected: 122.45 renders/sec (6 in 49ms)
 ```
 
-The 24 ms is how fast the test fired its events, not how fast anyone types. The line says "rate", but the trigger is the count: a component that reaches 6 renders over an hour warns just the same, with a tiny rate. Think of `renderThreshold` as "tell me when this reaches N".
+The 49 ms is how fast the test fired its events, not how fast anyone types. The line says "rate", but the trigger is the count: a component that reaches 6 renders over an hour warns just the same, with a tiny rate. Think of `renderThreshold` as "tell me when this reaches N".
 
 Some details from the code:
 

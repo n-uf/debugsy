@@ -361,7 +361,7 @@ function Results({ filters, onChange }) {
 
 Both hooks do nothing until the `dependencies` debug point is on: flip the Deps toggle in the panel, or run `window.debugsy.enable("dependencies")` in the console. Mount `<DebugsyLook />` once near the app root. It stays hidden until you press ⌘+D.
 
-`useWhyDidYouUpdate` compares each key with the previous render using `Object.is`, so a new `{ query: "a", limit: 20 }` counts as changed even when its contents are the same, and the line then ends in `same value`. We ran this `Results` and `Page` pair with debugsy 26.12.0 on 2026-12-12 in jsdom, with a cap in the parent that stopped the loop after 60 renders. For a loop that starts with the page, one of the lines in the log looked like this, with your own counts:
+`useWhyDidYouUpdate` compares each key with the previous render using `Object.is`, so a new `{ query: "a", limit: 20 }` counts as changed even when its contents are the same, and the line then says `same value`. We ran this `Results` and `Page` pair with debugsy 26.12.0 on 2026-12-12 in jsdom, with a cap in the parent that stopped the loop after 60 renders. For a loop that starts with the page, one batch of lines looked like this; your counts will differ:
 
 ```
 🔄 [Results] Dependencies changed:
@@ -371,21 +371,21 @@ Both hooks do nothing until the `dependencies` debug point is on: flip the Deps 
 
 The first entry carries the from and to values for each key, with a `verdict` (`same`, `different` or `unknown`), in `data.changes`. Here `filters` is equal by value every time (it is only recreated), while `onChange` is a different function every time. Both are new references to the effect's dependency array, so the effect runs again; memoizing both breaks the cycle. `📋 INIT` marks a key that keeps changing while debugsy is still in its start-up phase, and `🚀` marks every line logged in that phase. Start-up ends five seconds after the last tracked change, and every change restarts that timer. So a loop that never pauses stays in start-up and keeps the `📋 INIT` mark. If the loop starts later, after five quiet seconds (say, on a click), the same lines end in ` ⚠️ FREQUENT` and are logged as warnings. A key's first change is never marked.
 
-Lines are written at most once per 100 ms by default (`throttleMs`), so a fast loop doesn't write a line per render. No change is lost to that: every render is compared with the one before it, the changes inside the window are held and joined into one line, and the line says how many renders it stands for (`in 20 renders`). The `#` number counts changes. An optional third argument, `onFrequentChanges`, and the returned `{ changesCount, hasFrequentChanges, changeTypes, frequentChangeTypes }` give you the same answer in code.
+Lines are written at most once per 100 ms by default (`throttleMs`), so a fast loop doesn't write a line per render. Changes inside the window are joined into one line that says how many renders it stands for (`in 20 renders`). The `#` number counts changes. An optional third argument, `onFrequentChanges`, and the returned `{ changesCount, hasFrequentChanges, changeTypes, frequentChangeTypes }` give you the same answer in code.
 
 A loop writes a lot of lines. The panel's Find field keeps the ones whose message, point name or tag contains what you type (`Results`), and its level control can show only warnings, such as the render-rate alerts.
 
 `useRenderTracker` counts renders. When the count reaches `renderThreshold` (10 if you leave it out), it writes a warning, shows a short notice in the panel, calls `onExcessiveRenders` and starts counting again:
 
 ```
-⚠️ [Results] Excessive render rate detected: 41.67 renders/sec (20 in 480ms)
+⚠️ [Results] Excessive render rate detected: 59.35 renders/sec (20 in 337ms)
 ```
 
 It counts renders, not time. A healthy component reaches 20 too, only slowly, so read the renders per second in the line.
 
 debugsy warns. It doesn't stop the loop or block a render or a state update. In `onExcessiveRenders` you can log the info or set a flag in a ref, but the code still has to change. React itself throws only on the `componentDidUpdate` and `useLayoutEffect` paths; a loop through `useEffect`, like this one, gets the development warning and keeps going. debugsy also sees only the components where you call its hooks, and only the values you pass in.
 
-One more limit comes from how the hooks work. They log from effects, which run after a commit, so they see loops that go through effects. "Too many re-renders" is thrown while React is still rendering the component (the check is in `renderWithHooksAgain` in React's source), before that render is committed. For that error, go by the component React names in its development log, not by the panel.{{live:/blog/too-many-re-renders}} There's a guide to [finding the call behind that error](/blog/too-many-re-renders).{{/live}}
+One more limit comes from how the hooks work. They log from effects, which run after a commit, so they see loops that go through effects. "Too many re-renders" is thrown while React is still rendering the component (the check is in `renderWithHooksAgain` in React's source), before that render is committed. For that error, go by the component React names in its development log. The two hooks can't show it; debugsy's `captureReactWarnings(true)` can copy React's message and the component's name into the panel.{{live:/blog/too-many-re-renders}} There's a guide to [finding the call behind that error](/blog/too-many-re-renders).{{/live}}
 
 debugsy is independent and not affiliated with Meta or the React team. It doesn't remove itself from production builds, so load the panel with a dynamic `import()` behind a development check; guarding only the mount still ships it. The two hooks remain in your components, so remove the calls when the loop is fixed. If the loop turns out to be a plain extra render and not an infinite one, the sibling guide on how to [find what causes a re-render in React](/use-cases/why-did-this-component-render/) covers that case.
 
