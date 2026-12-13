@@ -180,8 +180,6 @@ export default function HomePage(): React.ReactElement {
             <pre className="g-code">
               <code>
                 <Tok kind="fn">useRenderTracker</Tok>(<Tok kind="str">"Modal"</Tok>, {"{"}
-                {"\n  "}trackRenders: <Tok kind="kw">true</Tok>,{"    "}
-                <Tok kind="comment">{"// needed in 26.11"}</Tok>
                 {"\n  "}renderThreshold: 10,{"   "}
                 <Tok kind="comment">{"// default"}</Tok>
                 {"\n  "}onExcessiveRenders: (info) =&gt; debug.<Tok kind="fn">warn</Tok>(
