@@ -71,6 +71,12 @@ sources:
   - title: "debugsy source and README (GitHub)"
     url: "https://github.com/n-uf/debugsy"
     checked: 2026-11-03
+  - title: "debugsy 26.12.0: package README"
+    url: "https://github.com/n-uf/debugsy/blob/v26.12.0/packages/debugsy/README.md"
+    checked: 2026-12-12
+  - title: "debugsy 26.12.0: changelog"
+    url: "https://github.com/n-uf/debugsy/blob/v26.12.0/packages/debugsy/CHANGELOG.md"
+    checked: 2026-12-12
 related:
   - /blog/how-to-debug-react-app
   - /blog/react-debugging-tools
@@ -274,7 +280,7 @@ You log to a point by its bare key (`"cart"`, not `"checkout.cart"`). Keys share
 
 Every point starts off. Turn one on with its toggle in the panel, with `window.debugsy.enable("cart")` in the console, with `?debug=cart,payment` in the page URL, or, in development, with `NEXT_PUBLIC_SURFACE_DEBUG=cart`. A toggle or `enable()` is saved in `localStorage` (`surface-debug-config`). Each entry goes to the panel and is copied to the browser console, through `console.error` for `error` and `critical` and `console.log` for the rest; `window.debugsy.setConsoleEnabled(false)` stops the copy. Entries live in memory, up to the last 10,000. Nothing is sent anywhere.
 
-Mount the panel once near the app root. It's hidden until you press ⌘+D. In a Vite app, load it with a dynamic `import()` behind `import.meta.env.DEV`:
+Mount the panel once near the app root. It's hidden until you press ⌘+D. Once it's open, a Find field keeps the lines whose message, point name or tag contains what you type, and a level control keeps all lines, warnings and worse, or errors only; it doesn't search the entries' data. In a Vite app, load it with a dynamic `import()` behind `import.meta.env.DEV`:
 
 ```tsx
 import { lazy, Suspense } from "react";
@@ -292,7 +298,7 @@ export function Root() {
 }
 ```
 
-That guard is yours to write: debugsy doesn't remove itself from production builds, and a static `import` with a check around the mount still leaves the panel in the build, so the `import()` is the part that matters. In Next.js, do the same from an `async` layout; [how to debug a Next.js app](/blog/debug-next-js-app) has the code. The logging calls ship too: `dsy` and `useDebugsy()` run inside your code. Import them from `@n-uf/debugsy/core`, as above: the root entry brings the panel back in. In our builds (debugsy 26.11.7; Vite 8.4.2, and Next.js 16.5.1 with Turbopack and webpack), `dsy` and two of debugsy's hooks added 17 to 18 KB (gzip) from `/core`, against 35 to 48 KB from the root. That page also has a stub that replaces them in production builds. debugsy needs React 19. It isn't a remote logger or an error reporter. Its built-in Errors point takes your own calls, and since 26.11.7 it also records the page's uncaught errors and unhandled rejections while `captureReactWarnings` is on, in development only. Install it with `npm i @n-uf/debugsy`. The licence is PolyForm Perimeter 1.0.1, not MIT. The [home page](/) has the mount steps, and [React JS debugging tools](/blog/react-debugging-tools) shows where debugsy sits among profilers and DevTools.
+That guard is yours to write: debugsy doesn't remove itself from production builds, and a static `import` with a check around the mount still leaves the panel in the build, so the `import()` is the part that matters. In Next.js, do the same from an `async` layout; [how to debug a Next.js app](/blog/debug-next-js-app) has the code. The logging calls ship too: `dsy` and `useDebugsy()` run inside your code. Import them from `@n-uf/debugsy/core`, as above: the root entry brings the panel back in. By the package README for 26.12.0 (gzip level 9 over the same app without debugsy, in Vite and in Next.js with Turbopack and webpack), `dsy` and the hooks add 19 to 20 KB from `/core`, against 37 to 52 KB from the root; a static import of the panel behind a check adds 31 to 57 KB. That page also has a stub that replaces them in production builds. debugsy needs React 19. It isn't a remote logger or an error reporter. Its built-in Errors point takes your own calls, and since 26.11.7 it also records the page's uncaught errors and unhandled rejections while `captureReactWarnings` is on, in development only. Install it with `npm i @n-uf/debugsy`. The licence is PolyForm Perimeter 1.0.1, not MIT. The [home page](/) has the mount steps, and [React JS debugging tools](/blog/react-debugging-tools) shows where debugsy sits among profilers and DevTools.
 
 Pick it when you want your own debug messages next to render counts and dependency changes in one ordered log, with toggles you can flip without touching code.
 
