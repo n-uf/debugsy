@@ -65,6 +65,12 @@ sources:
   - title: "React DevTools source: Profiler.js (Flamegraph and Ranked views)"
     url: "https://raw.githubusercontent.com/facebook/react/main/packages/react-devtools-shared/src/devtools/views/Profiler/Profiler.js"
     checked: 2026-11-03
+  - title: "debugsy 26.12.0: package README"
+    url: "https://github.com/n-uf/debugsy/blob/v26.12.0/packages/debugsy/README.md"
+    checked: 2026-12-12
+  - title: "debugsy 26.12.0: changelog"
+    url: "https://github.com/n-uf/debugsy/blob/v26.12.0/packages/debugsy/CHANGELOG.md"
+    checked: 2026-12-12
 related:
   - /blog/when-does-react-re-render
   - /use-cases/why-did-this-component-render
@@ -276,17 +282,17 @@ const ResultsList = memo(function ResultsList({ items, onPick }: ResultsProps) {
 });
 ```
 
-With the unfixed `SearchPage`, a theme toggle puts these lines in the log:
+With the unfixed `SearchPage`, a theme toggle puts these lines in the log (our jsdom test with debugsy 26.12.0 on 2026-12-12):
 
 ```text
 🔄 [ResultsList] Dependencies changed:
-📦 [ResultsList] items: object changed (#1) 🚀
+📦 [ResultsList] items: object changed (#1), same value 🚀
 📝 [ResultsList] onPick: function changed (#1) (function → function) 🚀
 ```
 
-An array counts as an object here. `(#1)` counts that key's changes since the page loaded, and 🚀 marks debugsy's start-up phase (until 5 seconds after the last tracked change). After the `useMemo` and `useCallback` fix, a toggle logs nothing for `ResultsList`: `memo` skips it, so the hook never runs. We saw both outputs in our jsdom test.
+An array counts as an object here. `same value` says the new `items` array holds what the old one did: the `filter` ran again for nothing. `onPick` is a different function, which only `useCallback` fixes. `(#1)` counts that key's changes since the page loaded, and 🚀 marks debugsy's start-up phase (until 5 seconds after the last tracked change). After the `useMemo` and `useCallback` fix, a toggle logs nothing for `ResultsList`: `memo` skips it, so the hook never runs. We saw both outputs in our jsdom test.
 
-The hook compares the values you pass by reference, and sees only the components where you call it. It does nothing until the Deps toggle (the `dependencies` debug point) is on, in the panel or with `window.debugsy.enable("dependencies")`. By default it skips a render that comes within 100 ms of its last comparison. It logs; it never stops a render. For a count instead of a reason, `useRenderTracker` counts committed renders. The [React render count](/use-cases/react-render-count) guide shows it, with the `trackRenders: true` option that version 26.11.0 needs.
+The hook compares the values you pass with `Object.is`, and sees only the components where you call it. It does nothing until the Deps toggle (the `dependencies` debug point) is on, in the panel or with `window.debugsy.enable("dependencies")`. Lines are written at most once per 100 ms by default, but every render is compared and no change is lost to that. It logs; it never stops a render. For a count instead of a reason, `useRenderTracker` counts committed renders. The [React render count](/use-cases/react-render-count) guide shows it.
 
 Install debugsy with `npm i @n-uf/debugsy`. It needs React 19. Mount `<DebugsyLook />` once near the root; it starts hidden, and ⌘+D opens it. debugsy doesn't remove itself from production builds, and a static import leaves the panel in the build whatever check surrounds the mount, so load it with a dynamic `import()` behind a development check. The hook call ships until you delete it. It is independent and not affiliated with Meta or the React team.
 

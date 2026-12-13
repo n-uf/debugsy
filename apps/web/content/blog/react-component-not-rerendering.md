@@ -74,6 +74,9 @@ sources:
   - title: "debugsy README, package README and changelog at v26.11.6 (GitHub)"
     url: "https://github.com/n-uf/debugsy/tree/v26.11.6"
     checked: 2026-11-29
+  - title: "debugsy README and changelog at v26.12.0 (GitHub)"
+    url: "https://github.com/n-uf/debugsy/tree/v26.12.0"
+    checked: 2026-12-12
 related:
   - /blog/when-does-react-re-render
   - /use-cases/react-debug-state-changes
@@ -291,10 +294,10 @@ The log call passes a boolean and a number on purpose. When we logged the array 
 
 Don't read too much into the hook's silence. It reports after a render, so a component that didn't render adds nothing. A quiet hook doesn't prove that, though:
 
-- In our run it compared by reference: a new array with equal contents was reported, and a mutated array wasn't, even after another update put the new item on screen.
+- In our run with 26.11.6 it compared by reference: a new array with equal contents was reported, and a mutated array wasn't, even after another update put the new item on screen. In 26.12.0 (run 2026-12-12) the copy with equal contents is reported too, and its line ends in `same value`, followed by a line saying the change is avoidable unless the component's own state or context changed. The mutated array still isn't reported.
 - It had nothing to report when the component rendered and the values we passed were the same references.
 - It stayed silent while the `dependencies` point was off. After a mount with the point off, the first render with it on only set the baseline.
-- A second change made right after a logged one got no entry of its own.
+- In 26.11.6, a second change made right after a logged one got no entry of its own. 26.12.0 doesn't lose it: in our run two clicks back to back each got an entry, and changes that fall inside one 100 ms window are joined into one line.
 
 So treat silence as a clue and the `sameArray` line as the evidence. debugsy sees only what you pass it. It doesn't fix or detect mutation for you. For a longer setup, with actions and values side by side, see how to [follow a value from the action that changed it](/use-cases/react-debug-state-changes).
 

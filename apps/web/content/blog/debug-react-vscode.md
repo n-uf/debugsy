@@ -65,6 +65,12 @@ sources:
   - title: "Debugging (Next.js docs, last updated August 25, 2026)"
     url: "https://nextjs.org/docs/app/guides/debugging"
     checked: 2026-11-03
+  - title: "debugsy 26.12.0: package README"
+    url: "https://github.com/n-uf/debugsy/blob/v26.12.0/packages/debugsy/README.md"
+    checked: 2026-12-12
+  - title: "debugsy 26.12.0: changelog"
+    url: "https://github.com/n-uf/debugsy/blob/v26.12.0/packages/debugsy/CHANGELOG.md"
+    checked: 2026-12-12
 related:
   - /blog/how-to-debug-react-app
   - /blog/debug-next-js-app
@@ -242,13 +248,15 @@ function OrderTable({ columns, onSort }: Props) {
 }
 ```
 
-It does nothing until the `dependencies` debug point is on: use the panel's Deps toggle, or run `window.debugsy.enable("dependencies")` in the browser console. After each render it compares each key you passed with the previous render by reference and logs the ones that changed:
+It does nothing until the `dependencies` debug point is on: use the panel's Deps toggle, or run `window.debugsy.enable("dependencies")` in the browser console. After each render it compares each key you passed with the previous render, with `Object.is`, and logs the ones that changed. With an inline `columns` array and an inline `onSort`, a parent render logged this in our jsdom run with 26.12.0 on 2026-12-12:
 
 ```text
 🔄 [OrderTable] Dependencies changed:
-📦 [OrderTable] columns: object changed (#1) 🚀
+📦 [OrderTable] columns: object changed (#1), same value 🚀
 📝 [OrderTable] onSort: function changed (#1) (function → function) 🚀
 ```
+
+`same value` means `columns` is a new array with the same contents as the old one; `onSort` is a different function.
 
 It only logs. It doesn't pause, stop a render or watch components you didn't add it to. Install debugsy with `npm i @n-uf/debugsy`. It doesn't remove itself from production builds, so load the panel with a dynamic `import()` behind a development check; guarding only the mount isn't enough. The hook itself still ships, which is why the example imports it from `/core`, the entry without the panel.
 
