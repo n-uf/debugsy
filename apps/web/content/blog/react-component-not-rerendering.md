@@ -6,7 +6,7 @@ mainKeyword: "react component not rerendering when state changes"
 kind: how-to
 published: 2026-12-14
 updated: 2026-12-14
-draft: true
+draft: false
 author: n-uf
 takeaways:
   - "React ignores a state update when the next value equals the current one under Object.is, so an array, object, Map or Set that you mutate and pass back doesn't update the screen."
