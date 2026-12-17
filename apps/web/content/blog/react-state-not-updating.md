@@ -6,7 +6,7 @@ mainKeyword: "react state not updating immediately"
 kind: what-is
 published: 2026-12-17
 updated: 2026-12-17
-draft: true
+draft: false
 author: n-uf
 takeaways:
   - "A set function changes state for the next render. Code that's already running, including its timeouts and the lines after an await, keeps the value from its own render."
