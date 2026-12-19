@@ -4,8 +4,8 @@ description: "Where to find Highlight updates when components render in React De
 h1: "Highlight updates when components render, and what to do next"
 mainKeyword: "highlight updates when components render"
 kind: how-to
-published: 2027-01-04
-updated: 2027-01-04
+published: 2027-03-01
+updated: 2027-03-01
 draft: true
 author: n-uf
 takeaways:
