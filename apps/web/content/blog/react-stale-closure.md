@@ -4,8 +4,8 @@ description: "A React stale closure is a callback that still reads values from a
 h1: "What is a React stale closure, and how do you fix it?"
 mainKeyword: "react stale closure"
 kind: what-is
-published: 2026-12-21
-updated: 2026-12-21
+published: 2027-03-01
+updated: 2027-03-01
 draft: true
 author: n-uf
 takeaways:

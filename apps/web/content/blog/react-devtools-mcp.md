@@ -4,8 +4,8 @@ description: "React DevTools MCP gives a coding agent your component tree and pr
 h1: "React DevTools MCP: let a coding agent see re-renders"
 mainKeyword: "react devtools mcp"
 kind: how-to
-published: 2027-01-07
-updated: 2027-01-07
+published: 2027-03-01
+updated: 2027-03-01
 draft: true
 author: n-uf
 takeaways:

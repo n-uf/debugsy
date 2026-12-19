@@ -4,8 +4,8 @@ description: "Cannot update a component while rendering a different component: w
 h1: "Cannot update a component while rendering a different component"
 mainKeyword: "cannot update a component while rendering a different component"
 kind: how-to
-published: 2026-12-28
-updated: 2026-12-28
+published: 2027-03-01
+updated: 2027-03-01
 draft: true
 author: n-uf
 takeaways:
