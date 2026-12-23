@@ -1,7 +1,7 @@
 /**
- * What a production build writes in place of a value passed to `useWhyDidYouUpdate`: one label that names the
- * kind of the value and nothing of its content. A page can switch the `dependencies` point on with
- * `?debug=dependencies`, so the lines it writes must not carry the app's data.
+ * What `useWhyDidYouUpdate` writes in place of a value passed to it, everywhere but in development and tests: one
+ * label that names the kind of the value and nothing of its content. A page can switch the `dependencies` point on
+ * with `?debug=dependencies`, so the lines it writes must not carry the app's data.
  *
  * Only these labels exist: `‹string›`, `‹number›`, `‹bigint›`, `‹boolean›`, `‹symbol›`, `‹function›`, `‹null›`,
  * `‹undefined›`, `‹object›`, `‹date›`, `‹map›`, `‹set›`, `‹promise›`, `‹element›` and `‹array of N›` (N is the
@@ -9,7 +9,6 @@
  *
  * No getter is run, and nothing is thrown, whatever the app passes.
  */
-import { isDevelopment } from "../../shared/dev-mode";
 
 const ELEMENT_TYPES: ReadonlySet<unknown> = new Set([
   Symbol.for("react.transitional.element"),
@@ -35,7 +34,20 @@ export function hideValue(value: unknown): string {
   return "‹object›";
 }
 
-/** What a log line may carry for a value: the value itself in development, its label in a production build */
+/**
+ * Whether a log line may carry values: only when `NODE_ENV` says "development" or "test". Stricter than
+ * `isDevelopment()`: a "staging" or unset one hides too, as does a page with no `process` at all.
+ */
+export function showsValues(): boolean {
+  try {
+    const env = process.env.NODE_ENV; // bundlers replace this expression at build time
+    return env === "development" || env === "test";
+  } catch {
+    return false; // no bundler-provided process.env
+  }
+}
+
+/** What a log line may carry for a value: the value itself, or its label where values aren't shown */
 export function shownValue(value: unknown): unknown {
-  return isDevelopment() ? value : hideValue(value);
+  return showsValues() ? value : hideValue(value);
 }
