@@ -38,7 +38,18 @@ const objectAt = (object: object, key: string): object | null => {
   return typeof value === "object" && value !== null ? value : null;
 };
 
-const isComponent = (fiber: object): boolean => COMPONENT_TAGS.has(own(fiber, "tag") as number);
+/** On a component of debugsy's own that sits in the app's tree. Shared, so that a second copy knows it too. */
+const INTERNAL_COMPONENT = Symbol.for("@n-uf/debugsy.internal.v2");
+
+/** Call it as `@__PURE__`: a bundler can then drop the component, which it can't with the symbol as a key in place */
+export const markInternal = <T extends object>(component: T): T => Object.assign(component, { [INTERNAL_COMPONENT]: true });
+
+/** Whether a Fiber holds a component of the app */
+function isComponent(fiber: object): boolean {
+  if (!COMPONENT_TAGS.has(own(fiber, "tag") as number)) return false;
+  const type = own(fiber, "type");
+  return typeof type !== "function" || own(type, INTERNAL_COMPONENT) !== true;
+}
 
 /** A component's name, with `memo` and `forwardRef` taken off */
 const fiberName = (fiber: object): string =>
