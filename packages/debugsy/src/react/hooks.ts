@@ -59,11 +59,15 @@ const valueOf = (found: PropertyDescriptor | undefined): unknown => found?.get ?
 
 function changesBetween(prev: Commit, next: Commit): Map<string, Change> {
   const changes = new Map<string, Change>();
-  for (const key of new Set([...Object.keys(prev.values), ...Object.keys(next.values)])) {
-    const from = descriptor(prev.values, key);
-    const to = descriptor(next.values, key);
-    const verdict = !from ? "added" : !to ? "removed" : computeChangeVerdict(valueOf(from), valueOf(to));
-    if (verdict) changes.set(key, { verdict, from, to });
+  try {
+    for (const key of new Set([...Object.keys(prev.values), ...Object.keys(next.values)])) {
+      const from = descriptor(prev.values, key);
+      const to = descriptor(next.values, key);
+      const verdict = !from ? "added" : !to ? "removed" : computeChangeVerdict(valueOf(from), valueOf(to));
+      if (verdict) changes.set(key, { verdict, from, to });
+    }
+  } catch {
+    // a Proxy that threw, inside the app's own effect: what was read so far counts
   }
   return changes;
 }
@@ -148,6 +152,8 @@ function onWhyCommit(it: WhyInstance, component: string, commit: Commit, options
     );
   }
 
+  // Nothing to log: no raw values are held and no timer is set
+  if (!isEnabled(s, RENDERS)) return;
   it.waiting++;
   for (const [key, change] of changes) {
     const earlier = it.pending.get(key);

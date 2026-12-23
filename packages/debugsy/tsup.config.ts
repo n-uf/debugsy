@@ -64,5 +64,7 @@ export default defineConfig([
     clean: false,
     target: "node22",
     platform: "node",
+    // tsup's default writes "async_hooks", which not every bundler knows for a Node module
+    removeNodeProtocol: false,
   },
 ]);

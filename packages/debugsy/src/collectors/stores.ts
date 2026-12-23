@@ -54,16 +54,28 @@ export function tanStackQueryAdapter(
   options: Partial<StoreAdapterOptions<QueryStates>> = {},
 ): ExternalStoreAdapter<QueryStates> {
   const cache = queryClient.getQueryCache();
+  /** One copy per state, which the library replaces at every change: a query that didn't change keeps its copy */
+  const copies = new WeakMap<Query["state"], Query["state"]>();
+  const copyOf = (state: Query["state"]): Query["state"] => {
+    let copy = copies.get(state);
+    if (!copy) {
+      const { status, fetchStatus, data, error } = state;
+      copies.set(state, (copy = { status, fetchStatus, data, error }));
+    }
+    return copy;
+  };
   return {
     name: "queries",
     ...options,
     subscribe: (listener) => cache.subscribe(listener),
     getSnapshot: () =>
       Object.fromEntries(
-        cache.getAll().map(({ queryHash, queryKey: [first], state }) => {
-          const { status, fetchStatus, data, error } = state;
-          return [`${typeof first === "string" ? first : "query"}#${shortHash(queryHash)}`, { status, fetchStatus, data, error }];
-        }),
+        cache
+          .getAll()
+          .map(({ queryHash, queryKey: [first], state }) => [
+            `${typeof first === "string" ? first : "query"}#${shortHash(queryHash)}`,
+            copyOf(state),
+          ]),
       ),
   };
 }

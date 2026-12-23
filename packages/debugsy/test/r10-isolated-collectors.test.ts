@@ -10,7 +10,7 @@ import {
   zustandAdapter,
 } from "../collectors";
 import { captureBoundaryError } from "../react";
-import type { DebugsyInstance, ErrorEvent } from "../src/core/types";
+import type { DebugsyInstance, ErrorEvent, StoreEvent } from "../src/core/types";
 import { runWithDebugsyScope } from "../node";
 import { freshPage, SCOPE_KEY, settled, STORE_KEY } from "./helpers";
 
@@ -173,6 +173,27 @@ describe("R10: collectors only listen", () => {
     const event = dsy.getSnapshot().events[1]!;
     expect(event).toMatchObject({ store: "queries", changes: [{ key: expect.stringMatching(/^user#\w+$/), verdict: "value-changed" }] });
     expect(JSON.stringify(event)).not.toContain("ann@x.dev");
+  });
+
+  it("says nothing of the queries that didn't change", () => {
+    let notify = (): void => {};
+    const queries = Array.from({ length: 5 }, (_, i) => ({
+      queryHash: `["row",${i}]`,
+      queryKey: ["row", i],
+      state: { status: "success", fetchStatus: "idle", data: { i }, error: null, dataUpdatedAt: 0 },
+    }));
+    const adapter = tanStackQueryAdapter({ getQueryCache: () => ({ getAll: () => queries, subscribe: (l) => ((notify = l), () => {}) }) });
+    const [before, again] = [adapter.getSnapshot(), adapter.getSnapshot()];
+    for (const name of Object.keys(before)) expect(again[name]).toBe(before[name]);
+
+    attachStore(adapter);
+    notify();
+    expect(dsy.getSnapshot().events).toEqual([]);
+    queries[2]!.state = { ...queries[2]!.state, data: { i: 20 } };
+    notify();
+    const [event, ...more] = dsy.getSnapshot().events as StoreEvent[];
+    expect(more).toEqual([]);
+    expect(event!.changes.map((c) => c.verdict)).toEqual(["value-changed"]);
   });
 });
 

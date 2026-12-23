@@ -83,6 +83,17 @@ describe("R5: memory has a ceiling, and a reader knows what it missed", () => {
     expect(debugsy.getSnapshot().events).toHaveLength(11);
   });
 
+  it("takes a limit below zero for zero", () => {
+    for (const config of [{ maxEvents: -1 }, { maxBytes: -1 }]) {
+      const debugsy = createDebugsy(config);
+      debugsy.log("a:b", "info", "gone at once");
+      expect(debugsy.getSnapshot()).toMatchObject({ events: [], evictedCount: 1 });
+      debugsy.configure({ maxEvents: 5, maxBytes: 1000 });
+      debugsy.log("a:b", "info", "kept");
+      expect(debugsy.getSnapshot().events.map((e) => e.message)).toEqual(["kept"]);
+    }
+  });
+
   it("gives up on spans that never end, and says so", () => {
     vi.useFakeTimers({ toFake: ["performance", "Date"] });
     const debugsy = createDebugsy();

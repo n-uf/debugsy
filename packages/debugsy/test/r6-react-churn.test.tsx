@@ -186,6 +186,24 @@ describe("R6: useWhyRendered", () => {
     for (let n = 0; n < 9; n++) await render(<Why values={{ n }} onChurn={churn} />);
     expect(renders()).toEqual([]);
     expect(churn).toHaveBeenCalledTimes(1);
+    expect(vi.getTimerCount()).toBe(0);
+    // Nor does what changed meanwhile come up later
+    dsy.enable("perf:renders");
+    await render(<Why values={{ n: 9 }} />);
+    expect(renders()).toMatchObject([{ commits: 1, changes: [{ key: "n", from: 8, to: 9 }] }]);
+  });
+
+  it("doesn't break the component when its values can't be read", async () => {
+    const broken = (): Record<string, unknown> =>
+      new Proxy({}, {
+        ownKeys: () => {
+          throw new Error("a trap ran");
+        },
+      });
+    await render(<Why values={{ a: 1 }} />);
+    await render(<Why values={broken()} />);
+    await render(<Why values={broken()} />);
+    expect(trackers()).toMatchObject([{ commits: 3 }]);
   });
 });
 

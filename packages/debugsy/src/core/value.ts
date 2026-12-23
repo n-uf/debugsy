@@ -110,7 +110,10 @@ export function openValue(value: unknown, config: SnapshotConfig): DebugValue {
       return { $t: "bytes", type: className(v), byteLength: view.byteLength, preview };
     }
 
-    if (depth >= maxDepth || nodes > maxNodes || now() > deadline) return { $t: "cut", shape: shapeOf(v) };
+    // The clock, read at every 16th node, never cuts the value itself: a machine busy elsewhere would lose an error
+    if (depth >= maxDepth || nodes > maxNodes || (depth > 0 && (nodes & 15) === 0 && now() > deadline)) {
+      return { $t: "cut", shape: shapeOf(v) };
+    }
     const id = ids.size + 1;
     ids.set(v, id);
 

@@ -1,7 +1,8 @@
 import fc from "fast-check";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createDebugsy, redactString, snapshotValue } from "../index";
-import { freshPage, NODE_ENVS, withNodeEnv } from "./helpers";
+import type { DebugEvent } from "../src/core/types";
+import { freshPage, NODE_ENVS, settled, withNodeEnv } from "./helpers";
 
 beforeEach(() => freshPage());
 
@@ -167,6 +168,39 @@ describe("R4: no secret gets out, in development neither", () => {
     debugsy.log("auth:token:refresh", "info", "x");
     expect(debugsy.getSnapshot().events[1]!.point).toBe("auth:token:refresh");
     expect(debugsy.getSnapshot().events[0]).toMatchObject({ spanId: span.spanId, traceId: span.traceId, point: "a:b" });
+  });
+
+  it.each([/[0-9a-f]/g, /[0-9a-f]{4,}/i, /[a-z$]+/gi])("keeps its own words whole whatever the app's patterns say (%s)", async (pattern) => {
+    const debugsy = createDebugsy({ redactPatterns: [pattern], console: true });
+    const received: DebugEvent[] = [];
+    debugsy.addCollector({ id: "r4", minLevel: "debug", onBatch: (events) => void received.push(...events) });
+    const printed = (["debug", "info", "warn", "error"] as const).map((level) => vi.spyOn(console, level).mockImplementation(() => {}));
+
+    const levels = ["debug", "info", "success", "warn", "error", "critical"] as const;
+    for (const level of levels) debugsy.log("a:b", level, "feed", new Uint8Array([1]));
+    const { b } = debugsy.defineModule("a", { label: "A", points: { b: { label: "B" } } });
+    b.span("feed").end({ status: "error", data: { password: "x" } });
+    let state = { feed: 1 };
+    let notify = (): void => {};
+    debugsy.attachStore({ name: "feed", getSnapshot: () => state, subscribe: (l) => ((notify = l), () => {}) });
+    state = { feed: 2 };
+    notify();
+    withNodeEnv("production", () => debugsy.log("a:b", "info", "feed", "beef"));
+    await settled();
+
+    expect(received).toEqual(debugsy.getSnapshot().events);
+    expect(received.slice(0, 6).map((e) => [e.kind, e.level, e.data])).toEqual(
+      levels.map((level) => ["log", level, { $t: "bytes", type: "Uint8Array", byteLength: 1, preview: [1] }]),
+    );
+    expect(received.slice(6)).toMatchObject([
+      { kind: "span", level: "error", status: "error", result: { $t: "object", entries: [[expect.any(String), { $t: "redacted", reason: "key" }]] } },
+      { kind: "store", level: "debug", changes: [{ verdict: "value-changed" }] },
+      { kind: "log", level: "info", data: { $t: "hidden", shape: "string(4)" } },
+    ]);
+    expect(printed.map((spy) => spy.mock.calls.length)).toEqual([2, 3, 1, 3]);
+    // And what is the app's still goes
+    expect(received.every((e) => e.message !== "feed")).toBe(true);
+    printed.forEach((spy) => spy.mockRestore());
   });
 
   it("scrubs before it cuts, so no half secret is left at the end", () => {

@@ -110,6 +110,18 @@ describe("R2: one store, however many copies of debugsy", () => {
     expect(dsy.getSnapshot().bootEpoch).not.toBe(bootEpoch);
   });
 
+  it("lets a setting the app has just made stand over the saved one", async () => {
+    const saved = '{"mode":"selective","patterns":["a:*"],"excluded":[],"console":false}';
+    localStorage.setItem("mine", saved);
+    const [{ dsy, configureDebugsy }] = await twoCopies();
+    configureDebugsy({ persistKey: "mine", console: true });
+    expect(dsy.isEnabled("a:b")).toBe(true);
+    expect(dsy.getSnapshot().console).toBe(true);
+    // And without one the saved one does
+    configureDebugsy({ persistKey: "mine" });
+    expect(dsy.getSnapshot().console).toBe(false);
+  });
+
   it("works with storage blocked or full of something else", async () => {
     freshPage("?debug=a:*");
     localStorage.setItem("debugsy:v2", '{"patterns":3');

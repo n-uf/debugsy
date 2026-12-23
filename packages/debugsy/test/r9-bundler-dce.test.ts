@@ -156,7 +156,7 @@ describe("R9: what a production bundle holds", () => {
   it.each(["", "/react", "/panel", "/agent", "/collectors"])("leaves nothing of an unused import of %s, stripped or not", async (path) => {
     for (const from of [`@n-uf/debugsy${path}`, `@n-uf/debugsy/noop${path}`]) {
       const { text } = await bundle(`import * as unused from "${from}"; export const app = 1;`);
-      expect(text.replace(/import"react";/g, "")).toMatch(/^var (\w+)=1;export\{\1 as app\};\s*$/);
+      expect(text).toMatch(/^var (\w+)=1;export\{\1 as app\};\s*$/);
     }
   });
 
@@ -308,5 +308,34 @@ describe("R9: the noop entries stand in for the real ones", () => {
     expect(() => noop.createDebugsy().subscribe(() => {})()).not.toThrow();
     const { wrapFetch } = await import("../noop-collectors");
     expect(wrapFetch(fetch)).toBe(fetch);
+  });
+
+  it("still tell the app, or else the browser, of React's errors", async () => {
+    const { createReactErrorHandlers } = await import("../noop-react");
+    const report = vi.fn();
+    vi.stubGlobal("reportError", report);
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    const [a, b, c] = [new Error("a"), new Error("b"), new Error("c")];
+    const info = { componentStack: "\n at Card" };
+
+    const handlers = createReactErrorHandlers();
+    handlers.onUncaughtError(a, info);
+    handlers.onCaughtError(b, info);
+    handlers.onRecoverableError(c, info);
+    expect(report.mock.calls).toEqual([[a], [c]]);
+    expect(log.mock.calls).toEqual([[b]]);
+    // An older browser, or a server
+    vi.stubGlobal("reportError", undefined);
+    handlers.onUncaughtError(a, info);
+    expect(log.mock.calls).toEqual([[b], [a]]);
+
+    const onCaughtError = vi.fn();
+    const mixed = createReactErrorHandlers({ onCaughtError });
+    mixed.onCaughtError(b, info);
+    mixed.onRecoverableError(c, info);
+    expect(onCaughtError).toHaveBeenCalledExactlyOnceWith(b, info);
+    expect(log.mock.calls).toEqual([[b], [a], [c]]);
+    log.mockRestore();
+    vi.unstubAllGlobals();
   });
 });

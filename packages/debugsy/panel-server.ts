@@ -7,13 +7,17 @@ import type { DebugsyPanelProps } from "./src/panel/types";
 
 export type { DebugsyDock, DebugsyPanelProps, DebugsyTheme, ShortcutSpec } from "./src/panel/types";
 
-const DevelopmentPanel = async (props: DebugsyPanelProps) => {
-  const [{ createElement }, client] = await Promise.all([import("react"), import("./panel")]);
-  return createElement(client.DebugsyPanel, props);
-};
-
+/**
+ * The development half is written out inside the branch. As a constant of its own webpack would still follow its
+ * `import("./panel")` in a production build, and send the browser the panel after all.
+ */
 export const DebugsyPanel: FC<DebugsyPanelProps> =
-  process.env.NODE_ENV === "production" ? () => null : DevelopmentPanel;
+  process.env.NODE_ENV === "production"
+    ? () => null
+    : async (props: DebugsyPanelProps) => {
+        const [{ createElement }, client] = await Promise.all([import("react"), import("./panel")]);
+        return createElement(client.DebugsyPanel, props);
+      };
 
 /** There is no page to mount in on a server */
 export const mountDebugsyPanel = (_props?: DebugsyPanelProps): (() => void) => () => {};
