@@ -12,7 +12,7 @@
 
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
-import { dirname, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { gzipSync } from "node:zlib";
@@ -42,17 +42,24 @@ if (problems.length > 0) finish();
 const read = (file) => readFileSync(join(dist, file), "utf8");
 const { build } = createRequire(createRequire(import.meta.url).resolve("tsup"))("esbuild");
 
-/** What each module imports, as esbuild reads it */
+/** What each module imports, as it is written there. esbuild lists imports only when it bundles. */
 const { metafile } = await build({
   entryPoints: files.map((file) => join(dist, file)),
   outdir: "out",
+  bundle: true,
+  format: "esm",
+  packages: "external",
   write: false,
   metafile: true,
   logLevel: "silent",
 });
 const imports = new Map(
-  Object.entries(metafile.inputs).map(([path, { imports: list }]) => [path.split("/").pop(), list.map((i) => i.path)]),
+  Object.entries(metafile.inputs).map(([path, { imports: list }]) => [basename(path), list.map((i) => i.original ?? i.path)]),
 );
+// Without these every check of the graph below would pass on an empty one
+for (const file of files) check(imports.has(file), `${file}: its imports weren't read`);
+check(imports.get("node.js")?.includes("node:async_hooks"), "node.js: node:async_hooks isn't among its imports");
+check((imports.get("react.js")?.length ?? 0) > 0, "react.js: no imports were read");
 
 for (const file of files) {
   const code = read(file);
@@ -80,7 +87,11 @@ function closure(entry) {
   return [...seen];
 }
 /** The entries a module may load besides chunks; none may load anything above it */
-const DOWNWARD = { "panel.js": ["react.js", "index.js"], "agent.js": ["react.js", "index.js"], "panel-server.js": ["panel.js"] };
+const DOWNWARD = {
+  "panel.js": ["react.js", "index.js"],
+  "agent.js": ["react.js", "index.js"],
+  "panel-server.js": ["panel.js", "react.js", "index.js"],
+};
 for (const entry of ENTRIES) {
   for (const file of closure(entry)) {
     if (file === entry || !ENTRIES.includes(file)) continue;

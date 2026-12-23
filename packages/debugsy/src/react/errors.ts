@@ -8,16 +8,13 @@ import { MAX_WARNING_GROUPS, putBounded, reactStore } from "./state";
 /** How many of the user's last actions go with an error */
 const BREADCRUMBS = 5;
 
-/**
- * `captureOwnerStack` is in React 19.1+ development builds only. Read off a copy, or bundlers warn that the import
- * is missing everywhere else.
- */
-const react: Record<string, unknown> = { ...React };
-
 /** The components that created the one React is working on. Only while React renders or reports, so never later. */
 export function ownerStack(): string | undefined {
   try {
-    const stack: unknown = (react.captureOwnerStack as (() => unknown) | undefined)?.();
+    // In React 19.1+ development builds only. Read off a copy: webpack takes `React["captureOwnerStack"]` for a named
+    // import too, and fails a production build because React's has no such export.
+    const { captureOwnerStack } = { ...React } as { captureOwnerStack?: () => unknown };
+    const stack = captureOwnerStack?.();
     return typeof stack === "string" && stack !== "" ? stack : undefined;
   } catch {
     return undefined;

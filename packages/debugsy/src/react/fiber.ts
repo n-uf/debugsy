@@ -4,12 +4,14 @@
  */
 import { now } from "../core/env";
 import { own, text, typeName } from "../core/read";
-import { cleanText, snapshot } from "../core/snapshot";
+import { cleanText, hidesValues, snapshot } from "../core/snapshot";
 import type { DebugValue } from "../core/types";
 import { reactStore } from "./state";
 
 /** A walk over the tree gives up after this long */
 const WALK_MS = 2;
+/** And one along a single path after this many Fibers */
+const MAX_STEPS = 10_000;
 const MAX_HOOKS = 50;
 const MAX_OWNERS = 20;
 
@@ -17,9 +19,11 @@ const MAX_OWNERS = 20;
 const HOST_ROOT = 3;
 const COMPONENT_TAGS = new Set([0, 1, 11, 14, 15]);
 const CLASS_COMPONENT = 1;
+const MEMO_COMPONENT = 14;
 
 export interface FiberInspection {
   readonly name: string;
+  /** Null when there is none, and where values are hidden */
   readonly key: string | null;
   /** The components above it, nearest first */
   readonly parents: readonly string[];
@@ -92,39 +96,59 @@ function findByName(name: string): object | null {
   return null;
 }
 
-/** The FiberRoot a Fiber hangs in; null once it's unmounted */
-function rootOf(fiber: object): object | null {
-  let at: object | null = fiber;
-  for (let i = 0; at && i < 10_000; i++) {
-    const above = objectAt(at, "return");
-    if (!above) return own(at, "tag") === HOST_ROOT ? objectAt(at, "stateNode") : null;
-    at = above;
-  }
-  return null;
+/** A Fiber and those above it, nearest first. A made-up one may go round in a circle, so there is a limit. */
+function pathUp(fiber: object): object[] {
+  const path = [fiber];
+  for (let at = objectAt(fiber, "return"); at && path.length < MAX_STEPS; at = objectAt(at, "return")) path.push(at);
+  return path;
 }
 
-/** React keeps two copies of a Fiber: the one in the tree on screen, when that is found in time */
-function onScreen(fiber: object, root: object): object {
-  const current = objectAt(root, "current");
-  const other = objectAt(fiber, "alternate");
-  if (!current || !other) return fiber;
-  return walk(current, now() + WALK_MS, (f) => f === fiber || f === other) ?? fiber;
+/** The FiberRoot at the end of a path; null once it's unmounted */
+function rootOf(path: readonly object[]): object | null {
+  const top = path.at(-1)!;
+  return own(top, "tag") === HOST_ROOT ? objectAt(top, "stateNode") : null;
+}
+
+/**
+ * React keeps two copies of a Fiber. The one on screen is found from the root down, along the path: a `return` may
+ * lead into the other tree, so where a copy's own path ends doesn't tell which of the two it is.
+ */
+function onScreen(path: readonly object[], root: object): object {
+  const [fiber] = path as [object];
+  if (!objectAt(fiber, "alternate")) return fiber;
+  let at = objectAt(root, "current");
+  let steps = 0;
+  for (let i = path.length - 2; at && i >= 0; i--) {
+    const one = path[i]!;
+    const other = objectAt(one, "alternate");
+    at = objectAt(at, "child");
+    while (at && at !== one && at !== other) at = ++steps < MAX_STEPS ? objectAt(at, "sibling") : null;
+  }
+  return at ?? fiber;
 }
 
 function inspect(target: Element | object | string): FiberInspection | null {
   try {
-    let fiber =
-      typeof target === "string"
-        ? findByName(target)
-        : typeof own(target, "tag") === "number"
-          ? target
-          : attached(target, "__reactFiber$");
+    const named = typeof target === "string";
+    const start = named
+      ? findByName(target)
+      : typeof own(target, "tag") === "number"
+        ? target
+        : attached(target, "__reactFiber$");
+    if (!start) return null;
     // From an element up to the component that rendered it
-    while (fiber && !isComponent(fiber)) fiber = objectAt(fiber, "return");
-    const root = fiber && rootOf(fiber);
+    const up = pathUp(start);
+    const nearest = up.findIndex(isComponent);
+    const root = rootOf(up);
     const s = reactStore();
-    if (!fiber || !root || s.internalRoots.has(root)) return null;
-    fiber = onScreen(fiber, root);
+    if (nearest < 0 || !root || s.internalRoots.has(root)) return null;
+    let fiber = onScreen(up.slice(nearest), root);
+    // `memo` around more than a plain function has a Fiber of its own; the hooks are in the one below
+    while (named && own(fiber, "tag") === MEMO_COMPONENT) {
+      const below = objectAt(fiber, "child");
+      if (!below) break;
+      fiber = below;
+    }
 
     const copy = (value: unknown, key?: string): DebugValue => snapshot(value, s.config, key);
     const hooks: DebugValue[] = [];
@@ -144,17 +168,13 @@ function inspect(target: Element | object | string): FiberInspection | null {
       contexts.push({ name, value: copy(own(context, "memoizedValue"), name) });
     }
 
-    const parents: string[] = [];
-    let above = objectAt(fiber, "return");
-    for (; above && parents.length < MAX_OWNERS; above = objectAt(above, "return")) {
-      if (isComponent(above)) parents.push(cleanText(fiberName(above), s.config));
-    }
-
+    const parents = pathUp(fiber).slice(1).filter(isComponent).slice(0, MAX_OWNERS);
     const key = own(fiber, "key");
     return {
       name: cleanText(fiberName(fiber), s.config),
-      key: key === null || key === undefined ? null : cleanText(String(key), s.config),
-      parents,
+      // Often an id or an address: a value like any other
+      key: key === null || key === undefined || hidesValues(s.config) ? null : cleanText(String(key), s.config),
+      parents: parents.map((above) => cleanText(fiberName(above), s.config)),
       props: copy(own(fiber, "memoizedProps")),
       hooks,
       contexts,

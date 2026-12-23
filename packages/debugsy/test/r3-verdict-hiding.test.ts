@@ -17,6 +17,13 @@ const marked = fc.anything({
   values: [fc.string().map((s) => `MARK${s}`), fc.integer({ min: 777_000_000, max: 777_999_999 })],
 });
 
+/**
+ * Clock readings and random hex ids, which may hold any run of digits by chance (`0.007771999…`). With backslashes
+ * inside an exported trace. The app's own keys never stand like this: a snapshot lists them as values.
+ */
+const OWN_DIGITS =
+  /\\*"(?:(?:ts|monoMs|durationMs)\\*":[\d.]+(?:e[-+]?\d+)?|(?:bootEpoch|tabId|traceId|spanId|parentSpanId)\\*":\\*"[\da-f]*\\*")/g;
+
 /** Everything that leaves the store */
 function outputs(prev: unknown, next: unknown): { text: string; verdicts: unknown } {
   const debugsy = createDebugsy({ console: true });
@@ -66,10 +73,19 @@ describe("R3: what changed never depends on what is hidden", () => {
     fc.assert(
       fc.property(marked, marked, fc.constantFrom<NodeEnv>(...HIDING), (prev, next, env) => {
         const { text } = withNodeEnv(env, () => outputs(prev, next));
-        expect(text).not.toMatch(/MARK|777\d{6}/);
+        expect(text.replace(OWN_DIGITS, "")).not.toMatch(/MARK|777\d{6}/);
       }),
       { numRuns: 150 },
     );
+  });
+
+  it("takes no clock reading or random id for a value that got out, and no value for one of those", () => {
+    const own = { ts: 1777123456789, monoMs: 777123456.5, durationMs: 0.007771999999, traceId: "a777123456b", spanId: "", data: 1 };
+    const rest = '{,,,,,"data":1}';
+    expect(JSON.stringify(own).replace(OWN_DIGITS, "")).toBe(rest);
+    expect(JSON.parse(JSON.stringify(JSON.stringify(own)).replace(OWN_DIGITS, ""))).toBe(rest);
+    const leaked = JSON.stringify({ ts: 1, data: 777123456, message: "777123456" });
+    expect(leaked.replace(OWN_DIGITS, "").match(/777\d{6}/g)).toHaveLength(2);
   });
 
   it("records the same store verdicts whether values show or not", () => {

@@ -1,7 +1,10 @@
 // @vitest-environment node
 import fc from "fast-check";
-import { describe, expect, it } from "vitest";
+import { createElement } from "react";
+import { renderToString } from "react-dom/server";
+import { describe, expect, it, vi } from "vitest";
 import { addCollector, attachStore, computeChangeVerdict, createDebugsy, defineModule, dsy, exportTrace, snapshotValue } from "../index";
+import { DebugsyPanel } from "../panel";
 import { getters, hostileValue, settled } from "./helpers";
 
 describe("R1: the host stays as it was, whatever is logged", () => {
@@ -152,6 +155,21 @@ describe("R1: the host stays as it was, whatever is logged", () => {
     let deep: unknown = 1;
     for (let i = 0; i < 100; i++) deep = [deep];
     expect(JSON.stringify(snapshotValue(deep))).toContain('"cut"');
+  });
+
+  it("never lets the clock cut the value itself, only what is deep inside", () => {
+    // The machine is busy elsewhere just as the copy starts, so its time is up at once
+    const clock = vi.spyOn(performance, "now").mockReturnValue(1e6).mockReturnValueOnce(0);
+    expect(snapshotValue(new Error("boom", { cause: "why" }))).toMatchObject({ $t: "error", name: "Error", message: "boom", cause: "why" });
+    clock.mockReturnValueOnce(0);
+    const rows = snapshotValue(Array.from({ length: 40 }, () => ({})));
+    expect(rows).toMatchObject({ $t: "array", size: 40 });
+    expect(JSON.stringify(rows)).toContain('"cut"');
+    clock.mockRestore();
+  });
+
+  it("renders the panel on a server to nothing", () => {
+    expect(renderToString(createElement(DebugsyPanel))).toBe("");
   });
 
   it("keeps falsy data, and tells an explicit undefined from none", () => {

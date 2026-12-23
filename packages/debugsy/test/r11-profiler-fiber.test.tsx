@@ -16,7 +16,7 @@ import { flushSync } from "react-dom";
 import { createRoot, type Root } from "react-dom/client";
 import { renderToString } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { dsy } from "../index";
+import { configureDebugsy, dsy } from "../index";
 import {
   captureBoundaryError,
   captureReactWarnings,
@@ -244,11 +244,53 @@ describe("R11: inspectFiberComponent", () => {
     });
   });
 
-  it("hides values where they are hidden", async () => {
-    await render(<Card title="hello" />);
-    const found = withNodeEnv("staging", () => inspectFiberComponent("Card"));
-    expect(found).toMatchObject({ name: "Card", props: { $t: "hidden", shape: "object(1)" } });
-    expect(JSON.stringify(found)).not.toContain("hello");
+  it("tells the copy on screen apart when React shares parts of the tree between both", async () => {
+    const Leaf = ({ id }: { id: string }): ReactNode => {
+      const [n, setN] = useState(0);
+      return (
+        <s id={id} onClick={() => setN(n + 1)}>
+          {n}
+        </s>
+      );
+    };
+    const Middle = ({ id }: { id: string }): ReactNode => (
+      <div>
+        <Leaf id={id} />
+      </div>
+    );
+    await render(
+      <>
+        <Middle id="a" />
+        <Middle id="b" />
+      </>,
+    );
+    // An update of one side leaves the other's `return` pointers in the tree that was
+    for (const id of ["a", "b", "b", "a", "a", "b"]) {
+      await act(async () => document.getElementById(id)!.click());
+      for (const element of document.querySelectorAll("s")) {
+        expect(inspectFiberComponent(element)!.hooks).toEqual([Number(element.textContent)]);
+      }
+    }
+  });
+
+  it("finds the hooks of a component that memo wraps in a Fiber of its own", async () => {
+    const Picky = memo(Card, () => false);
+    await render(<Picky title="t" />);
+    const byName = inspectFiberComponent("Card")!;
+    expect(byName.hooks[0]).toMatchObject({ entries: [["count", 3], ["apiKey", { $t: "redacted" }]] });
+    expect(byName).toEqual(inspectFiberComponent(document.querySelector("#card")!));
+  });
+
+  it("hides values where they are hidden, a key too", async () => {
+    await render(<Card title="hello" key="ann@x.dev token=abcdef" />);
+    expect(inspectFiberComponent("Card")!.key).toBe("ann@x.dev token=[REDACTED]");
+    for (const env of ["staging", "production", undefined] as const) {
+      const found = withNodeEnv(env, () => inspectFiberComponent("Card"));
+      expect(found).toMatchObject({ name: "Card", key: null, props: { $t: "hidden", shape: "object(1)" } });
+      expect(JSON.stringify(found)).not.toMatch(/hello|ann@x\.dev/);
+    }
+    configureDebugsy({ valueMode: "types-only" });
+    expect(inspectFiberComponent("Card")).toMatchObject({ key: null, props: { $t: "hidden" } });
   });
 
   it("gives null for what is unmounted, foreign, broken or debugsy's own", async () => {
@@ -272,7 +314,9 @@ describe("R11: inspectFiberComponent", () => {
     revoked.revoke();
     const loop: Record<string, unknown> = { tag: 0 };
     loop.return = loop;
-    for (const target of ["Nobody", {}, document.createElement("div"), revoked.proxy, loop, { tag: 0, memoizedState: 5 }]) {
+    const hostLoop: Record<string, unknown> = { tag: 5 };
+    hostLoop.return = hostLoop;
+    for (const target of ["Nobody", {}, document.createElement("div"), revoked.proxy, loop, hostLoop, { tag: 0, memoizedState: 5 }]) {
       expect(inspectFiberComponent(target)).toBeNull();
     }
   });

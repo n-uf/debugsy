@@ -37,8 +37,17 @@ export const useRenderTracker: typeof real.useRenderTracker = () => tracker;
 export const useDebugsy: typeof real.useDebugsy = () => silent;
 /** Its children, which is all a component without an element of its own has to return */
 export const DebugsyProfiler = (({ children }) => children) as typeof real.DebugsyProfiler;
-/** Without a handler of the app's, the option stays undefined and React does what it does by itself */
-export const createReactErrorHandlers = ((delegate) => ({ ...delegate })) as typeof real.createReactErrorHandlers;
+/** What React does itself when a root has no handler of its own */
+const reportByDefault = (error: unknown): void => {
+  if (typeof reportError === "function") reportError(error);
+  else console.error(error);
+};
+/** The app's handlers, and where it has none, what React would have done */
+export const createReactErrorHandlers: typeof real.createReactErrorHandlers = (delegate) => ({
+  onUncaughtError: delegate?.onUncaughtError ?? reportByDefault,
+  onCaughtError: delegate?.onCaughtError ?? ((error) => console.error(error)),
+  onRecoverableError: delegate?.onRecoverableError ?? reportByDefault,
+});
 export const captureBoundaryError: typeof real.captureBoundaryError = nothing;
 export const captureReactWarnings: typeof real.captureReactWarnings = nothing;
 export const highlightRenders: typeof real.highlightRenders = nothing;

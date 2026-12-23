@@ -139,36 +139,42 @@ const storageKey = (s: DebugsyStore): string => s.config.persistKey || "debugsy:
 
 /** The page's store only (an instance of your own never touches storage), and never on a live site */
 export function saveSettings(s: DebugsyStore): void {
-  void guard(() => {
-    if (process.env.NODE_ENV !== "production" && usesStorage(s) && s === globals[STORE_KEY]) {
+  // Put so that a production bundle drops all of it. First whether values show: that also asks if `process` is there
+  if (/*#__PURE__*/ usesStorage(s) && process.env.NODE_ENV !== "production" && s === globals[STORE_KEY]) {
+    void guard(() => {
       const { activation } = runtimeSnapshot(s);
       localStorage.setItem(storageKey(s), JSON.stringify({ ...activation, console: s.config.console }));
-    }
-  });
+    });
+  }
 }
 
 const usesStorage = (s: DebugsyStore): boolean => revealsValues() && s.config.persistKey !== false;
 
-function readSettings(s: DebugsyStore): void {
+function readSettings(s: DebugsyStore, config?: DebugsyConfig): void {
   const saved = JSON.parse(localStorage.getItem(storageKey(s)) ?? "null") as
     | (RuntimeSnapshot["activation"] & { console: boolean })
     | null;
   if (!usesStorage(s) || !saved) return;
   s.activation = { mode: saved.mode, patterns: new Set(saved.patterns), excluded: new Set(saved.excluded) };
-  s.config = { ...s.config, console: saved.console };
+  s.config = { ...s.config, console: saved.console, ...config };
   s.enabledCache.clear();
 }
 
-/** Where the page's store starts from: storage, the build's environment, then the address. Each may be blocked. */
-function loadPage(s: DebugsyStore): void {
+/**
+ * Where the page's store starts from: storage, the build's environment, then the address. Each may be blocked. What
+ * the app has just set in `config` stands over what was saved.
+ */
+function loadPage(s: DebugsyStore, config?: DebugsyConfig): void {
   void guard(() => {
-    if (process.env.NODE_ENV !== "production") {
-      void guard(() => readSettings(s));
-      void guard(() => readTab(s));
-      enableAll(s, pointsFromEnv());
+    try {
+      if (process.env.NODE_ENV !== "production") {
+        void guard(() => readSettings(s, config));
+        void guard(() => readTab(s));
+        enableAll(s, pointsFromEnv());
+      }
+    } catch {
+      // no `process`: the address still counts
     }
-  });
-  void guard(() => {
     // Anyone can type an address: a live site listens to it only when told to
     if (revealsValues() || s.config.allowUrlActivationInProduction) {
       enableAll(s, new URLSearchParams(location.search).get("debug") ?? "");
@@ -185,7 +191,7 @@ export function configure(s: DebugsyStore, config: DebugsyConfig): void {
   s.config = { ...s.config, ...config };
   fit(s);
   // Both name a place to read from
-  if (s === globals[STORE_KEY] && (config.allowUrlActivationInProduction || config.persistKey)) loadPage(s);
+  if (s === globals[STORE_KEY] && (config.allowUrlActivationInProduction || config.persistKey)) loadPage(s, config);
   touch(s);
 }
 
@@ -198,7 +204,8 @@ const sizeOfEvent = (event: DebugEvent): number => JSON.stringify(event).length;
 /** Evicts from the head, one step each, until both limits hold */
 function fit(s: DebugsyStore): void {
   const { maxEvents = 4096, maxBytes = 2 ** 23 } = s.config;
-  while (s.events.size > maxEvents || s.estimatedBytes > maxBytes) {
+  // A limit below zero is zero: an empty ring has nothing left to evict
+  while (s.events.size > Math.max(0, maxEvents) || s.estimatedBytes > Math.max(0, maxBytes)) {
     s.estimatedBytes -= sizeOfEvent(s.events.get(s.oldestSeq)!);
     s.events.delete(s.oldestSeq++);
     s.evictedCount++;
@@ -216,9 +223,6 @@ type DistributiveOmit<T, K extends PropertyKey> = T extends unknown ? Omit<T, K>
 /** An event before it's stored */
 export type EventInput = DistributiveOmit<DebugEvent, "seq" | "ts" | "monoMs">;
 
-/** Our own ids, which the app's `redactPatterns` must not touch */
-const OWN_ID = /^point$|Id$/;
-
 /**
  * The only way in. Every string is scrubbed here, before the ring, the console or a collector sees the event; its
  * values are snapshots already. The caller has checked `isEnabled`.
@@ -226,13 +230,15 @@ const OWN_ID = /^point$|Id$/;
 export function emit(s: DebugsyStore, input: EventInput): void {
   if (s.stopped) return;
   const seq = s.nextSeq++;
-  // Through JSON: what is stored is a copy with nothing of the app's in it, and undefined fields fall out
+  // Through JSON: what is stored is a copy with nothing of the app's in it, and undefined fields fall out.
+  // The keys below hold debugsy's own ids and words. The app's `redactPatterns` must not touch those: filters and
+  // the console go by them. The app's own keys never get here, because a snapshot lists them as values.
   const event = JSON.parse(
     JSON.stringify({ seq, ts: Date.now(), monoMs: now(), ...input }),
     (key, value: unknown) =>
       typeof value !== "string"
         ? Object.freeze(value)
-        : OWN_ID.test(key)
+        : /^(point|type|\$t|kind|level|status|reason|verdict|phase|source|shape)$|Id$/.test(key)
           ? redactText(value, {}, true)
           : cleanText(value, s.config),
   ) as DebugEvent;
