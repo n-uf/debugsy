@@ -1,38 +1,21 @@
 "use client";
 
 /**
- * `@n-uf/debugsy/agent`. The types are final; the agent tools themselves aren't here yet, and until they are nothing
- * is ever handed to an agent.
+ * `@n-uf/debugsy/agent`: lets a coding agent read this page's debug log, and with `control` steer what is logged.
+ * Development and test only, on this machine only; in a production bundle all of it is gone.
+ *
+ * It opens two ways in: `globalThis.__DEBUGSY_AGENT__` for a tool that can evaluate in the page (Playwright, a
+ * preview pane), and a line to the `@n-uf/debugsy-mcp` broker when a bundler plugin or `bridgeUrl` says where it is.
  */
-import type { AgentStateSlice } from "./src/core/types";
+import { disable, enable, kernelOf } from "./src/agent/runtime";
 
-export type AgentPermission = AgentStateSlice["permission"];
-
-export interface AgentOptions {
-  /** Default `read` */
-  readonly mode?: Exclude<AgentPermission, "off">;
-  /** Both filled in by the bundler plugins in development */
-  readonly bridgeUrl?: string;
-  readonly pairingNonce?: string;
-  /** One exact origin besides loopback; never a wildcard */
-  readonly allowRemoteDevOrigin?: string;
-  /** Default false */
-  readonly enableDevToolsMcpAdapter?: boolean;
-  /** Default true, unless a browser is driven by automation */
-  readonly headlessBadge?: boolean;
-}
-
-export interface AgentKernel {
-  readonly permission: AgentPermission;
-  /** Answers in one line of JSON */
-  call(method: string, params?: unknown): Promise<string>;
-  kill(): void;
-}
+export type { AgentKernel, AgentOptions, AgentPermission } from "./src/agent/types";
 
 /** Returns the call that turns it off again */
-export const enableAgent = (_options?: AgentOptions): (() => void) => () => {};
+export const enableAgent: typeof enable = process.env.NODE_ENV === "production" ? () => () => {} : enable;
 
-export const disableAgent = (): void => {};
+/** Turns the agent's access off and undoes what it changed */
+export const disableAgent: typeof disable = process.env.NODE_ENV === "production" ? () => {} : disable;
 
 /** Null while no agent may look, and always in production */
-export const getAgentKernel = (): AgentKernel | null => null;
+export const getAgentKernel: typeof kernelOf = process.env.NODE_ENV === "production" ? () => null : kernelOf;
