@@ -169,7 +169,7 @@ entry.
 
 ## Tests
 
-`test/r1` to `test/r11` each hold one requirement: `r3` value hiding, `r4` secrets,
+`test/r1` to `test/r12` each hold one requirement: `r3` value hiding, `r4` secrets,
 `r7` the agent RPC and relay, `r8` the panel's isolation, `r9` what production
-bundles leave out. Run `pnpm --filter @n-uf/debugsy test`, `lint`, `check-types` and
+bundles leave out, `r12` the panel and agent together. Run `pnpm --filter @n-uf/debugsy test`, `lint`, `check-types` and
 `build`.
