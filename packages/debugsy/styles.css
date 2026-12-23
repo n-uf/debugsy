@@ -1,3 +1,2 @@
-/* Intentionally empty. The panel styles itself (a scoped stylesheet rendered
-   by <DebugsyLook />), so there is nothing to import. This file stays so that
-   an existing `@import "@n-uf/debugsy/styles";` keeps working. */
+/* Deprecated and intentionally empty: there is nothing to import. This file stays for one more
+   release so that an existing `@import "@n-uf/debugsy/styles";` keeps working. */
