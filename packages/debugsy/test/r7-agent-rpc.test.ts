@@ -831,6 +831,39 @@ describe("R7: control", () => {
     expect(vi.getTimerCount()).toBe(0);
   });
 
+  it("judges every instance by its own props", async () => {
+    vi.useFakeTimers();
+    open({ mode: "control", headlessBadge: false });
+    await ask("control", { watchComponents: ["Watched"] });
+    const ran = (before: object, after: object): FakeFiber =>
+      fiber(0, Watched, { flags: 1, memoizedProps: after, alternate: fiber(0, Watched, { memoizedProps: before }) });
+    commit(ran({ n: 1 }, { n: 2 }), ran({ n: 7 }, { n: 7 }), ran({ list: [1] }, { list: [1] }), ran({ n: 1, m: 1 }, { n: 1, m: 2 }));
+    await vi.advanceTimersByTimeAsync(100);
+    const told = renders().map(({ commits, changes }) => [commits, changes!.map(({ key, verdict }) => `${key} ${verdict}`).sort()]);
+    expect(told).toHaveLength(2);
+    expect(told).toEqual(
+      expect.arrayContaining([
+        [2, ["m value-changed", "n value-changed"]],
+        [2, ["list equal-recreated"]],
+      ]),
+    );
+    expect(await ask("react")).toMatchObject({ items: [{ component: "Watched", commits: 4, avoidable: 2 }] });
+  });
+
+  it("is in place before React loads, and says so when it came too late", async () => {
+    Reflect.deleteProperty(globals, HOOK);
+    open();
+    expect(HOOK in globals).toBe(false);
+    open({ mode: "control" });
+    expect(await ask("control", { watchComponents: ["Watched"] })).toMatchObject({ warning: expect.stringContaining("before the import of react-dom") });
+    expect(await ask("control", { unwatchComponents: ["Watched"] })).not.toHaveProperty("warning");
+    // As React does when it finds the hook
+    (globals[HOOK] as { inject(renderer: object): number }).inject({});
+    const heard = await ask("control", { watchComponents: ["Watched"] });
+    expect(heard).toMatchObject({ reactInspector: "early-hook" });
+    expect(heard).not.toHaveProperty("warning");
+  });
+
   it("limits how long and how many", async () => {
     vi.useFakeTimers();
     open({ mode: "control" });

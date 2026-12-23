@@ -545,6 +545,8 @@ const control: Tool = (context, params, cap) => {
   const clear = flagIn(params, "clear");
   overrides.apply(changes);
   if (clear) createApi(() => s).clear();
+  const inspector = reactInspector();
+  const isDeaf = overrides.watched.length > 0 && !inspector.endsWith("hook");
   return squeeze(
     {
       ...ids(s),
@@ -552,7 +554,11 @@ const control: Tool = (context, params, cap) => {
       overridesActive: overrides.active,
       points: pointsOf(s),
       watchedComponents: watchedIn(context),
-      reactInspector: reactInspector(),
+      reactInspector: inspector,
+      ...(isDeaf && {
+        warning:
+          "The watches hear no commits: React loaded before enableAgent() ran. Until a developer moves that call before the import of react-dom, use debugsy_react inspect.",
+      }),
       nextSeq: headOf(s),
     },
     cap,

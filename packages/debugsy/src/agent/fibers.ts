@@ -101,6 +101,8 @@ export function renderedIn(root: object, names: { has(name: string): boolean }, 
         after: objectAt(fiber, "memoizedProps") ?? {},
         fiber,
       });
+      // Comparing props is the slow part, so the clock is read after each
+      if (now() > deadline) return;
     }
     const child = objectAt(fiber, "child");
     if (previous && child === objectAt(previous, "child")) continue;
