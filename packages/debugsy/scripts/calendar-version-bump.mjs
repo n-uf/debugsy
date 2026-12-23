@@ -1,6 +1,8 @@
-// Calendar version bump for `@n-uf/debugsy` (`YY.M.R`, the same policy as
-// `@n-uf/hypr-tiling`; see the README's "Versions" section). `YY.M` is derived from TODAY's date — `M` is
-// the calendar month of the release, never "the last month + 1". `R` continues
+// Calendar version bump for `@n-uf/debugsy` and `@n-uf/debugsy-mcp`, which are
+// always released together under one version (`YY.M.R`, the same policy as
+// `@n-uf/hypr-tiling`; see the README's "Versions" section). `YY.M` is derived
+// from TODAY's date in UTC, as ci.yml and release.yml check it: `M` is the
+// calendar month of the release, never "the last month + 1". `R` continues
 // within the same year/month and resets to `0` when the month changes, then
 // skips any BURNED value.
 //
@@ -8,14 +10,14 @@
 // a mis-numbered publish that was `npm unpublish`ed can never be reused. The
 // unpublished version also vanishes from `npm view … versions`, so nothing
 // upstream would stop this script from proposing it again. Record every burned
-// number here; the month's `R` counter starts after it.
+// number of either package here; the month's `R` counter starts after it.
 //
-// Usage: `--dry-run` prints the next version; `--apply` writes it to
-// package.json via `npm version … --no-git-tag-version`. Test overrides:
-// `CALENDAR_VERSION_TODAY=YYYY-MM-DD`, `CALENDAR_VERSION_CURRENT=YY.M.R`.
+// Usage: `--dry-run` prints the next version; `--apply` writes it to both
+// package.json files (no commit, no tag). Both refuse to run while the two
+// versions differ. Test overrides: `CALENDAR_VERSION_TODAY=YYYY-MM-DD`,
+// `CALENDAR_VERSION_CURRENT=YY.M.R`.
 
-import { execSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -27,22 +29,34 @@ import { fileURLToPath } from "node:url";
  */
 const BURNED_VERSIONS = new Set([]);
 
-const scriptDir = dirname(fileURLToPath(import.meta.url));
-const packageJsonPath = join(scriptDir, "..", "package.json");
-const packageJsonRaw = readFileSync(packageJsonPath, "utf8");
-const packageJson = JSON.parse(packageJsonRaw);
+const fail = (message) => {
+  console.error(message);
+  process.exit(1);
+};
+
+const packagesDir = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
+const manifests = ["debugsy", "debugsy-mcp"].map((folder) => {
+  const path = join(packagesDir, folder, "package.json");
+  return { path, json: JSON.parse(readFileSync(path, "utf8")) };
+});
+const [library, mcp] = manifests.map(({ json }) => json);
+
+if (library.version !== mcp.version) {
+  fail(
+    `${library.name} is ${library.version} but ${mcp.name} is ${mcp.version}: they are released together, so make the versions equal first.`,
+  );
+}
 
 const versionPattern = /^(\d+)\.(\d+)\.(\d+)$/;
 const currentVersion = String(
-  process.env.CALENDAR_VERSION_CURRENT ?? packageJson.version ?? "",
+  process.env.CALENDAR_VERSION_CURRENT ?? library.version ?? "",
 );
 const versionMatch = currentVersion.match(versionPattern);
 
 if (!versionMatch) {
-  console.error(
-    `Current version \"${currentVersion}\" is not a valid three-segment numeric semver.`
+  fail(
+    `Current version "${currentVersion}" is not a valid three-segment numeric semver.`,
   );
-  process.exit(1);
 }
 
 const currentYear = Number(versionMatch[1]);
@@ -52,11 +66,10 @@ const currentPatch = Number(versionMatch[3]);
 const todayOverride = process.env.CALENDAR_VERSION_TODAY;
 const now = todayOverride ? new Date(`${todayOverride}T12:00:00Z`) : new Date();
 if (Number.isNaN(now.getTime())) {
-  console.error(`CALENDAR_VERSION_TODAY \"${todayOverride}\" is not a YYYY-MM-DD date.`);
-  process.exit(1);
+  fail(`CALENDAR_VERSION_TODAY "${todayOverride}" is not a YYYY-MM-DD date.`);
 }
-const targetYear = (todayOverride ? now.getUTCFullYear() : now.getFullYear()) % 100;
-const targetMonth = (todayOverride ? now.getUTCMonth() : now.getMonth()) + 1;
+const targetYear = now.getUTCFullYear() % 100;
+const targetMonth = now.getUTCMonth() + 1;
 
 let nextPatch =
   currentYear === targetYear && currentMonth === targetMonth
@@ -73,10 +86,20 @@ if (process.argv.includes("--dry-run")) {
 }
 
 if (!process.argv.includes("--apply")) {
-  console.error("Expected --apply or --dry-run");
-  process.exit(1);
+  fail("Expected --apply or --dry-run");
 }
 
-execSync(`npm version ${nextVersion} --no-git-tag-version`, {
-  stdio: "inherit",
-});
+// Both are written in full beside the originals before either takes its place,
+// so a failed write leaves the two manifests as they were.
+const staged = manifests.map(({ path, json }) => ({
+  path,
+  temporary: `${path}.tmp`,
+  text: `${JSON.stringify({ ...json, version: nextVersion }, null, 2)}\n`,
+}));
+try {
+  for (const { temporary, text } of staged) writeFileSync(temporary, text);
+  for (const { temporary, path } of staged) renameSync(temporary, path);
+} finally {
+  for (const { temporary } of staged) rmSync(temporary, { force: true });
+}
+console.log(`${library.name} and ${mcp.name}: ${currentVersion} -> ${nextVersion}`);
