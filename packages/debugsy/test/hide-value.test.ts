@@ -81,6 +81,17 @@ describe("hideValue: the table", () => {
   });
 });
 
+describe("hideValue: an array that lies about its length", () => {
+  it("says only `‹object›` when the length is not a whole number of items", () => {
+    for (const length of ["sk-SECRET", -1, 1.5, Number.NaN, 2 ** 60]) {
+      const liar = new Proxy(["a"], {
+        get: (target, key) => (key === "length" ? length : Reflect.get(target, key)),
+      });
+      expect(hideValue(liar)).toBe("‹object›");
+    }
+  });
+});
+
 describe("shownValue: only a development or test build shows a value", () => {
   afterEach(() => {
     vi.unstubAllEnvs();
