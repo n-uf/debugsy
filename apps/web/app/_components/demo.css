@@ -1,0 +1,534 @@
+/* The home page's demos: the hero's trigger row, the "Try it live" cards and the Run strips under the
+   code blocks. Tokens are in globals.css; amber and red are for warnings and errors only. */
+
+:root {
+  --g-warn: #8a4b00;
+  --g-err: #b3261e;
+}
+:root[data-skin="dark"] {
+  --g-warn: #fbbf24;
+  --g-err: #f87171;
+}
+
+/* ── the button every trigger is ──────────────────────────────────── */
+
+.g-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 32px;
+  padding: 0 12px;
+  border: 1px solid var(--g-node);
+  border-radius: 0;
+  background: var(--g-bg);
+  color: var(--g-ink);
+  font: 500 13px/1.2 var(--g-sans);
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    background-color 0.14s,
+    border-color 0.14s,
+    color 0.14s,
+    transform 0.09s ease-out;
+}
+.g-btn:hover {
+  border-color: var(--g-ink);
+  background: var(--g-hover);
+}
+.g-btn:active {
+  transform: translateY(1px);
+}
+.g-btn.is-primary {
+  border-color: var(--g-ink);
+  background: var(--g-ink);
+  color: var(--g-bg);
+}
+.g-btn.is-primary:hover {
+  background: var(--g-text);
+}
+.g-btn:disabled {
+  border-color: var(--g-line);
+  background: var(--g-soft);
+  color: var(--g-faint);
+  cursor: default;
+  transform: none;
+}
+.g-btn:focus-visible,
+.g-try-all:focus-visible,
+.g-run button:focus-visible,
+.g-demo-json:focus-visible {
+  outline: 2px solid var(--g-dot);
+  outline-offset: 2px;
+}
+
+/* ── the hero's row ───────────────────────────────────────────────── */
+
+/* Under the text and the terminal, as wide as both; on phones and tablets right under the text. */
+.g-try {
+  display: flex;
+  flex-wrap: wrap;
+  order: 1;
+  grid-column: 1 / -1;
+  align-items: center;
+  gap: 8px;
+}
+.g-try-lbl {
+  margin-right: 6px;
+  font: 600 10.5px/1.2 var(--g-mono);
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--g-faint);
+}
+.g-try-all {
+  margin-left: 6px;
+  font: 500 13px/1.4 var(--g-mono);
+  color: var(--g-ink);
+  text-decoration: none;
+}
+.g-try-all:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+/* ── the section ──────────────────────────────────────────────────── */
+
+.g-demo h2 {
+  margin-bottom: 14px;
+}
+.g-demo h2:focus {
+  outline: none;
+}
+.g-sec .g-demo-sub {
+  max-width: 76ch;
+  line-height: 1.6;
+}
+.g-demo-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 22px 0;
+}
+/* as wide as a full log's "4096 events", so the buttons beside it stay where they are */
+.g-demo-count {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 15ch;
+  min-height: 32px;
+  padding: 0 12px;
+  border: 1px solid var(--g-line);
+  background: var(--g-soft);
+  color: var(--g-muted);
+  font: 12px/1 var(--g-mono);
+  font-variant-numeric: tabular-nums;
+}
+.g-demo-count i {
+  width: 6px;
+  height: 6px;
+  margin-right: 2px;
+  border-radius: 50%;
+  background: var(--g-dot);
+}
+.g-demo-count b {
+  color: var(--g-ink);
+  font-weight: 600;
+}
+.g-switch b {
+  min-width: 3ch;
+  font: 600 12px/1 var(--g-mono);
+  text-align: left;
+}
+
+.g-demo-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  /* the cards share their hairlines */
+  padding: 0 1px 1px 0;
+}
+.g-demo-card {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  margin: 0 -1px -1px 0;
+  padding: 22px 24px 24px;
+  border: 1px solid var(--g-line);
+  background: var(--g-bg);
+  container: demo-card / inline-size;
+  /* brought into view above the docked panel */
+  scroll-margin: 16px 0 calc(var(--debugsy-panel-h, 0px) + 16px);
+}
+.g-demo-h {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+}
+.g-demo-num {
+  font: 600 11px/1 var(--g-mono);
+  letter-spacing: 0.14em;
+  color: var(--g-faint);
+}
+.g-sec .g-demo-h h3 {
+  margin: 0;
+}
+.g-demo-tab {
+  flex: none;
+  margin-left: auto;
+  padding: 4px 7px;
+  border: 1px solid var(--g-line);
+  background: var(--g-soft);
+  color: var(--g-muted);
+  font: 500 11px/1.2 var(--g-mono);
+  white-space: nowrap;
+}
+.g-sec .g-demo-about {
+  margin: 8px 0 14px;
+  font-size: 14px;
+  line-height: 1.55;
+}
+.g-demo-about code {
+  font: 0.92em var(--g-mono);
+  color: var(--g-ink);
+  overflow-wrap: anywhere;
+}
+.g-demo-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.g-demo-runs {
+  min-width: 8ch;
+  margin-left: auto;
+  color: var(--g-muted);
+  font: 12px/1 var(--g-mono);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+.g-demo-runs b {
+  color: var(--g-ink);
+  font-weight: 600;
+}
+
+/* ── the readouts ─────────────────────────────────────────────────── */
+
+.g-demo-out {
+  display: grid;
+  gap: 10px;
+  margin-top: 16px;
+}
+.g-demo-widget {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 14px;
+  min-height: 42px;
+  padding: 8px 12px;
+  border: 1px solid var(--g-line);
+  background: var(--g-soft);
+  color: var(--g-muted);
+  font-size: 13px;
+  line-height: 1.4;
+  transition: border-color 0.16s;
+}
+.g-demo-widget.is-failed {
+  border-color: var(--g-err);
+}
+.g-demo-widget code {
+  font: 500 12px/1.4 var(--g-mono);
+  color: var(--g-ink);
+}
+.g-demo-num-out {
+  font: 12px/1.4 var(--g-mono);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.g-demo-widget .g-demo-num-out {
+  margin-left: auto;
+}
+.g-demo-num-out b {
+  display: inline-block;
+  min-width: 2ch;
+  color: var(--g-ink);
+  font-weight: 600;
+  text-align: right;
+}
+.g-demo-chips {
+  display: inline-flex;
+  gap: 4px;
+}
+.g-demo-chips i {
+  padding: 2px 7px;
+  border: 1px solid var(--g-line);
+  background: var(--g-bg);
+  font-style: normal;
+  font-size: 12px;
+  white-space: nowrap;
+}
+.g-demo-chips i.is-on {
+  border-color: var(--g-ink);
+  color: var(--g-ink);
+}
+.g-sec .g-demo-status {
+  min-height: 3em;
+  font: 12px/1.5 var(--g-mono);
+  overflow-wrap: anywhere;
+}
+.g-sec .g-demo-status.is-warn {
+  color: var(--g-warn);
+}
+.g-sec .g-demo-status.is-error {
+  color: var(--g-err);
+}
+.g-sec .g-demo-line {
+  overflow: hidden;
+  font: 12px/1.5 var(--g-mono);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.g-demo-line code {
+  font: inherit;
+  color: var(--g-ink);
+}
+
+.g-demo-track {
+  position: relative;
+  display: block;
+  overflow: hidden;
+  height: 8px;
+  background: var(--g-hover);
+}
+.g-demo-track i {
+  position: absolute;
+  inset: 0;
+  background: var(--g-dot);
+  transform-origin: 0 50%;
+  transition:
+    transform 0.18s ease-out,
+    background-color 0.18s;
+}
+/* the limit */
+.g-demo-track u {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 1px;
+  background: var(--g-ink);
+}
+.g-demo-meter {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  color: var(--g-muted);
+}
+.g-demo-meter.is-over i {
+  background: var(--g-warn);
+}
+.g-demo-meter.is-over b {
+  color: var(--g-warn);
+}
+.g-demo-bars {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  color: var(--g-muted);
+  font: 12px/1.5 var(--g-mono);
+}
+.g-demo-bars li {
+  display: grid;
+  grid-template-columns: 11ch minmax(0, 1fr) 8ch;
+  align-items: center;
+  gap: 10px;
+}
+.g-demo-bars b {
+  color: var(--g-ink);
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+.g-demo-bars .is-commit i {
+  background: var(--g-warn);
+}
+
+.g-demo-kv {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+  color: var(--g-muted);
+  font: 12px/1.5 var(--g-mono);
+  text-align: left;
+}
+.g-demo-kv th,
+.g-demo-kv td {
+  overflow: hidden;
+  padding: 4px 10px 4px 0;
+  border-bottom: 1px solid var(--g-line);
+  font-weight: 400;
+  text-overflow: ellipsis;
+  vertical-align: top;
+  white-space: nowrap;
+}
+.g-demo-kv th:first-child {
+  width: 15ch;
+}
+.g-demo-kv thead th {
+  color: var(--g-faint);
+  font-size: 11px;
+}
+.g-demo-kv tbody th {
+  color: var(--g-ink);
+}
+.g-demo-kv td:last-child {
+  padding-right: 0;
+  color: var(--g-ink);
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.g-demo-kv .is-redacted {
+  font-weight: 600;
+}
+/* two lines, for the stored message in a narrow card */
+.g-demo-kv .is-msg {
+  height: calc(3em + 9px);
+}
+
+.g-demo-json {
+  height: 212px;
+  overflow: auto;
+}
+/* as wide as the longer of its two labels */
+.g-demo-copy {
+  min-width: 6.8em;
+}
+.g-demo-copy.is-long {
+  min-width: 9.6em;
+}
+.g-demo-sr {
+  position: absolute;
+  overflow: hidden;
+  width: 1px;
+  height: 1px;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* ── the strip under a code block ─────────────────────────────────── */
+
+.g-run-box {
+  min-width: 0;
+}
+.g-run-box .g-code {
+  border-bottom: 0;
+}
+.g-run {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  border: 1px solid var(--g-code-line);
+  border-top-color: #262626;
+  background: var(--g-code-bg);
+  color: var(--g-code-muted);
+  font: 12px/1.4 var(--g-mono);
+}
+.g-run span:first-child {
+  padding: 6px 0 6px 17px;
+}
+.g-run button {
+  flex: none;
+  min-height: 34px;
+  padding: 0 17px;
+  border: 0;
+  border-left: 1px solid #262626;
+  background: none;
+  color: var(--g-code-ink);
+  font: 500 12px/1 var(--g-mono);
+  cursor: pointer;
+  transition: background-color 0.14s;
+}
+.g-run button:hover {
+  background: #1f1f1f;
+}
+
+@media (max-width: 1023.98px) {
+  .g-try {
+    order: 0;
+  }
+  .g-demo-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .g-demo-card {
+    padding: 18px;
+  }
+}
+
+/* Phones: 44 px tap targets and nothing under 14 px. */
+@media (max-width: 640px) {
+  .g-btn {
+    min-height: 44px;
+    font-size: 14px;
+  }
+  .g-try {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .g-try-lbl,
+  .g-try-all {
+    grid-column: 1 / -1;
+    margin: 0;
+    font-size: 14px;
+  }
+  .g-try-all {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 44px;
+  }
+  .g-demo-count {
+    min-height: 44px;
+    font-size: 14px;
+  }
+  .g-demo-h {
+    flex-wrap: wrap;
+  }
+  .g-demo-num,
+  .g-demo-tab,
+  .g-demo-runs,
+  .g-switch b,
+  .g-demo-widget,
+  .g-demo-widget code,
+  .g-demo-num-out,
+  .g-demo-chips i,
+  .g-demo-bars,
+  .g-demo-kv,
+  .g-demo-kv thead th,
+  .g-run,
+  .g-run button {
+    font-size: 14px;
+  }
+  .g-sec .g-demo-status,
+  .g-sec .g-demo-line {
+    font-size: 14px;
+  }
+  .g-demo-actions .g-btn {
+    flex: 1 1 auto;
+  }
+  .g-run button {
+    min-height: 44px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .g-btn,
+  .g-run button,
+  .g-demo-widget,
+  .g-demo-track i {
+    transition: none;
+  }
+  .g-btn:active {
+    transform: none;
+  }
+}
