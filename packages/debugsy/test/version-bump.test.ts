@@ -26,9 +26,18 @@ function write(library: string, mcp = library): void {
   writeFileSync(manifestOf("debugsy-mcp"), manifest("debugsy-mcp", mcp));
 }
 
-function run(flag: string, env: Record<string, string> = {}): { status: number | null; out: string; err: string } {
+/** Runs the copy with these numbers burned; the script's own list is empty */
+function burn(...versions: string[]): void {
+  const source = readFileSync(SCRIPT, "utf8");
+  const burned = source.replace("new Set([])", `new Set(${JSON.stringify(versions)})`);
+  expect(burned).not.toBe(source);
+  writeFileSync(join(packages, "debugsy/scripts/bump.mjs"), burned);
+}
+
+/** `flags`: separated by spaces */
+function run(flags: string, env: Record<string, string> = {}): { status: number | null; out: string; err: string } {
   const { CALENDAR_VERSION_TODAY: _today, CALENDAR_VERSION_CURRENT: _current, ...inherited } = process.env;
-  const { status, stdout, stderr } = spawnSync(process.execPath, [join(packages, "debugsy/scripts/bump.mjs"), flag], {
+  const { status, stdout, stderr } = spawnSync(process.execPath, [join(packages, "debugsy/scripts/bump.mjs"), ...flags.split(" ")], {
     encoding: "utf8",
     env: { ...inherited, ...env },
   });
@@ -141,6 +150,113 @@ syncBuiltinESMExports();
     write("26.12.1");
     expect(run("--dry-run", { CALENDAR_VERSION_TODAY: "soon" }).err).toContain('"soon" is not a YYYY-MM-DD date');
     expect(run("--now")).toMatchObject({ status: 1, err: "Expected --apply or --dry-run" });
+  });
+
+  it("refuses a leading zero, another prerelease tag and a month there isn't", () => {
+    write("26.12.1");
+    for (const current of [
+      "26.12.2-next.01",
+      "26.12.2-next.00",
+      "26.12.2-next",
+      "26.12.2-next.",
+      "26.12.2-next.1.2",
+      "26.12.2-next.1+build",
+      "26.12.2-alpha.0",
+      "26.12.2-beta",
+      "26.13.0",
+      "26.0.0",
+      "26.01.0",
+      "2026.12.0",
+    ]) {
+      for (const flags of ["--dry-run", "--dry-run --prerelease"]) {
+        const { status, out, err } = run(flags, { CALENDAR_VERSION_TODAY: "2026-12-23", CALENDAR_VERSION_CURRENT: current });
+        expect([status, out], current).toEqual([1, ""]);
+        expect(err).toContain(`"${current}" is not a valid calendar version`);
+      }
+    }
+  });
+});
+
+describe("version:bump, prereleases", () => {
+  /** What a dry run prints on `today` with `current` in the manifests; it has to succeed */
+  function next(today: string, current: string, flags = ""): string {
+    const { status, out, err } = run(`--dry-run ${flags}`.trim(), { CALENDAR_VERSION_TODAY: today, CALENDAR_VERSION_CURRENT: current });
+    expect([status, err], `${current} on ${today} ${flags}`).toEqual([0, ""]);
+    return out;
+  }
+  function refusal(today: string, current: string, flags = ""): string {
+    const { status, out, err } = run(`--dry-run ${flags}`.trim(), { CALENDAR_VERSION_TODAY: today, CALENDAR_VERSION_CURRENT: current });
+    expect([status, out], `${current} on ${today} ${flags}`).toEqual([1, ""]);
+    return err;
+  }
+  beforeEach(() => write("26.12.1"));
+
+  it("--prerelease opens the next number, then counts", () => {
+    expect(next("2026-12-23", "26.12.1", "--prerelease")).toBe("26.12.2-next.0");
+    expect(next("2026-12-23", "26.12.2-next.0", "--prerelease")).toBe("26.12.2-next.1");
+    expect(next("2026-12-23", "26.12.2-next.9", "--prerelease")).toBe("26.12.2-next.10");
+    // From an earlier month, stable or not
+    expect(next("2027-01-04", "26.12.1", "--prerelease")).toBe("27.1.0-next.0");
+    expect(next("2027-01-04", "26.12.2-next.3", "--prerelease")).toBe("27.1.0-next.0");
+  });
+
+  it("--next-month goes by the next UTC month, over the year's end too", () => {
+    expect(next("2026-12-23", "26.12.1", "--prerelease --next-month")).toBe("27.1.0-next.0");
+    expect(next("2026-12-31", "27.1.0-next.0", "--next-month --prerelease")).toBe("27.1.0-next.1");
+    expect(next("2026-12-23", "26.12.2-next.3", "--prerelease --next-month")).toBe("27.1.0-next.0");
+    expect(next("2027-09-30", "27.9.4", "--prerelease --next-month")).toBe("27.10.0-next.0");
+    // The 31st: February has none
+    expect(next("2027-01-31", "27.1.0", "--prerelease --next-month")).toBe("27.2.0-next.0");
+  });
+
+  it("refuses --next-month without --prerelease", () => {
+    expect(refusal("2026-12-23", "26.12.1", "--next-month")).toContain("--next-month needs --prerelease");
+    expect(run("--apply --next-month", { CALENDAR_VERSION_TODAY: "2026-12-23" }).status).toBe(1);
+    for (const folder of FOLDERS) expect(textOf(folder)).toBe(manifest(folder, "26.12.1"));
+  });
+
+  it("a stable bump promotes a prerelease of its month, and leaves an older one behind", () => {
+    expect(next("2027-01-04", "27.1.0-next.0")).toBe("27.1.0");
+    expect(next("2027-01-04", "27.1.3-next.12")).toBe("27.1.3");
+    expect(next("2027-02-01", "27.1.3-next.12")).toBe("27.2.0");
+  });
+
+  it("refuses to go back from a month ahead", () => {
+    for (const current of ["27.1.0-next.0", "27.1.0"]) {
+      expect(refusal("2026-12-23", current)).toContain(`${current} is ahead of current UTC month (26.12); pass \`--prerelease --next-month\``);
+      expect(refusal("2026-12-23", current, "--prerelease")).toContain("ahead of current UTC month (26.12)");
+    }
+    expect(refusal("2026-12-23", "27.2.0-next.0", "--prerelease --next-month")).toContain("ahead of next UTC month (27.1)");
+  });
+
+  it("skips burned numbers", () => {
+    burn("26.12.2", "27.1.0", "27.1.1", "27.2.0-next.0", "27.2.0-next.1", "27.2.0-next.3");
+    // Stable, promoted or not
+    expect(next("2026-12-23", "26.12.1")).toBe("26.12.3");
+    expect(next("2027-01-04", "26.12.1")).toBe("27.1.2");
+    expect(next("2027-01-04", "27.1.0-next.0")).toBe("27.1.2");
+    // A prerelease of a burned number could never be promoted
+    expect(next("2026-12-23", "26.12.1", "--prerelease")).toBe("26.12.3-next.0");
+    expect(next("2026-12-23", "26.12.1", "--prerelease --next-month")).toBe("27.1.2-next.0");
+    expect(next("2027-01-04", "27.1.0-next.4", "--prerelease")).toBe("27.1.2-next.0");
+    // A burned prerelease takes only its own number
+    expect(next("2027-02-01", "27.1.2", "--prerelease")).toBe("27.2.0-next.2");
+    expect(next("2027-02-01", "27.2.0-next.2", "--prerelease")).toBe("27.2.0-next.4");
+    expect(next("2027-02-01", "27.2.0-next.4")).toBe("27.2.0");
+  });
+
+  it("--apply writes a prerelease to both, then its promotion", () => {
+    expect(run("--apply --prerelease --next-month", { CALENDAR_VERSION_TODAY: "2026-12-23" })).toEqual({
+      status: 0,
+      out: "@n-uf/debugsy and @n-uf/debugsy-mcp: 26.12.1 -> 27.1.0-next.0",
+      err: "",
+    });
+    for (const folder of FOLDERS) expect(textOf(folder)).toBe(manifest(folder, "27.1.0-next.0"));
+    expect(run("--apply", { CALENDAR_VERSION_TODAY: "2027-01-04" }).status).toBe(0);
+    for (const folder of FOLDERS) {
+      expect(textOf(folder)).toBe(manifest(folder, "27.1.0"));
+      expect(readdirSync(join(packages, folder)).filter((name) => name !== "scripts")).toEqual(["package.json"]);
+    }
   });
 });
 
