@@ -3,6 +3,23 @@
 Versions are calendar versions, `YY.M.R` (year, month of the release, counter
 within the month), the same scheme as `@n-uf/hypr-tiling`.
 
+## 26.12.1
+
+### Fixed
+
+- In a production build the lines of `useWhyDidYouUpdate` no longer hold the
+  values passed to it. Anyone could add `?debug=dependencies` to a live page's
+  address and read the old and new values of changed props in the console. A
+  value now shows as a type label (`‹string›`, `‹number›`, `‹object›`,
+  `‹array of 2›`), in the console, the log and the panel. Prop names, verdicts
+  and counts stay. Development builds, the hook's return value and what you log
+  with `dsy` are unchanged. 26.12.0 and earlier log the values.
+
+### Changed
+
+- README: browser agents can read the log with agent access off; what a
+  statically imported panel costs per bundler; Storybook.
+
 ## 26.12.0
 
 ### Added
