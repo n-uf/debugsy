@@ -176,6 +176,21 @@ describe("R7: the kill latch", () => {
     stop();
     expect(slice().reconnect).toBeUndefined();
   });
+
+  it("tells the store's readers when the way back goes", async () => {
+    const stop = enableAgent();
+    slice().kill!();
+    await settled();
+    const heard = vi.fn(() => slice().reconnect);
+    dsy.subscribe(heard);
+    stop();
+    await settled();
+    expect(heard).toHaveBeenCalledTimes(1);
+    expect(heard).toHaveReturnedWith(undefined);
+    disableAgent();
+    await settled();
+    expect(heard).toHaveBeenCalledTimes(1);
+  });
 });
 
 describe("R7: the badge", () => {

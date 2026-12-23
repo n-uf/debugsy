@@ -1,8 +1,8 @@
-import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { createServer, request as httpRequest, type IncomingMessage, type Server } from "node:http";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { createServer, request as httpRequest, type IncomingMessage, type Server, ServerResponse } from "node:http";
 import { type AddressInfo, connect } from "node:net";
-import { networkInterfaces, tmpdir } from "node:os";
-import { join } from "node:path";
+import { homedir, networkInterfaces, tmpdir, userInfo } from "node:os";
+import { dirname, join } from "node:path";
 import { createInterface } from "node:readline";
 import { PassThrough } from "node:stream";
 import { test as playwrightTest } from "@playwright/test";
@@ -13,9 +13,10 @@ import fc from "fast-check";
 import { Window } from "happy-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { WebSocket } from "ws";
-import { type Broker, type BrokerOptions, linkToBroker, readSessions, startBroker, TOOLS } from "../index";
+import { type Broker, type BrokerLink, type BrokerOptions, linkToBroker, readSessions, sessionsDir, startBroker, TOOLS } from "../index";
 import { createDebugsyDevHandlers } from "../next-route";
 import { type DebugsyFixtures, debugsyFixtures, debugsyPage, type PageLike, type TestInfoLike } from "../playwright";
+import { writeSession } from "../src/broker/session";
 import { runCli } from "../src/cli/cli";
 import { serveMcp } from "../src/mcp/server";
 
@@ -173,6 +174,102 @@ describe("R7: the broker's session file", () => {
     writeFileSync(join(dir, "broken.json"), "{", { mode: 0o600 });
     expect(readSessions()).toEqual([JSON.parse(readFileSync(sessionFile, "utf8"))]);
     expect(readdirSync(dir)).not.toContain("dead.json");
+  });
+
+  const envOf = (env: Record<string, string | undefined>): NodeJS.ProcessEnv => env as unknown as NodeJS.ProcessEnv;
+
+  it("is never in the folder the program was started in", () => {
+    const usual = join(homedir(), ".cache", "debugsy", "sessions");
+    for (const env of [{ XDG_CACHE_HOME: "" }, { XDG_CACHE_HOME: "relative/dir" }, { DEBUGSY_CACHE_DIR: "" }, { DEBUGSY_CACHE_DIR: "relative" }]) {
+      expect(sessionsDir(envOf(env)), JSON.stringify(env)).toBe(usual);
+    }
+    const real = Object.getOwnPropertyDescriptor(process, "platform")!;
+    cleanups.push(() => Object.defineProperty(process, "platform", real));
+    Object.defineProperty(process, "platform", { ...real, value: "win32" });
+    for (const env of [{ LOCALAPPDATA: "" }, { XDG_CACHE_HOME: "relative/dir", LOCALAPPDATA: "relative" }]) {
+      expect(sessionsDir(envOf(env)), JSON.stringify(env)).toBe(usual);
+    }
+    expect(sessionsDir(envOf({ XDG_CACHE_HOME: "", LOCALAPPDATA: cache }))).toBe(join(cache, "debugsy", "sessions"));
+  });
+
+  it.skipIf(process.platform === "win32")("goes to the home folder when XDG_CACHE_HOME is no path", async () => {
+    vi.stubEnv("DEBUGSY_CACHE_DIR", undefined);
+    vi.stubEnv("HOME", cache);
+    for (const value of ["", "relative/dir"]) {
+      vi.stubEnv("XDG_CACHE_HOME", value);
+      const { sessionFile } = await broker();
+      expect(dirname(sessionFile)).toBe(join(cache, ".cache", "debugsy", "sessions"));
+      expect(existsSync(sessionFile)).toBe(true);
+    }
+    // An empty HOME is no path either
+    vi.stubEnv("HOME", "");
+    expect(sessionsDir()).toBe(join(userInfo().homedir, ".cache", "debugsy", "sessions"));
+    for (const name of ["debugsy", "relative", ".cache"]) expect(existsSync(join(process.cwd(), name)), name).toBe(false);
+  });
+
+  it("isn't trusted with a port or a process there can't be", async () => {
+    const { session } = await broker();
+    const dir = join(cache, "sessions");
+    const bad = [{ port: 0 }, { port: 65_536 }, { port: -1 }, { pid: 0 }, { pid: -1 }];
+    bad.forEach((wrong, i) => writeFileSync(join(dir, `${i}.json`), JSON.stringify({ ...session, createdAt: 1, ...wrong }), { mode: 0o600 }));
+    expect(readSessions()).toEqual([session]);
+  });
+
+  describe.skipIf(process.platform === "win32")("where others may have been", () => {
+    it("isn't read through a link", async () => {
+      const { session, sessionFile } = await broker();
+      const dir = join(cache, "sessions");
+      const elsewhere = join(cache, "elsewhere.json");
+      writeFileSync(elsewhere, JSON.stringify({ ...session, createdAt: 1 }), { mode: 0o600 });
+      symlinkSync(elsewhere, join(dir, "link.json"));
+      expect(readSessions()).toEqual([JSON.parse(readFileSync(sessionFile, "utf8"))]);
+      const link = join(cache, "link");
+      symlinkSync(dir, link);
+      for (const path of [link, `${link}/`]) expect(readSessions(path), path).toEqual([]);
+    });
+
+    it("isn't written through a link", async () => {
+      const target = join(cache, "target");
+      mkdirSync(target, { mode: 0o755 });
+      const link = join(cache, "link");
+      symlinkSync(target, link);
+      for (const path of [link, `${link}/`]) await expect(startBroker({ sessionsDir: path }), path).rejects.toThrow("no link");
+      expect(readdirSync(target)).toEqual([]);
+      expect(statSync(target).mode & 0o777).toBe(0o755);
+
+      const session = { pid: process.pid, port: 1, host: "127.0.0.1", browserNonce: "n", agentToken: "t", pairingCode: "c", createdAt: 1 } as const;
+      const dir = join(cache, "own");
+      mkdirSync(dir);
+      const victim = join(cache, "victim");
+      writeFileSync(victim, "untouched");
+      symlinkSync(victim, join(dir, "a.tmp"));
+      expect(() => writeSession("a", session, dir)).toThrow("EEXIST");
+      expect(readFileSync(victim, "utf8")).toBe("untouched");
+      // What was in the way is gone, and the next try gets through
+      expect(readdirSync(dir)).toEqual([]);
+      expect(writeSession("a", session, dir)).toBe(join(dir, "a.json"));
+      expect(readdirSync(dir)).toEqual(["a.json"]);
+    });
+
+    it("isn't read from a folder others can open, which the next broker closes", async () => {
+      await broker();
+      const dir = join(cache, "sessions");
+      for (const mode of [0o750, 0o705, 0o777]) {
+        chmodSync(dir, mode);
+        expect(readSessions(), mode.toString(8)).toEqual([]);
+      }
+      await broker();
+      expect(statSync(dir).mode & 0o777).toBe(0o700);
+      expect(readSessions()).toHaveLength(2);
+    });
+
+    it("is neither read from nor written to another user's folder", async () => {
+      await broker();
+      const uid = process.getuid!();
+      vi.spyOn(process, "getuid").mockReturnValue(uid + 1);
+      expect(readSessions()).toEqual([]);
+      await expect(startBroker()).rejects.toThrow("a folder of your own");
+    });
   });
 
   it("has new secrets with every start", async () => {
@@ -355,6 +452,20 @@ describe("R7: several tabs", () => {
     expect(await asked).toMatchObject({ error: { code: -32002 } });
   });
 
+  it("gives a tab its time to answer, whatever the wait asks for", async () => {
+    const started = await broker();
+    const tab = await opened(started.session.port);
+    tab.socket.on("message", (data) => {
+      const { id, method } = JSON.parse(String(data)) as Json;
+      if (method) setTimeout(() => tab.socket.send(JSON.stringify({ jsonrpc: "2.0", id, result: { matched: false } })), 50);
+    });
+    tab.socket.send(hello({ browserNonce: started.session.browserNonce }));
+    await vi.waitFor(() => expect(started.tabs()).toHaveLength(1));
+    for (const timeoutMs of [-1, -20_000, -Infinity]) {
+      expect(await started.call("debugsy_wait", { timeoutMs }), String(timeoutMs)).toEqual({ result: { matched: false } });
+    }
+  });
+
   it("keeps its list within the limit", async () => {
     const started = await broker();
     for (let i = 0; i < 12; i++) await fakeTab(started, `tab-${i}`, undefined, { title: "€".repeat(500), url: "€".repeat(900) });
@@ -488,6 +599,24 @@ describe("R7: MCP over stdio", () => {
     expect(readSessions()).toEqual([]);
   });
 
+  it("describes its tools in the words every model's schema has", () => {
+    let enums = 0;
+    const check = (node: unknown, path: string): void => {
+      if (typeof node !== "object" || node === null) return;
+      const { type, enum: values } = node as Json;
+      expect(Array.isArray(type), `${path}: a list of types`).toBe(false);
+      if (Array.isArray(values)) {
+        enums++;
+        expect(type, `${path}: an enum's type`).toBe("string");
+      }
+      for (const [key, child] of Object.entries(node)) check(child, `${path}.${key}`);
+    };
+    for (const { name, inputSchema } of TOOLS) check(inputSchema, name);
+    expect(enums).toBe(5);
+    const { since } = TOOLS.find(({ name }) => name === "debugsy_diff")!.inputSchema.properties;
+    expect(since).toMatchObject({ anyOf: [{ type: "integer", minimum: 0 }, { type: "string" }] });
+  });
+
   it("answers nonsense by the book, and goes on", async () => {
     const mcp = client();
     mcp.send("{ not json");
@@ -604,6 +733,29 @@ describe("R7: the command line", () => {
     stop.abort();
     expect(await watching).toBe(0);
     expect(out.map((line) => (JSON.parse(line) as Json).message)).toEqual(["one", "two"]);
+  });
+
+  it("lets go of its last question when it is stopped", async () => {
+    const unhandled = vi.fn();
+    process.on("unhandledRejection", unhandled);
+    cleanups.push(() => process.off("unhandledRejection", unhandled));
+    let fail: ((error: Error) => void) | undefined;
+    const link: BrokerLink = {
+      ready: async () => {},
+      close: async () => {},
+      call: (method) =>
+        method === "debugsy_logs" ? Promise.resolve({ result: { items: [], nextSeq: 1, bootEpoch: "e" } }) : new Promise((_resolve, reject) => (fail = reject)),
+    };
+    const stop = new AbortController();
+    const err: string[] = [];
+    const watching = runCli(["watch"], { link, print: () => {}, fail: (line) => void err.push(line), signal: stop.signal });
+    await vi.waitFor(() => expect(fail).toBeDefined());
+    stop.abort();
+    expect(await watching).toBe(0);
+    fail!(new Error("The link is closed"));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(unhandled).not.toHaveBeenCalled();
+    expect(err).toEqual([]);
   });
 
   it("sums up a trace without a broker or a page", async () => {
@@ -848,6 +1000,32 @@ describe("R7: through a Next.js route", () => {
     expect(page.text()).not.toContain(started.session.agentToken);
     leaving.abort();
     await vi.waitFor(() => expect(started.tabs()).toEqual([]));
+  });
+
+  it("hears nothing more from a page it has refused, though its socket is still open", async () => {
+    const started = await broker();
+    const { port, agentToken, browserNonce } = started.session;
+    const headers = { authorization: `Bearer ${agentToken}`, "x-debugsy-channel": CHANNEL };
+    const listening = httpRequest({ port, host: "127.0.0.1", path: "/tab", headers }).on("error", () => {});
+    cleanups.push(() => listening.destroy());
+    const opening = new Promise<void>((resolve) => listening.on("response", (response) => response.once("data", () => resolve())));
+    listening.end();
+    await opening;
+    // A socket that takes its time: the stream has ended, and `close` doesn't come
+    const real = ServerResponse.prototype.end;
+    let refusals = 0;
+    vi.spyOn(ServerResponse.prototype, "end").mockImplementation(function (this: ServerResponse, ...args: unknown[]) {
+      if (!String(args[0]).startsWith("event: refused")) return Reflect.apply(real, this, args) as ServerResponse;
+      refusals++;
+      return this;
+    });
+    const stopped = vi.spyOn(globalThis, "clearInterval");
+    const say = async (body: string): Promise<number> => (await http(port, "/tab", { method: "POST", headers, body })).status;
+    expect(await say(hello({ browserNonce: "wrong" }))).toBe(202);
+    expect(refusals).toBe(1);
+    expect(stopped).toHaveBeenCalled();
+    expect(await say(hello({ browserNonce }))).toBe(404);
+    expect(started.tabs()).toEqual([]);
   });
 
   it("works with the page's own end of it", async () => {

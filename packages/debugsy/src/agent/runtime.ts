@@ -119,8 +119,11 @@ export function enable(options: AgentOptions = {}): () => void {
 export function disable(): void {
   running()?.stop();
   // Nothing to reconnect to: the app itself has turned it off
-  const slice = typeof window !== "undefined" && revealsValues() ? currentStore().agent : undefined;
-  if (slice?.reconnect) slice.reconnect = undefined;
+  if (typeof window === "undefined" || !revealsValues()) return;
+  const s = currentStore();
+  if (!s.agent?.reconnect) return;
+  s.agent.reconnect = undefined;
+  touch(s);
 }
 
 export const kernelOf = (): AgentKernel | null => running()?.kernel ?? null;

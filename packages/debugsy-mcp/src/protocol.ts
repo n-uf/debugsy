@@ -51,7 +51,9 @@ const text = (description: string): object => ({ type: "string", description });
 const flag = (description: string): object => ({ type: "boolean", description });
 const list = (description: string): object => ({ type: "array", items: { type: "string" }, description });
 const whole = (description: string, minimum = 0, maximum?: number): object => ({ type: "integer", minimum, maximum, description });
-const seqOrMark = (description: string): object => ({ type: ["integer", "string"], description });
+// What turns these schemas into a model's own often knows neither a list of types nor an enum without one
+const oneOf = (values: readonly string[], description?: string): object => ({ type: "string", enum: values, description });
+const seqOrMark = (description: string): object => ({ anyOf: [{ type: "integer", minimum: 0 }, { type: "string" }], description });
 
 const tabId = text("The tab to ask, by its tabId or bootEpoch from debugsy_tabs. Default: the one in use last.");
 const maxBytes = whole("Longest answer in UTF-8 bytes. Default 32768.", 256, MAX_BYTES);
@@ -90,7 +92,7 @@ export const TOOLS: readonly ToolDefinition[] = [
     fromMark: text("A markId: only what came after it."),
     toMark: text("A markId: nothing after it."),
     points: list("Points such as auth:session, or auth:* for a module."),
-    levels: { type: "array", items: { enum: LEVELS }, description: "Exactly these levels." },
+    levels: { type: "array", items: oneOf(LEVELS), description: "Exactly these levels." },
     tags: list("Any of these tags."),
     text: text("Words in the message or the data, in any case."),
     traceId: text("One trace."),
@@ -109,10 +111,10 @@ export const TOOLS: readonly ToolDefinition[] = [
     "hotspots: components by commits and avoidable commits. renders: why each commit happened. tree: an outline of the components. inspect: one live component's props, hooks and contexts, redacted.",
     {
       tabId,
-      mode: { enum: ["hotspots", "renders", "tree", "inspect"], description: "Default hotspots; inspect with a selector or target." },
+      mode: oneOf(["hotspots", "renders", "tree", "inspect"], "Default hotspots; inspect with a selector or target."),
       component: text("A component's name."),
       selector: text("A CSS selector: inspect the component that rendered that element."),
-      target: { enum: ["picked"], description: "Inspect what the developer picked in the debugsy panel." },
+      target: oneOf(["picked"], "Inspect what the developer picked in the debugsy panel."),
       sinceSeq,
       bootEpoch,
       maxDepth: whole("How deep a tree or a value goes.", 1, 100),
@@ -146,9 +148,9 @@ export const TOOLS: readonly ToolDefinition[] = [
       additionalProperties: false,
       description: "All of these must hold. Empty: anything.",
       properties: {
-        kind: { enum: ["log", "span", "render", "error", "store", "mark"] },
+        kind: oneOf(["log", "span", "render", "error", "store", "mark"]),
         point: text("A point, or auth:*."),
-        level: { enum: LEVELS, description: "This level or a more severe one." },
+        level: oneOf(LEVELS, "This level or a more severe one."),
         text: text("Words in the message or the data."),
         component: text("The component that rendered."),
       },
