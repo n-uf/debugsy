@@ -1,6 +1,6 @@
 "use client";
 
-import { getDebugsy, useDebugSubscription } from "@n-uf/debugsy";
+import { dsy } from "@n-uf/debugsy";
 import type React from "react";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { SAMPLE_LOG_COUNT } from "../_lib/register-demo-modules";
@@ -19,17 +19,14 @@ type PanelState = "closed" | "tray" | "open";
 const TRAY_MAX_PX = 120;
 const MAC = /mac|iphone|ipad|ipod|darwin/i;
 
-let panelSeen = false;
-
-/** The panel's state, from what it publishes: --debugsy-panel-h on <html> while it's mounted and visible. */
+/**
+ * The panel's state, from what it publishes: --debugsy-panel-h on <html> while it's mounted and visible.
+ * The v2 panel isn't here yet and publishes nothing, so it reads as closed.
+ */
 function readPanel(): PanelState {
   const h = Number.parseFloat(document.documentElement.style.getPropertyValue("--debugsy-panel-h"));
-  if (document.querySelector(".dbg-root") && h > 0) {
-    panelSeen = true;
-    return h <= TRAY_MAX_PX ? "tray" : "open";
-  }
-  // Until the panel has mounted once, it is about to open (desktop mounts it open).
-  return panelSeen ? "closed" : "open";
+  if (!(h > 0)) return "closed";
+  return h <= TRAY_MAX_PX ? "tray" : "open";
 }
 
 function subscribePanel(onChange: () => void): () => void {
@@ -40,13 +37,13 @@ function subscribePanel(onChange: () => void): () => void {
   };
   const mo = new MutationObserver(later);
   mo.observe(document.documentElement, { attributes: true, attributeFilter: ["style"] });
-  mo.observe(document.body, { childList: true, subtree: true });
   return () => {
     mo.disconnect();
     cancelAnimationFrame(frame);
   };
 }
 
+const countLogs = (): number => dsy.getSnapshot().events.length;
 const noSubscribe = (): (() => void) => () => {};
 
 function isMac(): boolean {
@@ -91,22 +88,11 @@ function keyLabel(k: KeyDef, mod: string, panel: PanelState, logs: number, off: 
 }
 
 export function PanelKeys(): React.ReactElement {
-  const panel = useSyncExternalStore(subscribePanel, readPanel, () => "open" as PanelState);
+  const panel = useSyncExternalStore(subscribePanel, readPanel, () => "closed" as PanelState);
   const mac = useSyncExternalStore(noSubscribe, isMac, () => true);
-  const hydrated = useSyncExternalStore(noSubscribe, () => true, () => false);
-  useDebugSubscription();
   // The sample is logged before hydration, so the server's count matches the first client render.
-  const logs = hydrated ? getDebugsy().getLogs().length : SAMPLE_LOG_COUNT;
+  const logs = useSyncExternalStore(dsy.subscribe, countLogs, () => SAMPLE_LOG_COUNT);
   const mod = mac ? "⌘" : "Ctrl";
-
-  // The panel lives on the home page only: once the keys leave with it, a return visit starts as a first load
-  // ("about to open"), not "closed" for the frame before the panel mounts again.
-  useEffect(
-    () => () => {
-      panelSeen = false;
-    },
-    [],
-  );
 
   // A real key press dips the matching cap on screen too.
   const [pressed, setPressed] = useState<KeyDef["id"] | null>(null);

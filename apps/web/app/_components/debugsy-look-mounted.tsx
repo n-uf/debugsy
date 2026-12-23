@@ -1,6 +1,6 @@
 "use client";
 
-import { DebugsyLook } from "@n-uf/debugsy";
+import { DebugsyPanel } from "@n-uf/debugsy/panel";
 import type React from "react";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 // Registers the demo's Auth module and logs the sample before any panel mounts.
@@ -12,8 +12,7 @@ const DESKTOP_VIEWPORT_QUERY = "(min-width: 1024px)";
 const FOLD_AT = 200;
 const UNFOLD_AT = 80;
 /**
- * At most one fold or unfold this often. DebugsyLook warns at 5 mounts within 5 s
- * (useRenderTracker's mountThreshold), and each fold is a remount.
+ * At most one fold or unfold this often: each is a remount of the panel.
  */
 const SWAP_GAP_MS = 1500;
 
@@ -56,7 +55,7 @@ function useFoldOnScroll(enabled: boolean): boolean {
     };
     // Mouse, touch or keyboard focus on the panel or its keys: the reader is using it.
     const onUse = (e: Event): void => {
-      if (e.target instanceof Element && e.target.closest(".dbg-root, .g-keys")) touched = true;
+      if (e.target instanceof Element && e.target.closest("debugsy-host, .g-keys")) touched = true;
     };
 
     window.addEventListener("scroll", onScroll, { passive: true });
@@ -84,12 +83,7 @@ function subscribeDesktop(onChange: () => void): () => void {
 function DebugsyLookInner({ foldOnScroll }: { readonly foldOnScroll: boolean }): React.ReactElement {
   const folded = useFoldOnScroll(foldOnScroll);
   return (
-    <DebugsyLook
-      key={folded ? "tray" : "open"}
-      initialVisible
-      initialIsCompact={folded}
-      closeOnClickOutside={false}
-    />
+    <DebugsyPanel key={folded ? "tray" : "open"} defaultVisible defaultDock={folded ? "pill" : "bottom"} />
   );
 }
 
