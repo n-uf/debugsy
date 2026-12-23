@@ -3,6 +3,8 @@ import type React from "react";
 import { entriesOf, liveSections } from "./_content/content";
 import { faqText, jsonLdHtml } from "./_content/jsonld";
 import { DebugsyPanelMounted } from "./_components/debugsy-panel-mounted";
+import { HeroTriggers, RunStrip } from "./_components/demo-triggers";
+import { DemoWorkbench } from "./_components/demo-workbench";
 import { HeroTerminal } from "./_components/hero-terminal";
 import { Tok } from "./_components/tok";
 import { CAPABILITIES } from "./_data/feature-log";
@@ -89,8 +91,8 @@ const capability = (num: string) => {
 
 /**
  * The home page (direction B, Grid look; sketches approved 2026-11-06): the hero, the panel docked
- * below it (desktop; one tap away on phones), what the panel shows, how to install it, and the newest
- * use cases and articles. Everything a reader needs is in the server HTML.
+ * below it (desktop; one tap away on phones), the demos that write to it, what the panel shows, how to
+ * install it, and the newest use cases and articles. Everything a reader needs is in the server HTML.
  */
 export default function HomePage(): React.ReactElement {
   const sections = liveSections();
@@ -113,6 +115,7 @@ export default function HomePage(): React.ReactElement {
               <h1 className="g-h1">{HOME_H1}</h1>
               <p className="g-promise">{HOME_DESCRIPTION}</p>
             </div>
+            <HeroTriggers />
             <HeroTerminal
               install={INSTALL}
               links={[
@@ -140,6 +143,8 @@ export default function HomePage(): React.ReactElement {
           </figure>
         </section>
 
+        <DemoWorkbench />
+
         <section className="g-cell g-sec" aria-labelledby="shows">
           <h2 id="shows">What the panel shows</h2>
           <div className="g-feat">
@@ -147,42 +152,51 @@ export default function HomePage(): React.ReactElement {
               <h3>{capability("01").title}</h3>
               <p>{capability("01").summary}</p>
             </div>
-            <pre className="g-code">
-              <code>
-                auth.session.<Tok kind="fn">info</Tok>(<Tok kind="str">"synced"</Tok>, {"{ userId }"})
-                {"\n"}auth.session.<Tok kind="fn">warn</Tok>(<Tok kind="str">"expired"</Tok>, {"{ ttl }"})
-                {"\n"}auth.refresh.<Tok kind="fn">error</Tok>(<Tok kind="str">"5xx"</Tok>, {"{ status }"})
-              </code>
-            </pre>
+            <div className="g-run-box">
+              <pre className="g-code">
+                <code>
+                  auth.session.<Tok kind="fn">info</Tok>(<Tok kind="str">"synced"</Tok>, {"{ userId }"})
+                  {"\n"}auth.session.<Tok kind="fn">warn</Tok>(<Tok kind="str">"expired"</Tok>, {"{ ttl }"})
+                  {"\n"}auth.refresh.<Tok kind="fn">error</Tok>(<Tok kind="str">"5xx"</Tok>, {"{ status }"})
+                </code>
+              </pre>
+              <RunStrip id="run-log" target="log" label="log these three lines" note="logs these three lines" />
+            </div>
           </div>
           <div className="g-feat">
             <div>
               <h3>{capability("02").title}</h3>
               <p>{capability("02").summary}</p>
             </div>
-            <pre className="g-code">
-              <code>
-                <Tok kind="fn">useWhyRendered</Tok>(<Tok kind="str">"Form"</Tok>,{" "}
-                {"{ values, errors, onSubmit }"})
-              </code>
-            </pre>
+            <div className="g-run-box">
+              <pre className="g-code">
+                <code>
+                  <Tok kind="fn">useWhyRendered</Tok>(<Tok kind="str">"Form"</Tok>,{" "}
+                  {"{ values, errors, onSubmit }"})
+                </code>
+              </pre>
+              <RunStrip id="run-why" target="avoidable" label="avoidable re-render demo" note="demo 01, avoidable re-render" />
+            </div>
           </div>
           <div className="g-feat">
             <div>
               <h3>{capability("04").title}</h3>
               <p>{capability("04").summary}</p>
             </div>
-            <pre className="g-code">
-              <code>
-                <Tok kind="fn">useRenderTracker</Tok>(<Tok kind="str">"Modal"</Tok>, {"{"}
-                {"\n  "}maxRendersInWindow: 20,{"   "}
-                <Tok kind="comment">{"// default, in 1 second"}</Tok>
-                {"\n  "}onExcessive: (report) =&gt; ui.modal.<Tok kind="fn">warn</Tok>(
-                <Tok kind="str">"hot"</Tok>, report),
-                {"\n"}
-                {"})"}
-              </code>
-            </pre>
+            <div className="g-run-box">
+              <pre className="g-code">
+                <code>
+                  <Tok kind="fn">useRenderTracker</Tok>(<Tok kind="str">"Modal"</Tok>, {"{"}
+                  {"\n  "}maxRendersInWindow: 20,{"   "}
+                  <Tok kind="comment">{"// default, in 1 second"}</Tok>
+                  {"\n  "}onExcessive: (report) =&gt; ui.modal.<Tok kind="fn">warn</Tok>(
+                  <Tok kind="str">"hot"</Tok>, report),
+                  {"\n"}
+                  {"})"}
+                </code>
+              </pre>
+              <RunStrip id="run-tracker" target="storm" label="render storm demo" note="demo 02, render storm" />
+            </div>
           </div>
           <ul className="g-minor">
             {["05", "03", "06"].map((n) => (
