@@ -18,6 +18,7 @@ import {
   depsSettingsControls,
   getGlobalDebugState,
 } from "../src/debugsy-space/debugsy-space-settings";
+import { ChangeExpansionContent } from "../src/ui/ui-blocks/log-entry/formatters/change-formatter";
 
 /**
  * In a production build (`isDevelopment()` false) no line `useWhyDidYouUpdate` writes holds a value passed to it:
@@ -209,6 +210,28 @@ describe("in a production build", () => {
     const inDevelopment = run();
     expect(inProduction).toContain("changeTypes");
     expect(inProduction).toBe(inDevelopment);
+  });
+
+  it("the panel's diff view shows each changed prop with its labels", () => {
+    const { logs } = runChanging("normal");
+    const summary = logs.find((l) => (l.tags ?? []).includes("dep-change"))!;
+    const container = document.createElement("div");
+    const root = createRoot(container);
+    act(() =>
+      root.render(
+        <ChangeExpansionContent
+          log={{ id: 1, timestamp: "12:00", point: "dependencies", message: summary.message, data: summary.data }}
+        />,
+      ),
+    );
+    const props = [...container.querySelectorAll(".dbg-diff-prop")].map((prop) => ({
+      name: prop.querySelector(".dbg-diff-propname")?.textContent,
+      values: [...prop.querySelectorAll(".dbg-diff-value")].map((v) => v.textContent),
+    }));
+    act(() => root.unmount());
+    expect(props).toContainEqual({ name: "options", values: ["‹object›", "‹object›"] });
+    expect(props).toContainEqual({ name: "count", values: ["‹number›", "‹number›"] });
+    expect(props).toHaveLength(Object.keys(propsOf(0)).length);
   });
 
   it("what the app logs itself is untouched", () => {
