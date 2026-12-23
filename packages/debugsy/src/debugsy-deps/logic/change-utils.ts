@@ -28,6 +28,7 @@ import {
   type ChangeRecord,
   type RecordedChange,
 } from "./change-record";
+import { shownValue } from "./hide-value";
 import { joinVerdicts, type ValueVerdict } from "./value-verdict";
 
 /**
@@ -218,7 +219,7 @@ export function logPropChange(name: string, propChange: PropChange): void {
     const logFn = shouldWarn ? logWarnToDebugSystem : logToDebugSystem;
 
     if (dependencyState.level === "debug") {
-      logFn(message, { from, to }, ["obj-recreation"]);
+      logFn(message, { from: shownValue(from), to: shownValue(to) }, ["obj-recreation"]);
     } else {
       logFn(message, undefined, ["obj-recreation"]);
     }
@@ -229,7 +230,7 @@ export function logPropChange(name: string, propChange: PropChange): void {
     ) {
       logToDebugSystem(
         `🔧 [${name}] ${key}: ${fromType} → ${toType}${counterIndicator}${phaseIndicator}`,
-        { from, to },
+        { from: shownValue(from), to: shownValue(to) },
         ["prim-change"]
       );
     }
@@ -255,8 +256,9 @@ export function logDependencyChanges(
       changes.map((c): [string, RecordedChange] => [
         c.key,
         {
-          from: c.change.from,
-          to: c.change.to,
+          // A copy for the log: in a production build the values are labels (the hook's callers get the raw ones)
+          from: shownValue(c.change.from),
+          to: shownValue(c.change.to),
           verdict: c.verdict ?? "unknown",
           // Include tracking information for frequency-based coloring
           tracking: {
