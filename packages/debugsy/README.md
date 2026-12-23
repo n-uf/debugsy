@@ -6,341 +6,397 @@
 > **debugsy is young and still changing. Its API, panel and log format are not final.**
 >
 > Version numbers are dates (YY.M.R), not semantic versions, so any release may break things, including
-> the exports you call, the panel's controls and the shape of the log entries you read. Pin an exact version and read the
+> the exports you call, the panel's controls and the shape of the events you read. Pin an exact version and read the
 > [CHANGELOG](https://github.com/n-uf/debugsy/blob/main/packages/debugsy/CHANGELOG.md) before you upgrade. If you need a stable React debugging tool, use
 > [React Developer Tools](https://react.dev/learn/react-developer-tools) for components and renders.
 
-In-process React debugging panel: structured logs, render and dependency
-tracking, module LEDs and a virtualised log view. https://debugsy.n-uf.com
+In-process React debugging: typed debug points, spans, render tracking and
+error capture in one bounded, redacted log, with a panel for people and an RPC
+for coding agents. No dependencies. https://debugsy.n-uf.com
 
 ```sh
 npm i @n-uf/debugsy
 ```
 
-Mount `<DebugsyLook />` from a client component. That's the whole setup: no
-CSS import, no Tailwind, no bundler config.
+## Start
+
+Mount the panel once. There is no CSS to import and nothing to configure.
 
 ```tsx
-"use client";
+// app/layout.tsx: a Server Component is fine, and so is any client component
+import { DebugsyPanel } from "@n-uf/debugsy/panel";
 
-import { DebugsyLook, dsy, registerModule } from "@n-uf/debugsy";
-
-registerModule("auth", {
-  label: "Auth",
-  emoji: "🔐",
-  description: "Sign-in and session state",
-  points: {
-    session: {
-      emoji: "🔑",
-      label: "Session",
-      description: "Session refresh and expiry",
-    },
-  },
-});
-
-// Point keys are bare and shared by all modules: "session", not "auth.session".
-dsy.warn("session", "Session expired", { ttlSeconds: 0 });
-
-export function DebugPanel() {
-  return <DebugsyLook />;
-}
-```
-
-Press ⌘+D (Ctrl+D) to show the panel and again to expand it; Esc closes it.
-
-A point logs nothing until it's on: its LED in the panel, `?debug=session` in
-the URL, or `dsy.enable("session")`. In development, a call that names a point
-no module registered warns once in the console.
-
-- **React 19** (`react` and `react-dom` are peer dependencies). Works in the
-  Next.js App Router, Vite and other React 19 apps.
-- **Client only.** The package is marked `"use client"`: import it from client
-  components. A development check around the JSX does not keep it out of a
-  production build; see [Keeping it out of production](#keeping-it-out-of-production).
-- **Styles itself.** The panel renders its own scoped stylesheet, so it looks
-  the same in a Tailwind app and a plain one, and the app's CSS doesn't leak
-  into it. To retune colours, override the `--dbg-*` tokens on `.dbg-root`.
-- **Light or dark.** `<DebugsyLook theme="light" />`: `"dark"` (default),
-  `"light"`, `"system"` (follows the OS), `"surface"` (cool grey), `"paper"`
-  (warm) or `"contrast"` (black on white).
-- **Logging without the panel.** Code that only logs (a library, a shared
-  package) imports from `@n-uf/debugsy/core`: `dsy`, `registerModule`,
-  `useDebugsy`, `useRenderTracker` and `useWhyDidYouUpdate`, with no UI. The
-  app mounts `<DebugsyLook />` from the root as usual, and the two share one
-  state, so the panel shows what the core logged.
-- **Console command.** `window.debugsy` (`debugsy.help()` lists the commands)
-  is there in development and left off in production builds, so a live site
-  doesn't offer its log to every visitor's console. `exposeConsole(true)`
-  puts it on, for example once your own debug gate lets someone in;
-  `exposeConsole(false)` takes it off. Logging, the hooks and the panel work
-  either way. It hides the log from casual reach only: the log stays in the
-  page's memory, so don't log secrets in production.
-- **Render highlight that says why.** `useRenderTracker(name, { highlight:
-  true })` hands back `highlightRef`; put it on the component's element and
-  each committed render flashes an outline there with the render count. When
-  `useWhyDidYouUpdate` runs under the same name, the label names the props
-  that changed in that commit: `Card ×7 · items (same value), onClick`
-  (matched by name, so same-named instances that render together share the
-  list). `same value` marks a new value that equals the old one by content;
-  `Card ×7 · own state, context or parent` says that nothing you passed
-  changed (see [Why a component rendered](#why-a-component-rendered)). The outlines sit
-  in one click-through layer drawn once per frame, so the page itself isn't
-  re-rendered or re-laid out to show them. `highlightRenders(false)` (or the
-  panel's Flash word) turns all of them off; the choice is saved. Development
-  only: in a production build the ref does nothing and no layer is made.
-- **React's warnings in the panel.** `captureReactWarnings(true)` (or
-  `<DebugsyLook captureReactWarnings />`) puts React's "Cannot update a
-  component (`X`) while rendering a different component (`Y`)", "Too many
-  re-renders" and "Maximum update depth exceeded" in the `react` point, with
-  the components' names. A warning that repeats is one entry with a count.
-  The `errors` point gets the page's uncaught errors and unhandled
-  rejections. Both points turn on when you opt in. The console still prints
-  everything first, unchanged; `captureReactWarnings(false)` puts it back.
-  Where React gives one (development), an entry's data has `ownerStack`,
-  the components that created the one concerned. To hear warnings from the
-  first render too, see [Warnings from the first render](#warnings-from-the-first-render).
-  Thrown errors are read from React's default reports, so a root created
-  with its own `onUncaughtError` or `onCaughtError` (some frameworks and
-  error reporters set these) won't show them; the console warnings still
-  show. Development only.
-- **An ES module** with type definitions, for bundlers (Node 22.12+ can also
-  `require()` it). The package exports its root, `/core` (logging without
-  the panel) and `/styles` (an empty file kept for older setups).
-
-## Why a component rendered
-
-```tsx
-import { useRenderTracker, useWhyDidYouUpdate } from "@n-uf/debugsy";
-
-function Card(props: { items: string[]; onClick: () => void }) {
-  useWhyDidYouUpdate("Card", props);
-  const { highlightRef } = useRenderTracker("Card", { highlight: true });
-  return <div ref={highlightRef} onClick={props.onClick}>{props.items.length}</div>;
-}
-```
-
-`useWhyDidYouUpdate(name, props)` compares each render with the one before it,
-from the second on, and logs what changed in the `dependencies` point (turn
-it on like any point). A value counts as changed when `Object.is` says so, as
-in React. With the highlight on, the same finding is the label on the box:
-
-- `Card ×7 · items (same value), onClick`: `items` is a new array that equals
-  the old one by content, `onClick` is a new function. The log line for the
-  array reads `📦 [Card] items: object changed (#5), same value`.
-- When every changed value is equal by value, one more line follows:
-  `♻️ [Card] Avoidable unless its own state or context changed: every changed
-  value is equal by value`.
-- When nothing you passed changed, the label reads
-  `Card ×7 · own state, context or parent`, and the log says
-  `🔁 [Card] Rendered with no passed value changed: own state, context or its
-  parent`. At the Normal level only the first of a run is written; Verbose and
-  Debug write every one, at most one per `throttleMs`.
-
-debugsy sees only the values you pass in. It can't see a component's state or
-context, so it never calls a render avoidable on its own: the line says
-"unless its own state or context changed". To have state and context named,
-pass them beside the props:
-
-```tsx
-import { useContext, useState } from "react";
-import { useWhyDidYouUpdate } from "@n-uf/debugsy";
-
-function Card(props: { items: string[] }) {
-  const [open, setOpen] = useState(false);
-  const theme = useContext(ThemeContext);
-  useWhyDidYouUpdate("Card", { ...props, open, theme });
-  return <button onClick={() => setOpen(!open)}>{props.items.length}</button>;
-}
-```
-
-How far "equal by value" goes: arrays, plain objects, `Date`, `Map`, `Set` and
-React elements are compared by content, up to 10 levels and 1,000 values per
-changed key. Two different functions are always different, and no getter is
-run. Class instances, DOM nodes and the like are equal only if they are the
-same object; anything not fully compared, or past the limits, is left unmarked
-rather than called equal.
-
-Changes are never lost to `throttleMs`: it limits how often lines are
-written, not what is compared. Changes inside the window are held, joined
-into one line (`object changed (#5) in 3 renders`) and written when it ends.
-
-A component that renders on every log entry (`useDebugSubscription`) and
-passes values that change on every render keeps itself rendering, once per
-`throttleMs`, because the lines it writes are log entries too.
-
-## Keeping it out of production
-
-The rule: only a dynamic `import()` behind the development check keeps the
-panel's code out of a production build. The package has side effects, so a
-static import stays in the build even when the JSX around it is dead code. In
-gzip, measured on 26.12.0 over the same app without debugsy, `<DebugsyLook />`
-behind a check but statically imported costs:
-
-- Vite: about 31 KB more for visitors to download.
-- Next.js 16.5.1 with Turbopack: up to about 57 KB more on the page from a
-  Server Component, less from a `"use client"` file (about 41 KB against 54 KB
-  from a Server Component when measured on 26.11.7).
-- Next.js 16.5.1 with webpack, imported in a Server Component: the panel goes
-  to a chunk the page never requests, so visitors download 0 bytes of it, but
-  the build output still grows by about 62 KB. A `"use client"` file that
-  imports it does send it to visitors.
-
-Don't write `import.meta.env.DEV && <DebugsyLook />` or
-`process.env.NODE_ENV === "development" && <DebugsyLook />` on a static
-import.
-
-Vite: load it lazily. This adds 18 bytes gzip to the production build.
-
-```tsx
-import { lazy, Suspense } from "react";
-
-const DebugsyLook = import.meta.env.DEV
-  ? lazy(() => import("@n-uf/debugsy").then((m) => ({ default: m.DebugsyLook })))
-  : () => null;
-
-export function DevPanel() {
-  return <Suspense><DebugsyLook /></Suspense>;
-}
-```
-
-Or mount it in its own root from `main.tsx`; the production output is then
-byte for byte the app without debugsy:
-
-```tsx
-import { createRoot } from "react-dom/client";
-
-if (import.meta.env.DEV) {
-  import("@n-uf/debugsy").then(({ DebugsyLook }) =>
-    createRoot(document.body.appendChild(document.createElement("div"))).render(<DebugsyLook />));
-}
-```
-
-Next.js App Router: `await import()` in the Server Component `app/layout.tsx`.
-Nothing reaches the browser in a production build (0 bytes, Turbopack and
-webpack).
-
-```tsx
-export default async function RootLayout({ children }: { children: React.ReactNode }) {
-  const DebugsyLook =
-    process.env.NODE_ENV === "development" ? (await import("@n-uf/debugsy")).DebugsyLook : null;
+export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
     <html lang="en">
       <body>
         {children}
-        {DebugsyLook && <DebugsyLook />}
+        <DebugsyPanel />
       </body>
     </html>
   );
 }
 ```
 
-From a `"use client"` component use `React.lazy` as in the Vite snippet, with
-`process.env.NODE_ENV === "development"` as the check. `next/dynamic` works
-too, but its loader adds 1.2 to 1.4 KB gzip.
-
-The hooks and `dsy` are different: you call them inside components, so no
-check can hide them, and they ship to production. From `@n-uf/debugsy/core`
-they add 19 to 20 KB gzip; from the root, 37 to 52 KB, because the root pulls
-in the panel. Import them from `/core` in code that only logs. To ship
-nothing, alias the package to a stub in production builds only. That adds
-about 70 bytes gzip.
+Define a module of debug points, and log through the handles you get back:
 
 ```ts
-// src/debugsy-stub.ts: every name the app imports, with the shape it reads
-const noop = () => {};
-export const dsy: any = new Proxy({}, { get: () => noop });
-export const useWhyDidYouUpdate = (_name: string, _props: unknown) => ({
-  changesCount: 0,
-  hasFrequentChanges: false,
-  changeTypes: [],
-  frequentChangeTypes: [],
+// debug.ts
+import { defineModule } from "@n-uf/debugsy";
+
+export const auth = defineModule("auth", {
+  label: "Auth",
+  description: "Sign-in and session state",
+  points: {
+    session: { label: "Session", description: "Session refresh and expiry", tags: ["sso"] },
+    refresh: { label: "Refresh" },
+  },
 });
-export const useRenderTracker = (_name: string, _options?: unknown) =>
-  ({ highlightRef: noop }) as any;
+
+auth.session.warn("expired", { ttlSeconds: 0 }, { tags: ["sso"] });
 ```
+
+Press **Alt+Shift+D** (⌥⇧D on a Mac) to open or close the panel.
+
+The points of your own modules start switched off, and log nothing until one of
+these turns them on:
+
+- a click on the point's light in the panel;
+- `?debug=auth:session` in the address, or `?debug=auth:*`, or several with
+  commas (development and test only);
+- `dsy.enable("auth:*")` in code;
+- `NEXT_PUBLIC_DEBUGSY` or `VITE_DEBUGSY` in the environment, with the same
+  patterns (not in production).
+
+What you switch in the panel or by `dsy` is remembered in localStorage
+(`debugsy:v2`). debugsy's own `system:*` points (`errors`, `react`, `stores`,
+`marks`, `network`) start on. Its `perf:*` points (`renders`, `profiler`,
+`longtasks`, `resources`) start off.
+
+## The entries
+
+| Entry | What's in it |
+| --- | --- |
+| `@n-uf/debugsy` | The core: `defineModule`, `dsy`, `createDebugsy`, `configureDebugsy`, `addCollector`, `attachStore`, `exportTrace`, `parseTrace`, `snapshotValue`, `redactString`, `computeChangeVerdict`, `exposeConsole`. No React, safe on a server |
+| `/react` | `useWhyRendered`, `useRenderTracker`, `useDebugsy`, `<DebugsyProfiler>`, `createReactErrorHandlers`, `captureBoundaryError`, `captureReactWarnings`, `highlightRenders`, `inspectFiberComponent`, `discoverReactRoots`, `installEarlyReactHook` |
+| `/collectors` | `breadcrumbsCollector`, `longTasksCollector`, `resourceTimingCollector`, `wrapFetch`, `zustandAdapter`, `tanStackQueryAdapter` |
+| `/panel` | `<DebugsyPanel />` and `mountDebugsyPanel()`, development only |
+| `/panel/live` | The same two, in every build |
+| `/agent` | `enableAgent`, `disableAgent`, `getAgentKernel`, development and test only |
+| `/vite`, `/next`, `/webpack` | `debugsyVite`, `withDebugsyNext`, `debugsyWebpack` |
+| `/node` | `runWithDebugsyScope`, a log of its own for one server request |
+| `/noop`, `/noop/react`, `/noop/panel`, `/noop/agent`, `/noop/collectors` | The same names with nothing behind them |
+| `/styles` | Deprecated: an empty file, kept so an old `@import` doesn't fail |
+
+The package is ES modules with type definitions and `"sideEffects": false`. It
+does nothing when it's imported. React 19 and `react-dom` are optional peer
+dependencies: the hooks, panel and agent entries need them, the core doesn't.
+
+## Logging
+
+```ts
+import { dsy } from "@n-uf/debugsy";
+import { auth } from "./debug";
+
+auth.session.info("synced", { userId: 42 });
+auth.session.lazy("debug", () => ({ message: "state", data: expensiveState() })); // built only when the point is on
+
+// A span that ends when the promise settles, as `ok` or `error`
+const user = await auth.refresh.trace("refresh", async (span) => {
+  span.annotate({ attempt: 1 });
+  return fetchUser();
+});
+
+dsy.log("auth:session", "warn", "expired"); // without a handle
+dsy.mark("before saving"); // a line to find your place by
+```
+
+- **Levels**: `debug`, `info`, `success`, `warn`, `error`, `critical`.
+- **Bounded**: the log keeps the newest 4,096 events or about 8 MB, whichever
+  comes first. `configureDebugsy({ maxEvents, maxBytes })` changes that.
+- **Copied**: a value is copied to plain JSON when it's logged, up to a depth
+  and size. No getter is run, and the log never holds on to your objects.
+- **One log per page**, however many copies of debugsy are bundled.
+  `createDebugsy()` makes a separate one with every point on, for a test.
+- **On a server** nothing is kept, because every request would share it. Wrap
+  a request in `runWithDebugsyScope((debugsy) => …)` from `/node` to give it a
+  log of its own, or send events out with `addCollector`.
+
+`addCollector` hands redacted events to your code in batches:
+
+```ts
+import { addCollector } from "@n-uf/debugsy";
+
+const remove = addCollector({
+  id: "errors-to-console",
+  minLevel: "error",
+  onBatch: (events) => console.table(events),
+});
+```
+
+`dsy.emergencyStop(true)` stops all recording, `dsy.setConsole(true)` repeats
+the log in the browser console, and `exposeConsole()` puts `dsy` on the page as
+`window.debugsy`. Without an argument it does that in development and test only.
+
+## Why a component rendered
+
+```tsx
+import { useRenderTracker, useWhyRendered } from "@n-uf/debugsy/react";
+
+function Card(props: { items: string[]; onClick: () => void }) {
+  useWhyRendered("Card", { ...props });
+  const { highlightRef } = useRenderTracker("Card", { highlight: true });
+  return <div ref={highlightRef} onClick={props.onClick}>{props.items.length}</div>;
+}
+```
+
+Turn `perf:renders` on to see the lines. `useWhyRendered(name, values, options?)`
+returns nothing. After each commit from the second on, it logs which of the
+values changed, each with a verdict:
+
+| Verdict | Meaning |
+| --- | --- |
+| `value-changed` | a different value |
+| `equal-recreated` | a new object with the same content: `useMemo` would have kept it |
+| `fn-recreated` | a new function: `useCallback` would have kept it |
+| `type-changed`, `added`, `removed` | another type, a new key, a key that's gone |
+
+When nothing you passed changed, the line says `no passed value changed (own
+state, context or parent)`. debugsy sees only what you pass, so add state and
+context beside the props to have them named.
+
+- **`useWhyRendered` options**: `throttleMs` (100) limits how often a line is
+  written, and joins what changes in between. `churnThreshold` (8) commits with
+  a change within `windowMs` (2000) log a warning and call `onChurn(report)`.
+- **`useRenderTracker` options**: more than `maxRendersInWindow` (20) commits or
+  `maxMountsInWindow` (4) mounts within `windowMs` (1000) log a warning and call
+  `onExcessive(report)`. With `highlight: true`, the element that has
+  `highlightRef` flashes an outline at each commit. `highlightRenders(false)`
+  turns every flash off.
+- **`<DebugsyProfiler id="Table">`** logs how long React took to render what's
+  inside it, in `perf:profiler`.
+- **`inspectFiberComponent(target)`** takes a component's name, a DOM element or
+  a Fiber, and returns its props, hook states and contexts, redacted.
+
+None of these stops a render, and in a production build none of them does
+anything. `<DebugsyProfiler>` is then just its children.
+
+## Errors and warnings
+
+```tsx
+import { createRoot } from "react-dom/client";
+import { createReactErrorHandlers } from "@n-uf/debugsy/react";
+
+createRoot(document.getElementById("root")!, createReactErrorHandlers()).render(<App />);
+```
+
+`createReactErrorHandlers` logs what React reports (uncaught, caught and
+recoverable errors) with the component and owner stacks, then calls the handlers
+you pass it, or does what React would have done. In an error boundary, call
+`captureBoundaryError(error, info)` from `componentDidCatch`.
+
+While the panel is mounted it also captures React's development warnings and the
+page's uncaught errors and unhandled rejections. The console still prints
+everything first. Turn that off with `<DebugsyPanel captureReactWarnings={false} />`,
+or call `captureReactWarnings(true)` in your entry file to hear warnings from the
+first render on.
+
+`breadcrumbsCollector()` from `/collectors` remembers the user's last clicks and
+navigations, and each error takes the last five along. It only listens: no
+function of the page is patched. `longTasksCollector()` and
+`resourceTimingCollector()` do the same for slow tasks and loaded resources.
+
+```ts
+import { attachStore } from "@n-uf/debugsy";
+import { breadcrumbsCollector, wrapFetch, zustandAdapter } from "@n-uf/debugsy/collectors";
+
+breadcrumbsCollector();
+attachStore(zustandAdapter(useCart, { name: "cart" })); // logs which fields changed
+export const loggedFetch = wrapFetch(fetch); // the global one stays as it is
+```
+
+## The panel
+
+- **Isolated.** It lives in a shadow root and a React root of its own, inside
+  one `<debugsy-host>` element. Your CSS doesn't reach it and its CSS doesn't
+  reach your app.
+- **It outlives a crash.** When your app's tree crashes, the panel stays on the
+  page and shows the error with its stacks.
+- **Above your dialogs.** It sits in the browser's top layer and stays usable
+  while a modal is open (`stayInteractiveOverModals`).
+- **Safe to import from a Server Component.** Under the `react-server` condition
+  `/panel` resolves to a small module that loads the client panel in development
+  and renders nothing in production.
+
+**Views**: Stream (the log, as a list or a timeline), Renders (by component) and
+Errors (each different one once). Every group has a *Copy for Agent* button.
+
+**Keys**: Alt+Shift+D opens and closes it. With the focus in the panel, `/` goes
+to the filter and Esc closes the innermost thing that's open. Alt+click on a
+light leaves only that point on.
+
+**Filter**: `point:auth:* level:warn,error kind:render tag:sso -tag:noise`, plus
+words, `"quoted words"` and `/patterns/`.
+
+**Buttons**: Pause, Mark, Clear, Copy, Export (the whole log as a
+`.debugsy.json` file) and, in development, an element picker that shows the
+component behind an element.
+
+| Prop | Default | |
+| --- | --- | --- |
+| `theme` | `"dark"` | `"dark"`, `"light"`, `"system"`, `"surface"`, `"paper"` or `"contrast"` |
+| `defaultVisible` | `false` | open from the start (`true` with `defaultDock="pill"`) |
+| `defaultDock` | `"bottom"` | `"bottom"`, `"right"`, or `"pill"`, folded to its status light |
+| `shortcut` | Alt+Shift+D | `{ code: "KeyD", alt: true, shift: true }`, or `false` for none |
+| `captureReactWarnings` | `true` | see above |
+| `stayInteractiveOverModals` | `true` | |
+| `cspNonce` | | for your `style-src`, in browsers without constructable stylesheets |
+| `enableAgent` | `false` | reconnects agent tools your app has already set up; it doesn't load them |
+
+To change a colour, set its `--dbg-*` property on the page, for example
+`:root { --dbg-accent: #0a6478; }`. While the panel is open at the bottom, its
+height is in `--debugsy-panel-h` on the `<html>` element, so a page can make room
+with `padding-bottom: var(--debugsy-panel-h, 0px)`.
+
+Without JSX, `mountDebugsyPanel(props)` mounts it and returns the call that takes
+it down.
+
+## Coding agents
+
+```ts
+import { enableAgent } from "@n-uf/debugsy/agent";
+
+enableAgent(); // read only
+```
+
+That lets a coding agent ask the page nine things (DebugsyRPC v2):
+`debugsy_overview`, `debugsy_status`, `debugsy_logs`, `debugsy_errors`,
+`debugsy_react`, `debugsy_mark`, `debugsy_diff`, `debugsy_wait` and
+`debugsy_control`. There are three ways in:
+
+- **[`@n-uf/debugsy-mcp`](https://www.npmjs.com/package/@n-uf/debugsy-mcp)**: an
+  MCP server over stdio for Claude Code, Codex, Cursor and others, a `debugsy`
+  command line, and a Playwright fixture that attaches the page's log to a
+  failed test. It adds a tenth tool, `debugsy_tabs`, for choosing the tab.
+- **`globalThis.__DEBUGSY_AGENT__.call(tool, params)`**, for a tool that can
+  evaluate code in the page.
+- **[Chrome DevTools MCP](https://github.com/ChromeDevTools/chrome-devtools-mcp)**,
+  with `enableAgent({ enableDevToolsMcpAdapter: true })` and the server started
+  with `--categoryExperimentalThirdParty=true`.
+
+What an agent can and can't do:
+
+- It gets in only after your app calls `enableAgent()`, only in development and
+  test, and only on a page served from this machine. `allowRemoteDevOrigin` adds
+  one exact origin.
+- By default it only reads. `enableAgent({ mode: "control" })` also lets it turn
+  points on and off, watch components by name for a limited time, flash renders
+  and clear the log. It never changes your app, runs code in it, or reads its
+  cookies or storage. Call it before `react-dom` is imported, because React looks
+  for the hook that watches need only once.
+- While an agent may look, the page says so: an `AGENT` light in the panel, cyan
+  for reading and amber for control, or a small badge when there's no panel.
+- **KILL** cuts it off in that tab at once and undoes its changes to points,
+  watches and highlighting. It stays out, across reloads, until someone clicks
+  **Reconnect** in the panel's Agent drawer.
+
+What an agent reads goes to its model. Secrets are redacted as below, but other
+values are not, so think about what the page holds before you let one in.
+
+## What is hidden, and where
+
+**Secrets, in every environment.** They're redacted before an event reaches the
+log, the console, a collector or an agent:
+
+- a value whose key names a secret: password, secret, token, API, access or
+  private key, credential, authorization, cookie, session, bearer, jwt, cvv, ssn;
+- text that looks like one: JWTs, `Bearer …`, known API key prefixes, private
+  keys, `Cookie:` and `Authorization:` lines, `password=…`.
+
+Add your own with `configureDebugsy({ redactKeys, redactPatterns })`. A harmless
+key that sounds like a secret, such as `sessionCount`, is let through with
+`redactAllowKeys`. This works by names and patterns, so it can't catch a secret
+that looks like ordinary text under an ordinary name.
+
+**Values, outside development and test.** This table is about everything else you
+log or inspect:
+
+| `NODE_ENV` | What a value becomes in the log |
+| --- | --- |
+| `"development"`, `"test"` | the value, with secrets redacted as above |
+| `"staging"`, any other name, or unset | its type and size, such as `string(12)` or `object(3)` |
+| `"production"` | the same type and size. `useWhyRendered` logs nothing at all, and `inspectFiberComponent` returns `null` |
+
+It covers the data you pass to `dsy.log` and to the handles, not only what the
+hooks find, and no setting lifts it. `valueMode: "types-only"` hides values in
+development and test too. What stays readable everywhere, with secrets redacted,
+is text: a message, a prop's name, a span's name. Put data in the second argument
+and not in the message.
+
+**The address bar, in production.** `?debug=` is ignored there unless you set
+`allowUrlActivationInProduction`.
+
+## Production builds and size
+
+`<DebugsyPanel />` from `/panel` renders nothing in a production build, and your
+bundler drops its code. You don't need a dynamic import or a check around it. The
+hooks and the agent entry fold away the same way. The core stays, so `dsy` and
+your handles keep working with values hidden.
+
+Bytes your production bundle gets, minified and gzipped without React, as
+`scripts/check-dist.mjs` measures them at every build:
+
+| Import | Size |
+| --- | --- |
+| `@n-uf/debugsy`, every export | about 5.1 KB (the build fails over 5,120 bytes) |
+| `useWhyRendered`, `useRenderTracker` and `<DebugsyProfiler>` | about 230 bytes |
+| `/panel` | about 80 bytes |
+| `/panel` from a Server Component | about 62 bytes |
+| `/agent` | about 94 bytes |
+| `/panel/live` | about 26 KB |
+
+To leave out the core too, let a plugin put `/noop` in its place in production
+builds. Your own code still runs: `trace` calls its function, and a wrapped
+`fetch` is your `fetch`.
 
 ```ts
 // vite.config.ts
-import path from "node:path";
-import { defineConfig } from "vite";
+import { debugsyVite } from "@n-uf/debugsy/vite";
 
-export default defineConfig(({ mode }) => ({
-  resolve: {
-    alias:
-      mode === "production"
-        ? [{ find: /^@n-uf\/debugsy(\/core)?$/, replacement: path.resolve("src/debugsy-stub.ts") }]
-        : [],
-  },
-}));
+export default defineConfig({ plugins: [debugsyVite({ prodMode: "strip" })] });
 ```
 
-In Next.js set the same alias only in the production build: under
-`turbopack.resolveAlias` and in `webpack(config)` as
-`config.resolve.alias["@n-uf/debugsy$"]` and `["@n-uf/debugsy/core$"]`. The
-stub has to export every name the app imports (`registerModule`,
-`useDebugsy` and so on need a line too): a missing one fails the Vite and
-Turbopack builds, while webpack only warns and then fails at prerender. Types
-need no stub.
+```ts
+// next.config.ts, for Turbopack and webpack
+import { withDebugsyNext } from "@n-uf/debugsy/next";
 
-`useWhyDidYouUpdate` logs wherever the `dependencies` point is on, production
-builds included, and anyone can turn the point on for a live page by adding
-`?debug=dependencies` to its address. So values show only when `NODE_ENV` is
-`"development"` or `"test"`. In any other build, production included, its lines
-name the changed props and their verdicts, and show each value as a type label
-(`‹string›`, `‹number›`, `‹object›`, `‹array of 2›`). This depends on your
-bundler setting `NODE_ENV`, the same switch React uses. What your app logs
-itself with `dsy` shows in full, so don't log secrets. The highlight and its
-labels, warning capture and the agent tools are development only.
-
-## Warnings from the first render
-
-`<DebugsyLook captureReactWarnings />` starts listening after the first
-render, so a warning React gives during it is missed. To hear those too, call
-`captureReactWarnings(true)` at module level in the entry file, before the
-app renders:
-
-```tsx
-import { captureReactWarnings } from "@n-uf/debugsy";
-
-captureReactWarnings(true);
+export default withDebugsyNext(nextConfig, { prodMode: "strip" });
 ```
 
-This is a static import, so it ships with the app (see above); in an app that
-must ship nothing, make the call inside a development-only dynamic import that
-you await before the first render. That form wasn't measured. Captured
-warnings carry React's owner stack (`ownerStack` in the entry's data) when
-React gives one.
+```js
+// webpack.config.js
+import { debugsyWebpack } from "@n-uf/debugsy/webpack";
 
-## Find a line
+export default debugsyWebpack(config, { prodMode: "strip" });
+```
 
-The panel's Find field filters the log as you type. A line stays when its
-message, its point's name or one of its tags contains the text, ignoring case.
-It is plain text, no patterns, and the lines' data isn't searched. Next to it,
-All, Warnings and Errors keep every level, `warn` and worse, or `error` and
-worse. Text, level, chosen tags and module apply together. The field also
-narrows the tags on offer; tags are still picked by their chips.
-
-Esc clears the text while the field has focus; with the field empty, Esc
-closes the panel as before. Keys typed in the field aren't heard by the
-panel's shortcuts or the app's, except ⌘/Ctrl+D and ⌘/Ctrl+K. When the filters
-hide everything, Clear filters resets text, level and tags.
+For a staging site, an internal tool or a demo that should have the panel, import
+it from `/panel/live`. Anyone who opens the page can open it, and `strip` doesn't
+remove it. Outside development its values stay hidden.
 
 ## Storybook
 
-Tested on Storybook 11.0.5 with React and Vite. In `.storybook/preview.tsx`:
-
 ```tsx
+// .storybook/preview.tsx
 import type { Preview } from "@storybook/react-vite";
-import { captureReactWarnings, DebugsyLook } from "@n-uf/debugsy";
-
-captureReactWarnings(true); // before the first story renders
+import { DebugsyPanel } from "@n-uf/debugsy/panel";
 
 const preview: Preview = {
   decorators: [
     (Story) => (
       <>
         <Story />
-        <DebugsyLook />
+        <DebugsyPanel />
       </>
     ),
   ],
@@ -349,72 +405,37 @@ const preview: Preview = {
 export default preview;
 ```
 
-The panel closes when you switch stories.
+A docs page renders several stories and still gets one panel. `storybook build`
+is a production build, so it leaves the panel out unless you import it from
+`/panel/live`.
 
-No lines about renders appear until the `dependencies` point is on: click
-Deps in the panel, or add `&debug=dependencies` to the address of the preview
-iframe (the manager's address doesn't pass it on). The first render after you
-switch it on is the baseline, so there is nothing to compare it with yet.
+## Migrating from v1
 
-A docs page renders several stories, and the decorator above puts one panel in
-each story's block. To show the panel only in a story's own view, check
-`context.viewMode === "story"` in the decorator.
+For apps on v1, up to 26.12.1. Versions before 26.12.1 are deprecated on npm. v2 is
+a rewrite, and no v1 log, setting or point name carries over.
 
-`storybook build` ships the panel like any other production build. To leave it
-out with the [stub alias](#keeping-it-out-of-production), the stub must also
-export what the preview imports:
+| In v1 | In v2 |
+| --- | --- |
+| `<DebugsyLook />` from the package root | `<DebugsyPanel />` from `@n-uf/debugsy/panel` |
+| A dynamic import behind a development check, to keep the panel out of production | A plain import. For a panel in production, `/panel/live` |
+| ⌘D (Ctrl+D) | Alt+Shift+D, or the `shortcut` prop |
+| `useWhyDidYouUpdate`, which returned change counts | `useWhyRendered` from `/react`. It returns `void`; use `onChurn` to react to it |
+| `useRenderTracker` with `renderThreshold`, `onExcessiveRenders` | From `/react`, with `maxRendersInWindow`, `onExcessive` |
+| `@n-uf/debugsy/core` | Removed: the package root is the core, and the hooks are in `/react` |
+| `captureHealthSnapshot()` | `dsy.getSnapshot()` for the log and settings, `exportTrace()` for a file |
+| The `UnifiedSurfaceDebug` type | `DebugsyGlobal`, the type of `dsy` |
+| `registerModule` and bare point names, `"session"` | `defineModule`, and `module:point`, `"auth:session"` |
+| `dsy.warn("session", …)`, `getDebugsy()` | `auth.session.warn(…)`, or `dsy.log("auth:session", "warn", …)` |
+| The `dependencies` point | `perf:renders` |
+| `window.debugsy`, always there in development | Only after you call `exposeConsole()` |
+| `exposeToAgents(true)`, with three tools | `enableAgent()` from `/agent`, with nine |
+| `captureReactWarnings`, `highlightRenders` from the root | From `/react`. The panel captures warnings by default |
+| `superjson` and `react18-json-view` as dependencies | Dropped: debugsy has no dependencies |
+| A crash of the app took the panel with it | The panel has its own root in `<debugsy-host>`, and stays |
+| `/styles` | Empty: remove the import |
 
-```ts
-export const captureReactWarnings = (_on?: boolean) => {};
-export const DebugsyLook = () => null;
-```
+## Licence
 
-## Next to React Developer Tools
-
-Tested with the extension 8.0.0 (in Chrome for Testing 159, with React
-19.3.1): the panel, the
-highlights and the captured warnings work, and the console output is the same
-with the extension as without. The extension's own Components panel wasn't
-tested.
-
-## Coding agents (experimental)
-
-`exposeToAgents(true)` lets a coding agent read debugsy's log through
-[Chrome DevTools MCP](https://github.com/ChromeDevTools/chrome-devtools-mcp).
-It is off by default and does nothing in a production build. It may change
-or go in any release, because Chrome DevTools MCP's page tools are
-experimental.
-
-```tsx
-import { exposeToAgents } from "@n-uf/debugsy";
-
-exposeToAgents(true);
-```
-
-Start Chrome DevTools MCP with `--categoryExperimentalThirdParty=true` (tried
-with 1.16.0). The page's tools then show up in the client's list of third-party
-tools. There are three, all read-only; they change no setting and no entry:
-
-- `debugsy_why_rendered`: why a component re-rendered. Give it the name
-  passed to `useWhyDidYouUpdate`. It returns the newest records, each with a
-  sentence, every changed value before and after, and its verdict. Use it when
-  a component renders too often or when you don't expect it to.
-- `debugsy_read_log`: the newest entries, filtered by `point`, `level` (the
-  least severe to include) and `text` (as the Find field matches). Use it to
-  see what the app did around a problem: its own lines, React's warnings,
-  errors.
-- `debugsy_status`: which points are on, how render tracking is set, whether
-  warnings are captured and how many entries the log holds. Use it first,
-  and when another tool finds nothing; a tool whose point is off says which to
-  turn on.
-
-There is no server and no network: the page answers when the client asks.
-**What an agent reads goes to its model: messages, logged data and the
-values passed to `useWhyDidYouUpdate`. Long values are cut, but nothing is
-redacted, so don't log secrets on a page you expose.**
-`exposeToAgents(false)` switches the tools off. It does not hide the log from
-an agent that controls the browser: Chrome DevTools MCP reads console lines in
-full (`get_console_message`) and can run scripts in the page.
-
-Licence: PolyForm Perimeter 1.0.1 (source-available). Third-party notices:
-THIRD_PARTY_NOTICES.md.
+Source-available under PolyForm Perimeter 1.0.1
+(`LicenseRef-PolyForm-Perimeter-1.0.1`); see [LICENSE](LICENSE). Third-party
+notices: [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
