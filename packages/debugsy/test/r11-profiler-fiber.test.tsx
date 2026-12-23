@@ -244,6 +244,27 @@ describe("R11: inspectFiberComponent", () => {
     });
   });
 
+  it("passes over a DebugsyProfiler, which is debugsy's own", async () => {
+    const App = ({ title }: { title: string }): ReactNode => (
+      <DebugsyProfiler id="App">
+        <u id="inside">{title}</u>
+        <Card title={title} />
+      </DebugsyProfiler>
+    );
+    await render(<App title="first" />);
+    await render(<App title="second" />);
+    const inside = inspectFiberComponent(document.querySelector("#inside")!);
+    expect(inside).toMatchObject({ name: "App", parents: [], props: { entries: [["title", "second"]] } });
+    expect(inspectFiberComponent(document.querySelector("#card")!)).toMatchObject({ name: "Card", parents: ["App"] });
+    expect(inspectFiberComponent("MeasuredProfiler")).toBeNull();
+    await render(
+      <DebugsyProfiler id="Root">
+        <u id="inside" />
+      </DebugsyProfiler>,
+    );
+    expect(inspectFiberComponent(document.querySelector("#inside")!)).toBeNull();
+  });
+
   it("tells the copy on screen apart when React shares parts of the tree between both", async () => {
     const Leaf = ({ id }: { id: string }): ReactNode => {
       const [n, setN] = useState(0);

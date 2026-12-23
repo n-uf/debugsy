@@ -1,5 +1,6 @@
 import { Profiler, type ProfilerOnRenderCallback, type ReactElement, type ReactNode } from "react";
 import { emit, isEnabled } from "../core/store";
+import { markInternal } from "./fiber";
 import { reactStore } from "./state";
 
 export interface DebugsyProfilerProps {
@@ -16,13 +17,14 @@ const onRender: ProfilerOnRenderCallback = (id, phase, actualMs, baseMs) => {
   emit(s, { kind: "render", point: PROFILER, level: "debug", message, component: id, phase, actualMs, baseMs });
 };
 
-function MeasuredProfiler({ id, children }: DebugsyProfilerProps): ReactElement {
+/** Marked, so that inspecting what's right inside it finds the app's component */
+const MeasuredProfiler = /* @__PURE__ */ markInternal(function MeasuredProfiler({ id, children }: DebugsyProfilerProps): ReactElement {
   return (
     <Profiler id={id} onRender={onRender}>
       {children}
     </Profiler>
   );
-}
+});
 
 function PlainChildren({ children }: DebugsyProfilerProps): ReactElement {
   return <>{children}</>;
