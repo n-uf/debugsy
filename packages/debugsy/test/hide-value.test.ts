@@ -36,6 +36,7 @@ describe("hideValue: the table", () => {
     ["a set", new Set(["a"]), "‹set›"],
     ["a promise", Promise.resolve("secret"), "‹promise›"],
     ["a React element", createElement("div", { title: "secret" }), "‹element›"],
+    ["a React 18 element", { $$typeof: Symbol.for("react.element"), props: {} }, "‹element›"],
     ["an array", ["a", "b"], "‹array of 2›"],
     ["an empty array", [], "‹array of 0›"],
   ])("%s", (_name, value, label) => {

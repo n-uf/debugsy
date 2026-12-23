@@ -159,7 +159,10 @@ describe("in a production build", () => {
 
   it.each(LEVELS)("level %s: no value is in the log or the console", (level) => {
     const { logs, console: printed } = runChanging(level);
-    if (level !== "silent") expect(logs.length).toBeGreaterThan(0);
+    if (level !== "silent") {
+      expect(logs.length).toBeGreaterThan(0);
+      expect(printed.length).toBeGreaterThan(0);
+    }
     for (const marker of MARKERS) {
       expect(serialised(logs)).not.toMatch(marker);
       expect(printed).not.toMatch(marker);
@@ -271,7 +274,7 @@ describe.each([
 });
 
 describe("in development", () => {
-  it.each(["normal", "debug"] as const)("level %s: the values are logged as before", (level) => {
+  it.each(["normal", "verbose", "debug"] as const)("level %s: the values are logged as before", (level) => {
     const { logs, console: printed } = runChanging(level);
     expect(serialised(logs)).toMatch(/sk-__DSY_MARK_7f3a__1/);
     expect(serialised(logs)).toMatch(/__DSY_MARK_7f3a__0/);
