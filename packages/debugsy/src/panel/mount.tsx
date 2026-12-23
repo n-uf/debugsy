@@ -10,13 +10,13 @@ import { captureReactWarnings } from "../react/warnings";
 import { agentStatus, reconnectAgent } from "./agent-view";
 import { Chassis } from "./chassis";
 import { ModelContext } from "./hooks";
-import { createHost, HOST_TAG } from "./host";
+import { createHost } from "./host";
 import { createModel, initialPlace, placeOf } from "./model";
 import { startPicker } from "./picker";
 import { DEFAULT_SHORTCUT, listenForKeys } from "./shortcuts";
 import type { DebugsyPanelProps } from "./types";
 
-/** On the host element, so another copy of debugsy finds the panel that's there */
+/** On the document, so another copy of debugsy finds the panel, even one whose element the app has just thrown out */
 const PANEL = Symbol.for("@n-uf/debugsy.panel.v2");
 
 interface MountedPanel {
@@ -27,6 +27,8 @@ interface MountedPanel {
   /** The owner's tree is gone: the panel stays until someone else asks for it */
   abandon(owner: object): void;
 }
+
+const page = (): Document & { [PANEL]?: MountedPanel } => document;
 
 const objectAt = (object: object | null, key: string): object | null => {
   const value = object && own(object, key);
@@ -123,6 +125,7 @@ function createPanel(first: DebugsyPanelProps): MountedPanel {
   );
 
   const takeDown = (): void => {
+    delete page()[PANEL];
     stopPicker?.();
     stopKeys();
     unsubscribe();
@@ -137,6 +140,8 @@ function createPanel(first: DebugsyPanelProps): MountedPanel {
     use(owner, next) {
       const isNew = !owners.has(owner);
       const taken = owners.size > 0;
+      const connects = next.enableAgent && (isNew || !props.enableAgent);
+      if (!element.isConnected) host.raise();
       for (const gone of abandoned) owners.delete(gone);
       abandoned.clear();
       owners.add(owner);
@@ -144,7 +149,7 @@ function createPanel(first: DebugsyPanelProps): MountedPanel {
       props = next;
       if (isNew && taken) model.set(initialPlace(props));
       apply();
-      if (isNew && props.enableAgent) {
+      if (connects) {
         const { state, connected, canReconnect } = agentStatus();
         if (state !== "killed" && !connected && canReconnect) reconnectAgent();
       }
@@ -156,14 +161,11 @@ function createPanel(first: DebugsyPanelProps): MountedPanel {
       if (owners.has(owner)) abandoned.add(owner);
     },
   };
-  Object.defineProperty(element, PANEL, { value: panel });
+  page()[PANEL] = panel;
   return panel;
 }
 
-function getPanel(props: DebugsyPanelProps): MountedPanel {
-  const element = document.querySelector(HOST_TAG) as (Element & { [PANEL]?: MountedPanel }) | null;
-  return element?.[PANEL] ?? createPanel(props);
-}
+const getPanel = (props: DebugsyPanelProps): MountedPanel => page()[PANEL] ?? createPanel(props);
 
 /** The panel without a component. Returns the call that takes it down. */
 export function mountPanel(props: DebugsyPanelProps = {}): () => void {

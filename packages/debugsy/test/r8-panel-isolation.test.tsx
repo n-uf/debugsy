@@ -12,7 +12,7 @@ import { errorPacket, eventsText, plainOf } from "../src/panel/copy";
 import { labelOf, previewOf } from "../src/panel/format";
 import { errorGroups, renderGroups } from "../src/panel/groups";
 import { filterEvents, parseQuery, safeRegExp } from "../src/panel/query";
-import { anchoredScroll, layoutRows, ROW_HEIGHT } from "../src/panel/row-layout";
+import { anchoredScroll, layoutRows, pruneHeights, ROW_HEIGHT } from "../src/panel/row-layout";
 import { PANEL_CSS } from "../src/panel/styles";
 import { CONTRAST_PAIRS, contrastRatio, THEMES } from "../src/panel/themes";
 import type { DebugsyPanelProps } from "../src/panel/types";
@@ -182,6 +182,33 @@ describe("R8: the panel's own root", () => {
     expect(chassis()?.textContent).toContain("after");
   });
 
+  it("is still the only one when an error page replaces the crashed app and asks for it", async () => {
+    await render(<main><DebugsyPanel defaultVisible /></main>);
+    const element = host();
+    const listen = vi.spyOn(window, "addEventListener");
+    await act(async () => root.unmount());
+    document.body.replaceChildren();
+    container = document.body.appendChild(document.createElement("div"));
+    root = createRoot(container);
+    await render(<DebugsyPanel defaultVisible />);
+    expect(host()).toBe(element);
+    dsy.mark("after");
+    await frame();
+    expect(document.querySelectorAll("debugsy-host")).toHaveLength(1);
+    expect(chassis()?.textContent).toContain("after");
+    expect(listen.mock.calls.filter(([type]) => type === "keydown")).toEqual([]);
+    await key(document.body, TOGGLE);
+    expect(chassis()).toBeNull();
+  });
+
+  it("is put back on the page by whoever asks for it", async () => {
+    await mount({ defaultVisible: true });
+    const element = host()!;
+    element.remove();
+    await mount({ defaultVisible: true });
+    expect(host()).toBe(element);
+  });
+
   it("marks its FiberRoot as debugsy's own", async () => {
     await render(<b>app</b>);
     await mount({ defaultVisible: true });
@@ -275,6 +302,19 @@ describe("R8: isolation from the page", () => {
     expect(Number.parseFloat(panelHeight())).toBeGreaterThan(0);
     await unmount();
     expect(panelHeight()).toBe("");
+  });
+
+  it("leaves the height to the next panel once it's taken down", async () => {
+    const unmount = mountDebugsyPanel({ defaultVisible: true });
+    await frame();
+    // The next one is on the page before the microtask that unmounts the first one's root
+    act(() => {
+      unmount();
+      unmounts.push(mountDebugsyPanel({ defaultVisible: true }));
+    });
+    expect(Number.parseFloat(panelHeight())).toBeGreaterThan(0);
+    await frame();
+    expect(Number.parseFloat(panelHeight())).toBeGreaterThan(0);
   });
 
   it("takes off what a dialog library puts on it, unless told not to", async () => {
@@ -546,6 +586,27 @@ describe("R8: the list keeps its place", () => {
     }
   });
 
+  it("forgets the heights of evicted rows", async () => {
+    const heights = new Map([[1, 24.5], [2, 30], [5, 24.5]]);
+    expect([...pruneHeights(heights, 3)]).toEqual([[5, 24.5]]);
+    expect(pruneHeights(heights, 1)).toBe(heights);
+    expect(pruneHeights(heights, Infinity).size).toBe(0);
+
+    fakeLayout((el) => (Number(el.dataset.seq) <= 10 ? 100 : ROW_HEIGHT), 240);
+    const total = (): number => Number.parseFloat(container.querySelector<HTMLElement>(".dbg-rows")!.style.height);
+    const none = new Set<number>();
+    for (const others of [rows(101, 200), []]) {
+      await show({ items: rows(101, 200), open: none });
+      await show({ items: rows(1, 10), open: none });
+      expect(total()).toBe(1000);
+      await show({ items: others, open: none });
+      await show({ items: rows(101, 200), open: none });
+      // Back at the end of a long list, the first rows are out of sight and nothing measures them
+      await show({ items: rows(1, 200), open: none });
+      expect(total()).toBe(200 * ROW_HEIGHT);
+    }
+  });
+
   it("follows the newest line at the end, and stops for whoever scrolls up or opens a row", async () => {
     fakeLayout((el) => (el.getAttribute("aria-expanded") === "true" ? 200 : ROW_HEIGHT), 240);
     await show({ items: rows(1, 50), open: new Set() });
@@ -618,12 +679,17 @@ describe("R8: the filter", () => {
   it("never starts a pattern that could hang", () => {
     const hostile = { message: `${"a".repeat(5000)}!` };
     const started = performance.now();
-    for (const source of ["(a+)+$", "(a|a)*$", "((a*)*)*b", "(a|aa)+$", "(?:a+){2,}b", "a*a*a*a*b", "([a-z]+)*\\d", "(x|(a+))+$"]) {
+    const repeats = ["(a+)+$", "(a|a)*$", "((a*)*)*b", "(a|aa)+$", "(?:a+){2,}b", "a*a*a*a*b", "([a-z]+)*\\d", "(x|(a+))+$"];
+    const options = ["(a?a?)+$", "([a-z]?[a-z]?)+$", "(aa?)+$", "(?:a??a??)*b", "((a)?(a)?)+$", "(?:(?:a?)a)+$", "(\\(?\\(?)+$"];
+    for (const source of [...repeats, ...options]) {
       expect(safeRegExp(source), source).toHaveProperty("error");
       matches(`/${source}/`, hostile);
     }
     expect(performance.now() - started).toBeLessThan(500);
-    for (const source of ["a+b+", "(ab)+", "(a+)?", "[(+*)]+", "\\(a\\+\\)+", "x{2,3}"]) expect(safeRegExp(source), source).toBeInstanceOf(RegExp);
+    const plain = ["a+b+", "(ab)+", "(a+)?", "[(+*)]+", "\\(a\\+\\)+", "x{2,3}", "colou?r", "a+?b*?", "(a?b)?c", "(ab)??"];
+    // The `?` that says what kind of group it is makes nothing optional
+    const kinds = ["(?:ab)+", "(?<id>ab)+", "(?:(?=ab)ab)+", "(?:(?!b)ab)+", "(?:(?<=b)ab)+", "(?:(?<!a)ab)+"];
+    for (const source of [...plain, ...kinds]) expect(safeRegExp(source), source).toBeInstanceOf(RegExp);
   });
 
   it("keeps marks, which say when, unless a kind is asked for", () => {
@@ -781,8 +847,22 @@ describe("R8: the views", () => {
       { ...RENDER, seq: 4, component: "List", phase: "update", actualMs: 4, baseMs: 31 },
     ]);
     expect(groups).toMatchObject([
-      { component: "Row", commits: 3, avoidable: 1, alerts: 1, slow: 0, worst: null },
+      { component: "Row", commits: 9, avoidable: 1, alerts: 1, slow: 0, worst: null },
       { component: "List", commits: 2, avoidable: 0, slow: 1, worst: { actualMs: 20, baseMs: 31 } },
+    ]);
+  });
+
+  it("counts the commits of a component that only its alerts tell of", () => {
+    const alert = { ...RENDER, component: "Tracked", level: "warn" } as const;
+    const groups = renderGroups([
+      { ...alert, seq: 1, commits: 50 },
+      { ...alert, seq: 2, commits: 20 },
+      { ...alert, seq: 3 },
+      { ...RENDER, seq: 4, component: "Row", commits: 3 },
+    ]);
+    expect(groups).toMatchObject([
+      { component: "Tracked", commits: 50, alerts: 3 },
+      { component: "Row", commits: 3, alerts: 0 },
     ]);
   });
 
@@ -947,7 +1027,12 @@ describe("R8: the agent's light and KILL", () => {
     expect(light()).toBe("killed");
   });
 
-  it.each([["there are none", undefined], ["they fail", () => { throw new Error("no"); }]])("locks the tab itself when %s", async (_why, kill) => {
+  it.each([
+    ["there are none", undefined],
+    ["they fail", () => { throw new Error("no"); }],
+    ["they fail later", () => Promise.reject(new Error("no"))],
+    ["they do nothing", () => {}],
+  ])("locks the tab itself when %s", async (_why, kill) => {
     await mount({ defaultVisible: true });
     await setAgent({ permission: "read", killed: false, ...(kill && { kill }) });
     await click(button("Kill"));
@@ -988,6 +1073,18 @@ describe("R8: the agent's light and KILL", () => {
     expect(reconnect).not.toHaveBeenCalled();
     store().agent!.killed = false;
     await mount({ enableAgent: true });
+    expect(reconnect).toHaveBeenCalledOnce();
+  });
+
+  it("connects when the prop is turned on later, once", async () => {
+    dsy.mark("make the store");
+    const reconnect = vi.fn();
+    store().agent = { permission: "off", killed: false, reconnect } as PanelAgentView;
+    await render(<DebugsyPanel enableAgent={false} />);
+    expect(reconnect).not.toHaveBeenCalled();
+    await render(<DebugsyPanel enableAgent />);
+    expect(reconnect).toHaveBeenCalledOnce();
+    await render(<DebugsyPanel enableAgent theme="paper" />);
     expect(reconnect).toHaveBeenCalledOnce();
   });
 });

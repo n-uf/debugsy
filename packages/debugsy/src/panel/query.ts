@@ -33,7 +33,7 @@ const MAX_MS = 100;
 
 /**
  * A pattern can't be stopped once it runs, so one that could take exponential time never starts: a repeated group
- * that itself repeats or offers a choice (`(a+)+`, `(a|a)*`), or more than a few open-ended repeats in a row.
+ * that itself repeats or offers a choice (`(a+)+`, `(a|a)*`, `(a?a?)+`), or more than a few open-ended repeats in a row.
  */
 function risk(source: string): string | null {
   const groups: boolean[] = [];
@@ -45,9 +45,12 @@ function risk(source: string): string | null {
     closed = false;
     if (rest[0] === "\\") i++;
     else if (rest[0] === "[") i += (/^\[(?:\\.|[^\]\\])*\]/.exec(rest)?.[0].length ?? 1) - 1;
-    else if (rest[0] === "(") groups.push(false);
-    else if (rest[0] === ")") closed = groups.pop() ?? false;
-    else if (rest[0] === "|") groups.fill(true);
+    else if (rest[0] === "(") {
+      groups.push(false);
+      // The `?` of `(?:` and its like says what kind of group it is; any other makes something optional
+      if (rest[1] === "?") i++;
+    } else if (rest[0] === ")") closed = groups.pop() ?? false;
+    else if (rest[0] === "|" || rest[0] === "?") groups.fill(true);
     else if (/^(?:[*+]|\{\d+,?\d*\})/.test(rest)) {
       if (wasClosed) return "a repeated group repeats inside";
       if (/^(?:[*+]|\{\d+,\})/.test(rest) && ++repeats > MAX_REPEATS) return `more than ${MAX_REPEATS} open-ended repeats`;

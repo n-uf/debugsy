@@ -20,14 +20,14 @@ export interface RenderGroup {
 
 /** Most commits first */
 export function renderGroups(events: readonly DebugEvent[]): RenderGroup[] {
-  const groups = new Map<string, RenderGroup & { hooked: number; profiled: number }>();
+  const groups = new Map<string, RenderGroup & { hooked: number; profiled: number; warnCommits: number }>();
   for (const event of events) {
     if (event.kind !== "render") continue;
     let group = groups.get(event.component);
     if (!group) {
       group = {
-        component: event.component, commits: 0, hooked: 0, profiled: 0, avoidable: 0, alerts: 0, slow: 0,
-        worst: null, changes: [], lastMessage: "", lastSeq: 0,
+        component: event.component, commits: 0, hooked: 0, profiled: 0, warnCommits: 0, avoidable: 0, alerts: 0,
+        slow: 0, worst: null, changes: [], lastMessage: "", lastSeq: 0,
       };
       groups.set(event.component, group);
     }
@@ -37,14 +37,17 @@ export function renderGroups(events: readonly DebugEvent[]): RenderGroup[] {
       group.profiled++;
       if (event.actualMs > SLOW_MS) group.slow++;
       if (event.actualMs > (group.worst?.actualMs ?? -1)) group.worst = { actualMs: event.actualMs, baseMs: event.baseMs ?? 0 };
-    } else if (event.level === "warn") group.alerts++;
-    else {
+    } else if (event.level === "warn") {
+      group.alerts++;
+      // Not added up: the next alert counts the same commits again. `useRenderTracker` tells of no others.
+      group.warnCommits = Math.max(group.warnCommits, event.commits ?? 0);
+    } else {
       group.hooked += event.commits ?? 1;
       if (event.changes?.length) group.changes = event.changes;
       group.avoidable += event.changes?.filter(({ verdict }) => verdict === "equal-recreated").length ?? 0;
     }
-    // A component may be measured both ways, and that is the same commits twice
-    group.commits = Math.max(group.hooked, group.profiled);
+    // A component may be measured in several ways, and those are the same commits again
+    group.commits = Math.max(group.hooked, group.profiled, group.warnCommits);
   }
   return [...groups.values()].sort((a, b) => b.commits - a.commits || b.lastSeq - a.lastSeq);
 }

@@ -17,6 +17,12 @@ export function layoutRows(items: readonly { readonly seq: number }[], heights: 
   return { seqs: items.map(({ seq }) => seq), tops, total: tops[items.length]! };
 }
 
+/** Without the rows before `first`, which were evicted; the same map where there are none */
+export function pruneHeights(heights: ReadonlyMap<number, number>, first: number): ReadonlyMap<number, number> {
+  const kept = [...heights].filter(([seq]) => seq >= first);
+  return kept.length === heights.size ? heights : new Map(kept);
+}
+
 /** The last index whose value is at most `wanted`, or 0 */
 function lastAtMost(values: ArrayLike<number>, length: number, wanted: number): number {
   let low = 0;
