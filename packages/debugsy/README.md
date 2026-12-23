@@ -177,7 +177,9 @@ gzip, measured on 26.12.0 over the same app without debugsy, `<DebugsyLook />`
 behind a check but statically imported costs:
 
 - Vite: about 31 KB more for visitors to download.
-- Next.js 16.5.1 with Turbopack: about 57 KB more on the page.
+- Next.js 16.5.1 with Turbopack: up to about 57 KB more on the page from a
+  Server Component, less from a `"use client"` file (about 41 KB against 54 KB
+  from a Server Component when measured on 26.11.7).
 - Next.js 16.5.1 with webpack, imported in a Server Component: the panel goes
   to a chunk the page never requests, so visitors download 0 bytes of it, but
   the build output still grows by about 62 KB. A `"use client"` file that
@@ -354,18 +356,9 @@ Deps in the panel, or add `&debug=dependencies` to the address of the preview
 iframe (the manager's address doesn't pass it on). The first render after you
 switch it on is the baseline, so there is nothing to compare it with yet.
 
-A docs page renders several stories, and this decorator puts one panel in
-each story's block. To have the panel only in the story view, check
-`viewMode`:
-
-```tsx
-(Story, context) => (
-  <>
-    <Story />
-    {context.viewMode === "story" && <DebugsyLook />}
-  </>
-),
-```
+A docs page renders several stories, and the decorator above puts one panel in
+each story's block. To show the panel only in a story's own view, check
+`context.viewMode === "story"` in the decorator.
 
 `storybook build` ships the panel like any other production build. To leave it
 out with the [stub alias](#keeping-it-out-of-production), the stub must also
