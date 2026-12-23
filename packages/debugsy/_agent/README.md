@@ -28,19 +28,28 @@ pnpm add @n-uf/debugsy
 
 ### Basic Setup
 
-```typescript
-// App.tsx
-import { DebugsyLook } from '@n-uf/debugsy';
+Load the panel lazily, behind the development check:
 
-function App() {
-  return (
-    <div>
-      <YourApp />
-      {process.env.NODE_ENV === 'development' && <DebugsyLook />}
-    </div>
-  );
+```tsx
+import { lazy, Suspense } from "react";
+
+const DebugsyLook = process.env.NODE_ENV === "development"
+  ? lazy(() => import("@n-uf/debugsy").then((m) => ({ default: m.DebugsyLook })))
+  : () => null;
+
+export function DevPanel() {
+  return <Suspense><DebugsyLook /></Suspense>;
 }
 ```
+
+Render `<DevPanel />` once, next to the app. In Vite the check is
+`import.meta.env.DEV`.
+
+Don't import `DebugsyLook` statically and hide it with
+`process.env.NODE_ENV === "development" && <DebugsyLook />`: the package has
+side effects, so a static import still bundles the panel in production. See
+[Keeping it out of production](../README.md#keeping-it-out-of-production),
+also for the Next.js App Router.
 
 ### Component Usage
 
