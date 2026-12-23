@@ -6,7 +6,7 @@ import { currentStore, touch } from "../core/store";
 import type { AgentStateSlice } from "../core/types";
 
 /** The part of `store.agent` that `@n-uf/debugsy/agent` fills in */
-export interface PanelAgentView extends AgentStateSlice {
+export interface PanelAgentView extends Omit<AgentStateSlice, "overridesActive" | "watchedComponents"> {
   readonly connected?: boolean;
   /** The points or watches an agent has changed, or whether there are any */
   readonly overridesActive?: boolean | number | readonly string[];

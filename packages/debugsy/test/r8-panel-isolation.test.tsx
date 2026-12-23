@@ -6,7 +6,7 @@ import { configureDebugsy, dsy, snapshotValue } from "../index";
 import { DebugsyPanel, mountDebugsyPanel } from "../panel";
 import * as live from "../panel-live";
 import { captureBoundaryError, captureReactWarnings, discoverReactRoots, inspectFiberComponent } from "../react";
-import type { DebugEvent, DebugsyStore, DebugValue } from "../src/core/types";
+import type { AgentStateSlice, DebugEvent, DebugsyStore, DebugValue } from "../src/core/types";
 import type { PanelAgentView } from "../src/panel/agent-view";
 import { errorPacket, eventsText, plainOf } from "../src/panel/copy";
 import { labelOf, previewOf } from "../src/panel/format";
@@ -987,7 +987,8 @@ describe("R8: the element picker", () => {
 
 describe("R8: the agent's light and KILL", () => {
   const setAgent = async (agent: PanelAgentView): Promise<void> => {
-    store().agent = agent;
+    // Another version's fields may be of other types than this one's
+    store().agent = agent as AgentStateSlice;
     dsy.mark("agent");
     await frame();
   };
@@ -1069,7 +1070,7 @@ describe("R8: the agent's light and KILL", () => {
   it("connects by the prop, but never past a kill", async () => {
     dsy.mark("make the store");
     const reconnect = vi.fn();
-    store().agent = { permission: "off", killed: true, reconnect } as PanelAgentView;
+    store().agent = { permission: "off", killed: true, reconnect };
     await (await mount({ enableAgent: true }))();
     expect(reconnect).not.toHaveBeenCalled();
     store().agent!.killed = false;
@@ -1080,7 +1081,7 @@ describe("R8: the agent's light and KILL", () => {
   it("connects when the prop is turned on later, once", async () => {
     dsy.mark("make the store");
     const reconnect = vi.fn();
-    store().agent = { permission: "off", killed: false, reconnect } as PanelAgentView;
+    store().agent = { permission: "off", killed: false, reconnect };
     await render(<DebugsyPanel enableAgent={false} />);
     expect(reconnect).not.toHaveBeenCalled();
     await render(<DebugsyPanel enableAgent />);
