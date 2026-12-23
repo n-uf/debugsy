@@ -11,6 +11,7 @@ import {
   isChangeRecord,
   type ChangeRecord,
 } from "../../../../debugsy-deps/logic/change-record";
+import { isDevelopment } from "../../../../shared/dev-mode";
 import { calculateDelta, formatDelta } from "../../../utils/delta-utils";
 import { createObjectDiff, getDiffSummary } from "../../../utils/diff-utils";
 import { getEnhancedObjectDisplay } from "../../../utils/object-display-utils";
@@ -42,6 +43,10 @@ const ChangeValueLine: React.FC<{
 export const ChangeExpansionContent: React.FC<ExpansionContentProps> = ({
   log,
 }) => {
+  // In a production build a change record holds type labels, not values: there is nothing to diff or measure,
+  // and two equal labels still stand for a change. The labels are shown as they are.
+  const labelled = !isDevelopment() && isChangeRecord(log.data);
+
   // Detect and calculate diffs for change tracking logs (from/to patterns)
   const diffData = useMemo(() => {
     if (!log.data) return null;
@@ -59,11 +64,11 @@ export const ChangeExpansionContent: React.FC<ExpansionContentProps> = ({
     }));
 
     // Filter out empty diffs
-    const nonEmptyDiffs = allDiffs.filter((d) => d.diffs.length > 0);
+    const nonEmptyDiffs = allDiffs.filter((d) => labelled || d.diffs.length > 0);
     if (nonEmptyDiffs.length === 0) return null;
 
     return nonEmptyDiffs;
-  }, [log.data]);
+  }, [log.data, labelled]);
 
   // Create safe data for JsonView using superjson
   const jsonViewData = useMemo(() => {
@@ -107,7 +112,7 @@ export const ChangeExpansionContent: React.FC<ExpansionContentProps> = ({
           const change = diffData[idx];
           if (!change) return null;
           const tracking = change.tracking;
-          const delta = tracking
+          const delta = tracking && !labelled
             ? calculateDelta(
                 change.from,
                 change.to,
@@ -155,10 +160,21 @@ export const ChangeExpansionContent: React.FC<ExpansionContentProps> = ({
                     )}
                 </div>
               )}
-              <CompactDiffDisplay
-                diffs={propertyDiff.diffs}
-                summary={getDiffSummary(propertyDiff.diffs)}
-              />
+              {labelled ? (
+                <div className="dbg-diff-lines">
+                  {(["from", "to"] as const).map((side) => (
+                    <div key={side} className="dbg-diff-line" data-kind={side === "from" ? "old" : "new"}>
+                      <span className="dbg-diff-label">{side}</span>
+                      <span className="dbg-diff-value">{String(change[side])}</span>
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <CompactDiffDisplay
+                  diffs={propertyDiff.diffs}
+                  summary={getDiffSummary(propertyDiff.diffs)}
+                />
+              )}
 
               {/* Delta details with type information */}
               {delta && (
