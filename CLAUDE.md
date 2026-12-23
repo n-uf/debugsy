@@ -1,8 +1,11 @@
 pnpm + turbo monorepo: the library `@n-uf/debugsy` (`packages/debugsy`) and its
 site (`apps/web`, debugsy.n-uf.com). See README.md.
 
-- The library exposes only its root (`index.ts`). Re-export anything consumers
-  need from there; never add `./src/*` exports.
+- The library exposes the entries at the top of `packages/debugsy` (`index.ts`,
+  `react.ts`, `panel.ts`, …). Re-export anything consumers need from one of
+  them; never add `./src/*` exports. Entries import downward only: `panel` and
+  `agent` may use `react`, those and `collectors` the core, the core none of
+  them. `scripts/check-dist.mjs` checks it.
 - Inside the library, import siblings by relative path, never by the package
   name.
 - Versions are calendar versions `YY.M.R`, as in hypr-tiling: a release PR

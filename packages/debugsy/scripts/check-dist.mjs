@@ -1,190 +1,191 @@
 // Checks the built package (dist/) after `tsup`:
-// - every module (index.js, core.js and their shared chunks) starts with the
-//   "use client" directive (Next.js App Router);
-// - none imports a CSS file or anything private (@n-uf/*): the CSS travels
-//   inside the JavaScript;
-// - they import only react, react-dom, react18-json-view, superjson and
-//   each other (./chunk-*.js);
-// - process.env.NODE_ENV is left for the app's bundler (not baked in);
-// - core.js, with every chunk it loads, holds no panel: no DebugsyLook, no
-//   panel markup (dbg-window), no react18-json-view;
-// - an app's production bundle (made here with tsup's own esbuild) holds
-//   nothing of the agent tools, whether it imports the hooks only or
-//   exposeToAgents too; a development bundle that imports it has them;
-// - the type definitions exist: index.d.ts declares the panel, core.d.ts
-//   declares dsy and not the panel;
-// - Node can import both entries, they share one dsy (one state), it can
-//   server-render <DebugsyLook />, and the react18-json-view interop in
-//   src/ui/ui-blocks/log-entry/formatters/json-view.ts still finds the
-//   component under Node's own ESM loader;
-// - logging works in Node with no window (a server render): dsy.log stores an
-//   entry without throwing, and the root exports the hooks.
-// Exits 1 with a list of problems.
+// 1. every module imports only react, react-dom, its own files and, for the Node entries, node:*; no CSS, no @n-uf/*;
+// 2. "use client" starts react.js, panel.js and agent.js, and nothing else (a client core couldn't log on a server);
+// 3. process.env.NODE_ENV is left for the app's bundler;
+// 4. the core, with every chunk it loads, holds no React, panel or agent tools, and bundled for production it is at
+//    most 5,120 bytes gzip; the entries import each other downward only;
+// 5. production bundles (made here with tsup's own esbuild): the panel is `() => null` to a Server Component and next
+//    to nothing in the browser, as are the agent tools; hooks bring neither; what `noop` leaves behind;
+// 6. Node imports the entries without a window, the server's default log keeps nothing on globalThis, and
+//    concurrent scopes don't mix.
+// Prints the sizes. Exits 1 with a list of problems.
 
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { gzipSync } from "node:zlib";
 
 const dist = join(dirname(fileURLToPath(import.meta.url)), "..", "dist");
-const ALLOWED = /^(react|react-dom|react18-json-view|superjson)(\/|$)/;
-const OWN_CHUNK = /^\.\/[\w.-]+\.js$/;
+const CORE_LIMIT = 5120;
+const SHELL_LIMIT = 150;
+const NOOP_LIMIT = 100;
+
+const CLIENT = ["react.js", "panel.js", "agent.js"];
+const NOOP = ["noop.js", "noop-react.js", "noop-panel.js", "noop-agent.js", "noop-collectors.js"];
+const NODE = ["vite.js", "next.js", "webpack.js", "node.js"];
+const ENTRIES = ["index.js", "collectors.js", "panel-server.js", ...CLIENT, ...NOOP, ...NODE];
+
 const problems = [];
+const check = (ok, problem) => {
+  if (!ok) problems.push(problem);
+};
 
-/** A module's import specifiers (static, side-effect and require) */
-const specifiersOf = (code) =>
-  [
-    ...code.matchAll(/(?:^|[\s;])(?:import|export)\s[^"';]*?from\s*["']([^"']+)["']/g),
-    ...code.matchAll(/(?:^|[\s;])import\s*["']([^"']+)["']/g),
-    ...code.matchAll(/require\(\s*["']([^"']+)["']\s*\)/g),
-  ].map((m) => m[1]);
+const files = existsSync(dist) ? readdirSync(dist).filter((f) => f.endsWith(".js")) : [];
+for (const entry of ENTRIES) {
+  check(files.includes(entry), `${entry}: missing`);
+  check(existsSync(join(dist, entry.replace(/\.js$/, ".d.ts"))), `${entry}: no type definitions`);
+}
+if (problems.length > 0) finish();
 
-const jsFiles = existsSync(dist) ? readdirSync(dist).filter((f) => f.endsWith(".js")) : [];
 const read = (file) => readFileSync(join(dist, file), "utf8");
-const jsPath = join(dist, "index.js");
-const corePath = join(dist, "core.js");
-for (const entry of ["index.js", "core.js"]) {
-  if (!jsFiles.includes(entry)) problems.push(`${entry}: missing`);
-}
+const { build } = createRequire(createRequire(import.meta.url).resolve("tsup"))("esbuild");
 
-for (const file of jsFiles) {
+/** What each module imports, as esbuild reads it */
+const { metafile } = await build({
+  entryPoints: files.map((file) => join(dist, file)),
+  outdir: "out",
+  write: false,
+  metafile: true,
+  logLevel: "silent",
+});
+const imports = new Map(
+  Object.entries(metafile.inputs).map(([path, { imports: list }]) => [path.split("/").pop(), list.map((i) => i.path)]),
+);
+
+for (const file of files) {
   const code = read(file);
-  if (!/^"use client";/.test(code)) problems.push(`${file}: does not start with "use client"`);
-  for (const spec of new Set(specifiersOf(code))) {
-    if (spec.endsWith(".css")) problems.push(`${file}: imports CSS (${spec})`);
-    else if (spec.startsWith("@n-uf/")) problems.push(`${file}: imports ${spec}`);
-    else if (!ALLOWED.test(spec) && !OWN_CHUNK.test(spec)) problems.push(`${file}: imports ${spec}, not an allowed dependency`);
+  for (const path of imports.get(file) ?? []) {
+    const own = /^\.\/[\w.-]+\.js$/.test(path);
+    const peer = /^(react|react-dom)(\/|$)/.test(path);
+    const node = NODE.includes(file) && path.startsWith("node:");
+    check(own || peer || node, `${file}: imports ${path}`);
+  }
+  const directive = /^\s*["']use client["']/m.test(code);
+  check(directive === CLIENT.includes(file), `${file}: ${directive ? "has" : "lacks"} "use client"`);
+  if (directive) check(code.startsWith('"use client";'), `${file}: "use client" isn't its first line`);
+}
+check(
+  files.some((file) => read(file).includes("process.env.NODE_ENV")),
+  "dist: process.env.NODE_ENV was replaced at build time",
+);
+
+/** A module and all it loads, itself included */
+function closure(entry) {
+  const seen = new Set([entry]);
+  for (const file of seen) {
+    for (const path of imports.get(file) ?? []) if (path.startsWith("./")) seen.add(path.slice(2));
+  }
+  return [...seen];
+}
+/** The entries a module may load besides chunks; none may load anything above it */
+const DOWNWARD = { "panel.js": ["react.js", "index.js"], "agent.js": ["react.js", "index.js"], "panel-server.js": ["panel.js"] };
+for (const entry of ENTRIES) {
+  for (const file of closure(entry)) {
+    if (file === entry || !ENTRIES.includes(file)) continue;
+    check((DOWNWARD[entry] ?? ["index.js"]).includes(file), `${entry}: loads ${file}`);
   }
 }
-
-const allCode = jsFiles.map(read).join("\n");
-if (jsFiles.length > 0 && !allCode.includes("process.env.NODE_ENV")) {
-  problems.push("dist: process.env.NODE_ENV was replaced at build time");
-}
-// The shipped code must take react18-json-view's component from `.default`
-// when Node hands over the CommonJS module object (json-view.ts), and use
-// only that shim: a direct default import would crash under Node's loader.
-const jsonViewImports = [...allCode.matchAll(/import\s+(\w+)\s+from\s*["']react18-json-view["']/g)].map((m) => m[1]);
-if (jsonViewImports.length !== 1) {
-  problems.push(`dist: expected one react18-json-view import (the json-view.ts shim), found ${jsonViewImports.length}`);
-} else {
-  const name = jsonViewImports[0];
-  if (!allCode.includes(`${name}.default ?? ${name}`)) {
-    problems.push("dist: the react18-json-view import is used without the .default interop");
-  }
+for (const leaf of [...NOOP, ...NODE]) check(closure(leaf).length === 1, `${leaf}: loads ${closure(leaf).slice(1).join(", ")}`);
+for (const file of closure("index.js")) {
+  const code = read(file);
+  for (const marker of ["DebugsyPanel", "enableAgent", "getAgentKernel"]) check(!code.includes(marker), `core: ${file} holds ${marker}`);
+  for (const path of imports.get(file) ?? []) check(!/^react/.test(path), `core: ${file} imports ${path}`);
 }
 
-// core.js and every chunk it loads, transitively: no panel
-if (jsFiles.includes("core.js")) {
-  const seen = new Set();
-  const queue = ["core.js"];
-  while (queue.length > 0) {
-    const file = queue.shift();
-    if (seen.has(file) || !jsFiles.includes(file)) continue;
-    seen.add(file);
-    const code = read(file);
-    for (const [marker, what] of [
-      ["DebugsyLook", "the panel (DebugsyLook)"],
-      ["dbg-window", "the panel's markup (dbg-window)"],
-      ["data-dbg-theme", "the panel's stylesheet (data-dbg-theme)"],
-      ["react18-json-view", "the log view (react18-json-view)"],
-    ]) {
-      if (code.includes(marker)) problems.push(`core: ${file} holds ${what}`);
-    }
-    for (const spec of specifiersOf(code)) if (OWN_CHUNK.test(spec)) queue.push(spec.slice(2));
-  }
+/** An app's production bundle of `contents`, with React left out of it */
+async function bundle(contents) {
+  const { outputFiles } = await build({
+    stdin: { contents, resolveDir: dist },
+    bundle: true,
+    minify: true,
+    write: false,
+    format: "esm",
+    target: "es2022",
+    packages: "external",
+    define: { "process.env.NODE_ENV": '"production"' },
+    logLevel: "silent",
+  });
+  const [{ text, contents: bytes }] = outputFiles;
+  return { text, gzip: gzipSync(bytes, { level: 9 }).length };
+}
+const whole = (file) => bundle(`export * from "./${file}";`);
+const sizes = {};
+
+const core = await whole("index.js");
+sizes["core (index)"] = core.gzip;
+check(core.gzip <= CORE_LIMIT, `core: ${core.gzip} bytes gzip in production, over ${CORE_LIMIT}`);
+check(!/from\s*"react/.test(core.text), "core: a production bundle imports React");
+
+const server = await bundle('export { DebugsyPanel } from "./panel-server.js";');
+sizes["panel-server"] = server.gzip;
+check(/^var (\w+)=\(\)=>null;export\{\1 as DebugsyPanel\};\s*$/.test(server.text), `panel-server: not () => null in production: ${server.text}`);
+for (const file of ["panel.js", "agent.js"]) {
+  const { gzip } = await whole(file);
+  sizes[file.replace(".js", "")] = gzip;
+  check(gzip <= SHELL_LIMIT, `${file}: ${gzip} bytes gzip in production, over ${SHELL_LIMIT}`);
 }
 
-// The agent tools are for development only: bundlers must be able to leave them out of a production app. They
-// can't when something at the top level of those files may have an effect (a call, a template with a variable).
-const AGENT_MARKERS = [
-  "debugsy_why_rendered",
-  "debugsy_read_log",
-  "debugsy_status",
-  "[object, not opened]", // reading values
-  "with no passed value changed: its own state", // the sentences
-  "emergency stop is on, so nothing is logged", // the state of the log
-];
-if (jsFiles.includes("index.js") && jsFiles.includes("core.js")) {
-  const { build } = createRequire(createRequire(import.meta.url).resolve("tsup"))("esbuild");
-  const agentCodeIn = async (entry, names, mode) => {
-    const { outputFiles } = await build({
-      stdin: { contents: `export { ${names} } from "./${entry}";`, resolveDir: dist },
-      bundle: true,
-      minify: true,
-      write: false,
-      format: "esm",
-      packages: "external",
-      define: { "process.env.NODE_ENV": JSON.stringify(mode) },
-      logLevel: "silent",
-    });
-    return AGENT_MARKERS.filter((marker) => outputFiles[0].text.includes(marker));
-  };
-  for (const entry of ["core.js", "index.js"]) {
-    for (const names of ["useWhyDidYouUpdate, useRenderTracker, dsy", "useWhyDidYouUpdate, exposeToAgents"]) {
-      const held = await agentCodeIn(entry, names, "production");
-      if (held.length > 0) {
-        problems.push(`${entry}: a production bundle of { ${names} } holds the agent tools (${held.join("; ")})`);
-      }
-    }
-    // Or the check above would pass once a text changes
-    const inDevelopment = await agentCodeIn(entry, "exposeToAgents", "development");
-    const missing = AGENT_MARKERS.filter((marker) => !inDevelopment.includes(marker));
-    if (missing.length > 0) {
-      problems.push(`${entry}: a development bundle of exposeToAgents lacks ${missing.join("; ")} (or AGENT_MARKERS is out of date)`);
-    }
-  }
+const hooks = await bundle('export { useWhyRendered, useRenderTracker, DebugsyProfiler } from "./react.js";');
+sizes["react (hooks)"] = hooks.gzip;
+for (const marker of ["DebugsyPanel", "enableAgent", "data-debugsy-highlight", "__REACT_DEVTOOLS_GLOBAL_HOOK__", "churns"]) {
+  check(!hooks.text.includes(marker), `react: a production bundle of the hooks holds ${marker}`);
 }
 
-const dtsPath = join(dist, "index.d.ts");
-if (!existsSync(dtsPath)) problems.push("index.d.ts: missing");
-else if (!readFileSync(dtsPath, "utf8").includes("DebugsyLook")) problems.push("index.d.ts: no DebugsyLook");
-const coreDtsPath = join(dist, "core.d.ts");
-if (!existsSync(coreDtsPath)) problems.push("core.d.ts: missing");
-else {
-  const types = readFileSync(coreDtsPath, "utf8");
-  if (!types.includes("dsy")) problems.push("core.d.ts: no dsy");
-  if (types.includes("DebugsyLook")) problems.push("core.d.ts: declares the panel");
+for (const file of NOOP) {
+  // What stays by itself, whether or not the app uses the names
+  const { gzip } = await bundle(`import * as unused from "./${file}";`);
+  sizes[`${file.replace(".js", "")}, unused`] = gzip;
+  check(gzip <= NOOP_LIMIT, `${file}: leaves ${gzip} bytes gzip behind, over ${NOOP_LIMIT}`);
+  sizes[`${file.replace(".js", "")}, every export`] = (await whole(file)).gzip;
+}
+for (const name of ["noop-panel", "noop-agent"]) {
+  check(sizes[`${name}, every export`] <= NOOP_LIMIT, `${name}.js: ${sizes[`${name}, every export`]} bytes gzip, over ${NOOP_LIMIT}`);
 }
 
 if (problems.length === 0) {
   try {
-    const { createElement } = await import("react");
-    const { renderToString } = await import("react-dom/server");
-    const lib = await import(pathToFileURL(jsPath).href);
-    const core = await import(pathToFileURL(corePath).href);
-    if (typeof core.dsy !== "object" || core.dsy === null) problems.push("core.js: no dsy");
-    if ("DebugsyLook" in core) problems.push("core.js: exports the panel");
-    // One state: the panel (root) shows what code logged through the core
-    if (core.dsy !== lib.dsy) problems.push("core.js and index.js: two copies of dsy (two states)");
-    if (core.registerModule !== lib.registerModule) problems.push("core.js and index.js: two module registries");
-    // Logging without a window. The point is registered and on, or log() would return before it does anything
-    if (typeof window !== "undefined") problems.push("Node check: a window exists, so this is no server check");
-    if (typeof lib.useWhyDidYouUpdate !== "function") problems.push("index.js: no useWhyDidYouUpdate");
-    const point = { label: "Node check", emoji: "🧪", description: "scripts/check-dist.mjs" };
-    core.registerModule("node-check", { ...point, points: { "node-check": point } });
-    core.dsy.enable("node-check");
-    core.dsy.log("node-check", "logged in Node", { ok: true });
-    if (!core.dsy.getLogs().some((entry) => entry.point === "node-check" && entry.data?.ok === true)) {
-      problems.push("core.js: dsy.log stored nothing in Node");
-    }
-    const html = renderToString(createElement(lib.DebugsyLook, { initialVisible: true, initialIsCompact: false }));
-    if (!html.includes("dbg-window")) problems.push("server render: no .dbg-window in the HTML");
-    const jv = await import("react18-json-view");
-    const component = jv.default?.default ?? jv.default;
-    const isComponent =
-      typeof component === "function" ||
-      (component !== null && typeof component === "object" && "$$typeof" in component);
-    if (!isComponent) {
-      problems.push("react18-json-view: the interop finds no component under Node's ESM loader");
-    }
+    check(typeof window === "undefined", "Node check: a window exists, so this is no server check");
+    const before = Reflect.ownKeys(globalThis).length;
+    const load = (file) => import(pathToFileURL(join(dist, file)).href);
+    const [lib, panel, node] = await Promise.all(
+      ["index.js", "panel-server.js", "node.js", "collectors.js", "vite.js", "next.js", "webpack.js", ...NOOP].map(load),
+    );
+
+    const point = lib.defineModule("check", { label: "Check", points: { dist: { label: "dist" } } }).dist;
+    const received = [];
+    const remove = lib.addCollector({ id: "check", onBatch: (events) => void received.push(...events) });
+    point.info("logged in Node", { password: "hunter2" });
+    await sleep(0);
+    check(received.length === 1, "server: a collector didn't get the event");
+    check(!JSON.stringify(received).includes("hunter2"), "server: a secret reached a collector");
+    remove();
+    check(lib.dsy.getSnapshot().events.length === 0, "server: the default log keeps events");
+    check(Reflect.ownKeys(globalThis).length === before, "server: the default log writes to globalThis");
+    check(typeof panel.DebugsyPanel === "function", "panel-server.js: no DebugsyPanel");
+
+    const request = (name) =>
+      node.runWithDebugsyScope(async (debugsy) => {
+        point.info(`${name} starts`);
+        await sleep(5);
+        point.info(`${name} ends`);
+        return debugsy.getSnapshot().events.map((event) => event.message);
+      });
+    const [a, b] = await Promise.all([request("a"), request("b")]);
+    check(a.join() === "a starts,a ends" && b.join() === "b starts,b ends", `node: scopes mix: ${JSON.stringify([a, b])}`);
+    check(lib.dsy.getSnapshot().events.length === 0, "node: a scope's events reached the default log");
   } catch (error) {
-    problems.push(`Node import or server render failed: ${error instanceof Error ? error.message : String(error)}`);
+    problems.push(`Node check failed: ${error instanceof Error ? error.stack : String(error)}`);
   }
 }
+finish();
 
-if (problems.length > 0) {
-  console.error(`dist check failed:\n- ${problems.join("\n- ")}`);
-  process.exit(1);
+function finish() {
+  if (problems.length > 0) {
+    console.error(`dist check failed:\n- ${problems.join("\n- ")}`);
+    process.exit(1);
+  }
+  console.log("dist check ok. Production bundles, bytes gzip:");
+  for (const [name, size] of Object.entries(sizes)) console.log(`  ${name}: ${size}`);
 }
-console.log("dist check: use client, NODE_ENV kept, no CSS or private imports, core without the panel, production without the agent tools, one shared state, types, Node import, logging and server render ok");
