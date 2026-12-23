@@ -1,0 +1,220 @@
+/**
+ * Puts the panel on the page, in a React root of its own inside `<debugsy-host>`. There is one per page, whoever asks
+ * for it and however often. An app's tree that crashes takes `<DebugsyPanel />` with it, and the panel stays to say why.
+ */
+import { Component, type FC } from "react";
+import { createRoot } from "react-dom/client";
+import { own } from "../core/read";
+import { reactStore } from "../react/state";
+import { captureReactWarnings } from "../react/warnings";
+import { agentStatus, reconnectAgent } from "./agent-view";
+import { Chassis } from "./chassis";
+import { ModelContext } from "./hooks";
+import { createHost } from "./host";
+import { createModel, initialPlace, placeOf } from "./model";
+import { startPicker } from "./picker";
+import { DEFAULT_SHORTCUT, listenForKeys } from "./shortcuts";
+import type { DebugsyPanelProps } from "./types";
+
+/** On the document, so another copy of debugsy finds the panel, even one whose element the app has just thrown out */
+const PANEL = Symbol.for("@n-uf/debugsy.panel.v2");
+
+interface MountedPanel {
+  /** The latest to ask decides how it looks */
+  use(owner: object, props: DebugsyPanelProps): void;
+  /** Takes the panel down with its last owner */
+  release(owner: object): void;
+  /** The owner's tree is gone: the panel stays until someone else asks for it */
+  abandon(owner: object): void;
+}
+
+const page = (): Document & { [PANEL]?: MountedPanel } => document;
+
+const objectAt = (object: object | null, key: string): object | null => {
+  const value = object && own(object, key);
+  return typeof value === "object" ? (value as object | null) : null;
+};
+
+/** So that debugsy's inspection and commit observers skip its own tree */
+function markAsOwn(container: Element): void {
+  const key = Object.keys(container).find((name) => name.startsWith("__reactContainer$"));
+  const root = key ? objectAt(objectAt(container, key), "stateNode") : null;
+  if (root) reactStore().internalRoots.add(root);
+}
+
+function createPanel(first: DebugsyPanelProps): MountedPanel {
+  let props = first;
+  const owners = new Set<object>();
+  const abandoned = new Set<object>();
+  const model = createModel(props);
+  const host = createHost(props.cspNonce);
+  const { element, shadow, container } = host;
+
+  const root = createRoot(container, {
+    identifierPrefix: "dbg-",
+    // Not to `reportError`: the panel's own failure is no error of the app's
+    onUncaughtError: (error) => console.error("debugsy: the panel failed.", error),
+  });
+  markAsOwn(container);
+  host.raise();
+
+  let restoreWarnings: (() => void) | null = null;
+  const apply = (): void => {
+    host.setStayInteractive(props.stayInteractiveOverModals !== false);
+    const capture = props.captureReactWarnings !== false;
+    // Only what the panel turned on is the panel's to turn off
+    if (capture && !restoreWarnings && !reactStore().restoreConsole) {
+      captureReactWarnings(true);
+      restoreWarnings = () => captureReactWarnings(false);
+    } else if (!capture) {
+      restoreWarnings?.();
+      restoreWarnings = null;
+    }
+  };
+
+  let stopPicker: (() => void) | null = null;
+  let wasShown = false;
+  let cameFrom: Element | null = null;
+  /** For the page to see: `bottom`, `right`, `pill` or `hidden` */
+  const showPlace = (): void => {
+    const place = placeOf(model.get());
+    if (element.dataset.dock !== place) element.dataset.dock = place;
+  };
+  const unsubscribe = model.subscribe(() => {
+    const { open, dock, picking } = model.get();
+    showPlace();
+    // A crash of an app that renders the whole document takes every element with it
+    if (!element.isConnected) host.raise();
+    if (picking !== (stopPicker !== null)) {
+      stopPicker?.();
+      stopPicker = picking ? startPicker({ host: element, shadow, onPick: model.pick }) : null;
+    }
+    const shown = open && dock !== "pill";
+    if (shown && !wasShown) host.raise();
+    if (!shown && wasShown && shadow.activeElement) {
+      (shadow.activeElement as HTMLElement).blur();
+      if (cameFrom instanceof HTMLElement) cameFrom.focus({ preventScroll: true });
+    }
+    wasShown = shown;
+  });
+  wasShown = model.get().open && model.get().dock !== "pill";
+  showPlace();
+
+  /** Into the panel only when nothing in the app has the focus: debugging an app must not change its state */
+  const onFocusIn = (event: FocusEvent): void => {
+    if (event.relatedTarget instanceof Element) cameFrom = event.relatedTarget;
+  };
+  element.addEventListener("focusin", onFocusIn);
+  const stopKeys = listenForKeys({
+    shadow,
+    shortcut: () => props.shortcut ?? DEFAULT_SHORTCUT,
+    toggle() {
+      model.toggle();
+      const { activeElement } = document;
+      if (!model.get().open || (activeElement && activeElement !== document.body)) return;
+      requestAnimationFrame(() => shadow.querySelector<HTMLElement>(".dbg-chassis")?.focus({ preventScroll: true }));
+    },
+    isPicking: () => model.get().picking,
+    escape: model.escape,
+  });
+
+  root.render(
+    <ModelContext value={model}>
+      <Chassis publishHeight={host.publishHeight} />
+    </ModelContext>,
+  );
+
+  const takeDown = (): void => {
+    delete page()[PANEL];
+    stopPicker?.();
+    stopKeys();
+    unsubscribe();
+    model.dispose();
+    restoreWarnings?.();
+    host.remove();
+    // React won't unmount a root while it renders another, which is when an effect's cleanup calls this
+    queueMicrotask(() => root.unmount());
+  };
+
+  const panel: MountedPanel = {
+    use(owner, next) {
+      const isNew = !owners.has(owner);
+      const taken = owners.size > 0;
+      const connects = next.enableAgent && (isNew || !props.enableAgent);
+      if (!element.isConnected) host.raise();
+      for (const gone of abandoned) owners.delete(gone);
+      abandoned.clear();
+      owners.add(owner);
+      if (next.theme !== props.theme) model.set({ theme: next.theme ?? "dark" });
+      props = next;
+      if (isNew && taken) model.set(initialPlace(props));
+      apply();
+      if (connects) {
+        const { state, connected, canReconnect } = agentStatus();
+        if (state !== "killed" && !connected && canReconnect) reconnectAgent();
+      }
+    },
+    release(owner) {
+      if (owners.delete(owner) && owners.size === 0) takeDown();
+    },
+    abandon(owner) {
+      if (owners.has(owner)) abandoned.add(owner);
+    },
+  };
+  page()[PANEL] = panel;
+  return panel;
+}
+
+const getPanel = (props: DebugsyPanelProps): MountedPanel => page()[PANEL] ?? createPanel(props);
+
+/** The panel without a component. Returns the call that takes it down. */
+export function mountPanel(props: DebugsyPanelProps = {}): () => void {
+  if (typeof document === "undefined") return () => {};
+  const owner = {};
+  const panel = getPanel(props);
+  panel.use(owner, props);
+  return () => panel.release(owner);
+}
+
+/** The FiberRoot a component is in. A class component, because only its instance knows its Fiber. */
+function rootOf(component: object): object | null {
+  let fiber = objectAt(component, "_reactInternals");
+  for (let above = fiber; above; above = objectAt(above, "return")) fiber = above;
+  return objectAt(fiber, "stateNode");
+}
+
+/** Renders nothing where it stands: it keeps the panel on the page for as long as it's mounted */
+class PanelAnchor extends Component<DebugsyPanelProps> {
+  private panel: MountedPanel | null = null;
+  private mounted = false;
+
+  override componentDidMount(): void {
+    this.mounted = true;
+    this.panel = getPanel(this.props);
+    this.panel.use(this, this.props);
+  }
+
+  override componentDidUpdate(): void {
+    this.panel?.use(this, this.props);
+  }
+
+  override componentWillUnmount(): void {
+    this.mounted = false;
+    const { panel } = this;
+    const root = rootOf(this);
+    // Once the commit is over: Strict Mode has mounted it again by then, and an emptied root tells a crash (or the
+    // end of the whole app) from an app that only took the panel out
+    queueMicrotask(() => {
+      if (this.mounted) return;
+      const current = objectAt(root, "current");
+      if (current && !objectAt(current, "child")) panel?.abandon(this);
+      else panel?.release(this);
+    });
+  }
+
+  override render(): null {
+    return null;
+  }
+}
+
+export const LivePanel: FC<DebugsyPanelProps> = (props) => <PanelAnchor {...props} />;

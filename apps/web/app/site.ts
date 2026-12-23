@@ -1,5 +1,3 @@
-import pkg from "../../../packages/debugsy/package.json" with { type: "json" };
-
 /**
  * The site's public address: canonical URL, Open Graph URL, robots.txt and the sitemap all use it.
  *
@@ -15,8 +13,8 @@ export const CHANGELOG_URL = `${REPO_URL}/blob/main/packages/debugsy/CHANGELOG.m
 export const LICENSE_URL = `${REPO_URL}/blob/main/LICENSE`;
 export const LICENSE_NAME = "PolyForm Perimeter 1.0.1";
 
-/** The library's published version (calendar YY.M.R), read from its package.json at build time. */
-export const LIB_VERSION: string = pkg.version;
+// Pinned to npm latest (26.12.1) while main publishes the 27.1.0-next.0 prerelease; restored to workspace:* in PR B.
+export const LIB_VERSION: string = "26.12.1";
 
 /**
  * n-uf, who makes debugsy: the same node, with the same id, on every n-uf site, so search engines
