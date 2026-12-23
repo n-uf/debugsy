@@ -376,6 +376,20 @@ export interface AgentStateSlice {
   permission: "off" | "read" | "control";
   /** The per-tab kill latch */
   killed: boolean;
+  /** A broker on this machine has accepted the tab */
+  connected?: boolean;
+  /** The agent has changed points, watches or highlighting; `kill` and `disableAgent` undo it */
+  overridesActive?: boolean;
+  watchedComponents?: readonly { readonly name: string; readonly expiresAt: number }[];
+  /** `null`: the broker needs its 6-character code, by `submitPairingCode`. Otherwise the one last submitted, if any */
+  pairingCode?: string | null;
+  /** Set while an agent is let in */
+  kill?: () => void;
+  /** Lifts the kill latch and lets the agent in again. For a human's click only */
+  reconnect?: () => void;
+  submitPairingCode?: (code: string) => void;
+  /** What the human picked on the page for the agent to look at */
+  pickedElement?: Element | null;
 }
 
 /** What `/react` adds to the store when it first needs it */
