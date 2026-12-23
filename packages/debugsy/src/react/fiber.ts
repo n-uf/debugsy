@@ -75,7 +75,10 @@ export function discoverReactRoots(): object[] {
 /** Goes through a tree depth first until `visit` says true or the time is up */
 function walk(root: object, deadline: number, visit: (fiber: object) => boolean): object | null {
   const stack: object[] = [root];
-  while (stack.length > 0 && now() < deadline) {
+  let visited = 0;
+  while (stack.length > 0) {
+    if (visited > 0 && (visited & 31) === 0 && now() >= deadline) return null;
+    visited++;
     const fiber = stack.pop()!;
     if (visit(fiber)) return fiber;
     const sibling = objectAt(fiber, "sibling");
@@ -87,8 +90,9 @@ function walk(root: object, deadline: number, visit: (fiber: object) => boolean)
 }
 
 function findByName(name: string): object | null {
+  const roots = discoverReactRoots();
   const deadline = now() + WALK_MS;
-  for (const root of discoverReactRoots()) {
+  for (const root of roots) {
     const current = objectAt(root, "current");
     const found = current && walk(current, deadline, (fiber) => isComponent(fiber) && fiberName(fiber) === name);
     if (found) return found;

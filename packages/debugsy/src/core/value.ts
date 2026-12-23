@@ -65,6 +65,7 @@ export function openValue(value: unknown, config: SnapshotConfig): DebugValue {
 
   const walk = (v: unknown, depth: number): DebugValue => {
     nodes++;
+    if (depth > 0 && !timedOut && (nodes & 15) === 0 && now() > deadline) timedOut = true;
     if (v === null || typeof v === "boolean") return v;
     switch (typeof v) {
       case "string": {
@@ -111,8 +112,7 @@ export function openValue(value: unknown, config: SnapshotConfig): DebugValue {
       return { $t: "bytes", type: className(v), byteLength: view.byteLength, preview };
     }
 
-    // The clock, read at every 16th node and latched once expired, never cuts the root value itself
-    if (depth > 0 && !timedOut && (nodes & 15) === 0 && now() > deadline) timedOut = true;
+    // The clock, read at every 16th node in walk() and latched once expired, never cuts the root value itself
     if (depth >= maxDepth || nodes > maxNodes || (depth > 0 && timedOut)) {
       return { $t: "cut", shape: shapeOf(v) };
     }
