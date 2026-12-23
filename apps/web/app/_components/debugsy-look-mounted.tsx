@@ -1,6 +1,7 @@
 "use client";
 
-import { DebugsyPanel } from "@n-uf/debugsy/panel";
+// The live entry: the plain one is nothing in a production build, and here the panel is what's shown.
+import { DebugsyPanel } from "@n-uf/debugsy/panel/live";
 import type React from "react";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 // Registers the demo's Auth module and logs the sample before any panel mounts.
@@ -11,18 +12,16 @@ const DESKTOP_VIEWPORT_QUERY = "(min-width: 1024px)";
 /** Scrolled this far, the panel folds to its tray; back above UNFOLD_AT it opens again. */
 const FOLD_AT = 200;
 const UNFOLD_AT = 80;
-/**
- * At most one fold or unfold this often: each is a remount of the panel.
- */
+/** At most one fold or unfold this often. */
 const SWAP_GAP_MS = 1500;
 
 /**
  * Desktop: the panel opens under the hero, folds to its tray once the reader scrolls on, and opens
  * again back at the top. The moment the reader uses the panel or its keys, it stays as they leave it.
  *
- * Folding swaps the open panel for a freshly mounted one already in its tray (a new element, not a
- * resized one), so the browser doesn't count it as a layout shift; resizing the panel did (0.17 each
- * way). The logs live in debugsy's own store, so the new panel shows the same ones.
+ * Folding mounts `<DebugsyPanel />` anew with other defaults. There is one panel on a page, which takes
+ * them over: it slides out and comes back as its tray, a new element and not a resized one, so the
+ * browser doesn't count it as a layout shift.
  */
 function useFoldOnScroll(enabled: boolean): boolean {
   // This component only mounts in the browser, after hydration: a reload mid-page starts folded.
@@ -50,8 +49,7 @@ function useFoldOnScroll(enabled: boolean): boolean {
       setFolded(want);
     };
     const onKey = (e: KeyboardEvent): void => {
-      const k = e.key.toLowerCase();
-      if (((e.metaKey || e.ctrlKey) && (k === "d" || k === "k")) || e.key === "Escape") touched = true;
+      if ((e.code === "KeyD" && e.altKey && e.shiftKey) || e.key === "Escape") touched = true;
     };
     // Mouse, touch or keyboard focus on the panel or its keys: the reader is using it.
     const onUse = (e: Event): void => {

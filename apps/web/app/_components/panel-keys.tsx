@@ -1,32 +1,26 @@
 "use client";
 
-import { dsy } from "@n-uf/debugsy";
 import type React from "react";
 import { useEffect, useState, useSyncExternalStore } from "react";
-import { SAMPLE_LOG_COUNT } from "../_lib/register-demo-modules";
 
 /**
  * The live panel's three keys as keycaps that show their own state (approved 2026-11-07):
- * ⌘D latches like a toggle key, up while the panel is closed, down while it shows, and its light
- * is on when the full panel is open; ⌘K and Esc are momentary and fade in place when they can't act.
- * Clicking a key sends the same keydown the panel listens for. State changes only move the cap and
- * light up (transforms and colours), so the page's layout never shifts.
+ * Alt+Shift+D latches like a toggle key, up while the panel is closed, down while it shows, and its
+ * light is on when the full panel is open; / and Esc are the panel's own keys, momentary, and fade in
+ * place when they can't act. Clicking a key sends the same keydown the panel listens for. State changes
+ * only move the cap and light up (transforms and colours), so the page's layout never shifts.
  */
 
 type PanelState = "closed" | "tray" | "open";
 
-/** The tray (compact panel) is about 60 px tall; anything taller is the full panel. */
-const TRAY_MAX_PX = 120;
+const HOST = "debugsy-host";
 const MAC = /mac|iphone|ipad|ipod|darwin/i;
 
-/**
- * The panel's state, from what it publishes: --debugsy-panel-h on <html> while it's mounted and visible.
- * The v2 panel isn't here yet and publishes nothing, so it reads as closed.
- */
+/** The panel's state, from the element it lives in: `data-dock` is where it is, `pill` when folded to its tray. */
 function readPanel(): PanelState {
-  const h = Number.parseFloat(document.documentElement.style.getPropertyValue("--debugsy-panel-h"));
-  if (!(h > 0)) return "closed";
-  return h <= TRAY_MAX_PX ? "tray" : "open";
+  const dock = document.querySelector<HTMLElement>(HOST)?.dataset.dock;
+  if (!dock || dock === "hidden") return "closed";
+  return dock === "pill" ? "tray" : "open";
 }
 
 function subscribePanel(onChange: () => void): () => void {
@@ -36,14 +30,15 @@ function subscribePanel(onChange: () => void): () => void {
     frame = requestAnimationFrame(onChange);
   };
   const mo = new MutationObserver(later);
-  mo.observe(document.documentElement, { attributes: true, attributeFilter: ["style"] });
+  // The panel is a child of <body>, there or not; its place is an attribute
+  mo.observe(document.body, { childList: true });
+  mo.observe(document.documentElement, { attributes: true, subtree: true, attributeFilter: ["data-dock"] });
   return () => {
     mo.disconnect();
     cancelAnimationFrame(frame);
   };
 }
 
-const countLogs = (): number => dsy.getSnapshot().events.length;
 const noSubscribe = (): (() => void) => () => {};
 
 function isMac(): boolean {
@@ -53,63 +48,61 @@ function isMac(): boolean {
 }
 
 interface KeyDef {
-  readonly id: "d" | "k" | "esc";
-  readonly eventKey: string;
-  readonly meta: boolean;
+  readonly id: "d" | "find" | "esc";
   readonly letter: string;
   readonly front: string;
+  readonly event: KeyboardEventInit;
 }
 
 const KEYS: readonly KeyDef[] = [
-  { id: "d", eventKey: "d", meta: true, letter: "D", front: "PANEL" },
-  { id: "k", eventKey: "k", meta: true, letter: "K", front: "CLEAR" },
-  { id: "esc", eventKey: "Escape", meta: false, letter: "esc", front: "CLOSE" },
+  { id: "d", letter: "D", front: "PANEL", event: { key: "D", code: "KeyD", altKey: true, shiftKey: true } },
+  { id: "find", letter: "/", front: "FILTER", event: { key: "/", code: "Slash" } },
+  { id: "esc", letter: "esc", front: "CLOSE", event: { key: "Escape", code: "Escape" } },
 ];
 
-/** Send the keydown the panel's own shortcut listener handles (it accepts ⌘ or Ctrl). */
+/** Send the keydown the panel listens for. All but its toggle are its own only while it has the focus. */
 function press(k: KeyDef): void {
-  document.dispatchEvent(
-    new KeyboardEvent("keydown", { key: k.eventKey, metaKey: k.meta, ctrlKey: k.meta, bubbles: true, cancelable: true }),
-  );
+  let target: EventTarget = document;
+  if (k.id !== "d") {
+    const panel = document.querySelector(HOST)?.shadowRoot?.querySelector<HTMLElement>("[data-dock]");
+    if (!panel) return;
+    panel.focus({ preventScroll: true });
+    target = panel;
+  }
+  target.dispatchEvent(new KeyboardEvent("keydown", { ...k.event, bubbles: true, cancelable: true, composed: true }));
 }
 
-function keyLabel(k: KeyDef, mod: string, panel: PanelState, logs: number, off: boolean): string {
-  const name = k.meta ? `${mod} ${k.letter}` : "Escape";
+function keyLabel(k: KeyDef, mods: string, panel: PanelState, off: boolean): string {
   if (k.id === "d") {
     const now = panel === "open" ? "the full panel is open" : panel === "tray" ? "the panel shows its tray" : "the panel is closed";
-    const next = panel === "open" ? "fold it to its tray" : panel === "tray" ? "open the full panel" : "show its tray";
-    return `${name}: ${now}; press to ${next}`;
+    return `${mods}${k.letter}: ${now}; press to ${panel === "open" ? "close it" : "open the full panel"}`;
   }
-  if (k.id === "k") {
-    if (!off) return `${name}: clear the log (${logs} ${logs === 1 ? "line" : "lines"})`;
-    return `${name}: clear the log (${panel === "closed" ? "the panel is closed" : "nothing to clear"})`;
-  }
-  return off ? `${name}: close the panel (already closed)` : `${name}: close the panel`;
+  if (k.id === "find") return `/: filter the log${off ? " (the full panel isn't open)" : ""}`;
+  return `Escape: close the panel${off ? " (already closed)" : ""}`;
 }
 
 export function PanelKeys(): React.ReactElement {
   const panel = useSyncExternalStore(subscribePanel, readPanel, () => "closed" as PanelState);
   const mac = useSyncExternalStore(noSubscribe, isMac, () => true);
-  // The sample is logged before hydration, so the server's count matches the first client render.
-  const logs = useSyncExternalStore(dsy.subscribe, countLogs, () => SAMPLE_LOG_COUNT);
-  const mod = mac ? "⌘" : "Ctrl";
+  const mods = mac ? "⌥⇧" : "Alt+Shift+";
 
   // A real key press dips the matching cap on screen too.
   const [pressed, setPressed] = useState<KeyDef["id"] | null>(null);
   useEffect(() => {
     let t = 0;
     const onKey = (e: KeyboardEvent): void => {
-      const k = e.key.toLowerCase();
-      const id = (e.metaKey || e.ctrlKey) && k === "d" ? "d" : (e.metaKey || e.ctrlKey) && k === "k" ? "k" : e.key === "Escape" ? "esc" : null;
+      const inPanel = e.target instanceof Element && e.target.closest(HOST) !== null;
+      const id = e.code === "KeyD" && e.altKey && e.shiftKey ? "d" : inPanel && e.key === "/" ? "find" : e.key === "Escape" ? "esc" : null;
       if (!id || !e.isTrusted) return;
       window.clearTimeout(t);
       setPressed(id);
       t = window.setTimeout(() => setPressed(null), 160);
     };
-    document.addEventListener("keydown", onKey);
+    // On the way down: the panel keeps what is typed in it to itself
+    document.addEventListener("keydown", onKey, true);
     return () => {
       window.clearTimeout(t);
-      document.removeEventListener("keydown", onKey);
+      document.removeEventListener("keydown", onKey, true);
     };
   }, []);
 
@@ -124,11 +117,10 @@ export function PanelKeys(): React.ReactElement {
         </defs>
       </svg>
       {KEYS.map((k) => {
-        const off = k.id === "esc" ? panel === "closed" : k.id === "k" ? panel === "closed" || logs === 0 : false;
+        const off = k.id === "esc" ? panel === "closed" : k.id === "find" ? panel !== "open" : false;
         const latched = k.id === "d" && panel !== "closed";
         const lit = k.id === "d" && panel === "open";
-        const legend = k.meta ? `${mod}${mac ? "" : " "}${k.letter}` : k.letter;
-        const label = keyLabel(k, mod, panel, logs, off);
+        const label = keyLabel(k, mods, panel, off);
         const cls = ["g-pkey", latched ? "is-latched" : "", lit ? "is-lit" : "", pressed === k.id ? "is-pressed" : ""]
           .filter(Boolean)
           .join(" ");
@@ -139,8 +131,8 @@ export function PanelKeys(): React.ReactElement {
             className={cls}
             aria-disabled={off}
             aria-pressed={k.id === "d" ? latched : undefined}
-            // ⌘D is a toggle: a fixed name, its state in aria-pressed (the full sentence stays in the tooltip)
-            aria-label={k.id === "d" ? `${mod} ${k.letter}: show the panel, then switch between its tray and the full panel` : label}
+            // The toggle has a fixed name, its state in aria-pressed (the full sentence stays in the tooltip)
+            aria-label={k.id === "d" ? "Alt+Shift+D: open or close the full panel" : label}
             title={label}
             onClick={() => {
               if (!off) press(k);
@@ -155,8 +147,13 @@ export function PanelKeys(): React.ReactElement {
               </text>
               <g className="g-cap-top">
                 <rect className="g-cap-face" x="7" y="2" width="50" height="34" rx="7" />
-                <text className="g-cap-leg" x="32" y="23">
-                  {legend}
+                {k.id === "d" ? (
+                  <text className="g-cap-leg" x="32" y="14" style={{ fontSize: mac ? 9 : 7 }}>
+                    {mac ? "⌥ ⇧" : "Alt+Shift"}
+                  </text>
+                ) : null}
+                <text className="g-cap-leg" x="32" y={k.id === "d" ? 28 : 23}>
+                  {k.letter}
                 </text>
               </g>
               {k.id === "d" ? <circle className="g-cap-led" cx="54" cy="45.8" r="2.2" /> : null}
