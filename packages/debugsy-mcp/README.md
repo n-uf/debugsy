@@ -20,6 +20,8 @@ MCP client, for a shell, and for Playwright tests. Development only, on your own
    enableAgent(); // or enableAgent({ mode: "control" })
    ```
 
+   With `control`, call it before `react-dom` is imported: React looks once, as it loads, for the hook that watches need.
+
 3. Tell the page where the broker is.
 
    **Vite, Storybook:** `plugins: [debugsyVite({ agentBridge: true })]`, from `@n-uf/debugsy/vite`. Nothing else to do.
