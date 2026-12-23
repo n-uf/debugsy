@@ -1,11 +1,13 @@
 // Checks the built package (dist/) after `tsup`:
 // 1. every module imports only react, react-dom, its own files and, for the Node entries, node:*; no CSS, no @n-uf/*;
-// 2. "use client" starts react.js, panel.js and agent.js, and nothing else (a client core couldn't log on a server);
+// 2. "use client" starts react.js, panel.js, panel-live.js and agent.js, and nothing else (a client core couldn't log
+//    on a server);
 // 3. process.env.NODE_ENV is left for the app's bundler;
 // 4. the core, with every chunk it loads, holds no React, panel or agent tools, and bundled for production it is at
 //    most 5,120 bytes gzip; the entries import each other downward only;
 // 5. production bundles (made here with tsup's own esbuild): the panel is `() => null` to a Server Component and next
-//    to nothing in the browser, as are the agent tools; hooks bring neither; what `noop` leaves behind;
+//    to nothing in the browser, as are the agent tools; `panel/live` stays whole; hooks bring none of them; what
+//    `noop` leaves behind;
 // 6. Node imports the entries without a window, the server's default log keeps nothing on globalThis, and
 //    concurrent scopes don't mix.
 // Prints the sizes. Exits 1 with a list of problems.
@@ -22,7 +24,7 @@ const CORE_LIMIT = 5120;
 const SHELL_LIMIT = 150;
 const NOOP_LIMIT = 100;
 
-const CLIENT = ["react.js", "panel.js", "agent.js"];
+const CLIENT = ["react.js", "panel.js", "panel-live.js", "agent.js"];
 const NOOP = ["noop.js", "noop-react.js", "noop-panel.js", "noop-agent.js", "noop-collectors.js"];
 const NODE = ["vite.js", "next.js", "webpack.js", "node.js"];
 const ENTRIES = ["index.js", "collectors.js", "panel-server.js", ...CLIENT, ...NOOP, ...NODE];
@@ -89,6 +91,7 @@ function closure(entry) {
 /** The entries a module may load besides chunks; none may load anything above it */
 const DOWNWARD = {
   "panel.js": ["react.js", "index.js"],
+  "panel-live.js": ["react.js", "index.js"],
   "agent.js": ["react.js", "index.js"],
   "panel-server.js": ["panel.js", "react.js", "index.js"],
 };
@@ -137,6 +140,10 @@ for (const file of ["panel.js", "agent.js"]) {
   sizes[file.replace(".js", "")] = gzip;
   check(gzip <= SHELL_LIMIT, `${file}: ${gzip} bytes gzip in production, over ${SHELL_LIMIT}`);
 }
+
+const live = await whole("panel-live.js");
+sizes["panel-live"] = live.gzip;
+check(live.text.includes("debugsy-host"), "panel-live: a production bundle lacks the panel");
 
 const hooks = await bundle('export { useWhyRendered, useRenderTracker, DebugsyProfiler } from "./react.js";');
 sizes["react (hooks)"] = hooks.gzip;

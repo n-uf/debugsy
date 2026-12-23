@@ -17,7 +17,7 @@ import { defineConfig } from "tsup";
 /** `DebugSpan` has a `Symbol.dispose` method, which TypeScript's default libraries don't know */
 const DTS = { banner: '/// <reference lib="esnext.disposable" />' };
 
-const CLIENT_ENTRIES = ["react", "panel", "agent"];
+const CLIENT_ENTRIES = ["react", "panel", "panel-live", "agent"];
 
 async function markClientEntries(): Promise<void> {
   for (const entry of CLIENT_ENTRIES) {
@@ -38,6 +38,7 @@ export default defineConfig([
       "react.ts",
       "collectors.ts",
       "panel.ts",
+      "panel-live.ts",
       "panel-server.ts",
       "agent.ts",
       "noop.ts",

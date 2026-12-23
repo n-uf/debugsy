@@ -51,6 +51,10 @@
         "types": "./dist/panel.d.ts",
         "default": "./dist/panel.js"
       },
+      "./panel/live": {
+        "types": "./dist/panel-live.d.ts",
+        "default": "./dist/panel-live.js"
+      },
       "./agent": {
         "types": "./dist/agent.d.ts",
         "default": "./dist/agent.js"
@@ -158,6 +162,10 @@
       },
       "types": "./panel.ts",
       "default": "./panel.ts"
+    },
+    "./panel/live": {
+      "types": "./panel-live.ts",
+      "default": "./panel-live.ts"
     },
     "./agent": {
       "types": "./agent.ts",
