@@ -1,299 +1,162 @@
-# Debugsy - Quick Reference Guide
+# debugsy v2: quick reference
 
-## 🚨 **Emergency: "Maximum Update Depth Exceeded"**
+## Imports
 
-**React crashing with infinite renders? Use this immediately:**
-
-```typescript
-// 1. TRACK CAUSALITY (add to problematic component)
-useWhyDidYouUpdate('ComponentName', props);
-useRenderTracker('ComponentName', props, { enableFrequencyWarnings: true });
-
-// 2. EMERGENCY STOP (if browser unresponsive)
-// In browser console:
-__DEBUGSY_EMERGENCY_STOP.activate();
+```ts
+import {
+  addCollector, attachStore, computeChangeVerdict, configureDebugsy, createDebugsy, defineModule,
+  dsy, exportTrace, exposeConsole, parseTrace, redactString, snapshotValue,
+} from "@n-uf/debugsy";
+import {
+  captureBoundaryError, captureReactWarnings, createReactErrorHandlers, DebugsyProfiler, discoverReactRoots,
+  highlightRenders, inspectFiberComponent, installEarlyReactHook, useDebugsy, useRenderTracker, useWhyRendered,
+} from "@n-uf/debugsy/react";
+import {
+  breadcrumbsCollector, longTasksCollector, resourceTimingCollector, tanStackQueryAdapter, wrapFetch, zustandAdapter,
+} from "@n-uf/debugsy/collectors";
+import { DebugsyPanel, mountDebugsyPanel } from "@n-uf/debugsy/panel"; // or /panel/live, in every build
+import { disableAgent, enableAgent, getAgentKernel } from "@n-uf/debugsy/agent";
+import { runWithDebugsyScope } from "@n-uf/debugsy/node";
+import { debugsyVite } from "@n-uf/debugsy/vite";
+import { withDebugsyNext } from "@n-uf/debugsy/next";
+import { debugsyWebpack } from "@n-uf/debugsy/webpack";
 ```
 
-```javascript
-// 3. LOOK FOR: ⚠️ FREQUENT warnings in console - these are your culprits!
-// Example output:
-// 📝 [ComponentName] onCallback: function changed ⚠️ FREQUENT
-// 📦 [ComponentName] data: object changed ⚠️ FREQUENT
-```
+`/noop`, `/noop/react`, `/noop/panel`, `/noop/agent` and `/noop/collectors` have
+the same names with nothing behind them. `/styles` is deprecated and empty.
 
-## 🚀 **Essential Commands**
+## Log
 
-### **Console Commands (Copy & Paste)**
-
-```javascript
-// Test if dependency tracking works
-debugsy.test.dependency();
-
-// Check debug system status
-debugsy.status.show();
-
-// Enable/disable debug points
-debugsy.enable("surface-interaction");
-debugsy.disable("surface-interaction");
-debugsy.enableAll();
-debugsy.disableAll();
-
-// Emergency stop
-__DEBUGSY_EMERGENCY_STOP.activate();
-debugsy.emergency.activate(); // Alternative API
-```
-
-### **React Hooks (Quick Copy)**
-
-```typescript
-// Basic logging
-const { log } = useDebugsy("surface-interaction");
-log("User action", { action: "click", target: "button" });
-
-// Track re-renders
-useWhyDidYouUpdate("MyComponent", { prop1, prop2, callback });
-
-// Monitor render frequency
-useRenderTracker("MyComponent", props, {
-  enableTracking: true,
-  enableFrequencyWarnings: true,
-});
-```
-
----
-
-## 📋 **Component Setup**
-
-### **Minimal Debug Setup**
-
-```typescript
-// App.tsx
-import { DebugsyLook } from '@n-uf/debugsy';
-
-function App() {
-  return (
-    <div>
-      <YourApp />
-      {process.env.NODE_ENV === 'development' && <DebugsyLook />}
-    </div>
-  );
-}
-```
-
-### **Component with Debug Logging**
-
-```typescript
-import { useDebugsy, useWhyDidYouUpdate } from '@n-uf/debugsy';
-
-const MyComponent = ({ data, onSave, config }) => {
-  const { log } = useDebugsy('surface-interaction');
-  useWhyDidYouUpdate('MyComponent', { data, onSave, config });
-
-  const handleAction = () => {
-    log('Action performed', { userId: data.id });
-    onSave(data);
-  };
-
-  return <button onClick={handleAction}>Action</button>;
-};
-```
-
----
-
-## 🔍 **Debugging Workflows**
-
-### **1. Component Re-rendering Issues**
-
-```typescript
-// Add to problematic component
-useWhyDidYouUpdate("ProblematicComponent", props);
-
-// Enable verbose tracking
-surfaceDebug.deps.verbose();
-
-// Look for these warnings:
-// 📝 [Component] callback: function changed ⚠️ FREQUENT
-// 📦 [Component] config: object changed ⚠️ FREQUENT
-```
-
-**Fix patterns:**
-
-```typescript
-// ❌ Unstable callback
-const handleClick = () => doSomething(data);
-
-// ✅ Stable callback
-const handleClick = useCallback(() => doSomething(data), [data]);
-
-// ❌ Unstable object
-const config = { theme: "dark", userId: user.id };
-
-// ✅ Stable object
-const config = useMemo(() => ({ theme: "dark", userId: user.id }), [user.id]);
-```
-
-### **2. Performance Issues**
-
-```typescript
-// Monitor render frequency
-useRenderTracker("Component", props, {
-  enableTracking: true,
-  enableFrequencyWarnings: true,
+```ts
+const auth = defineModule("auth", {
+  label: "Auth",
+  points: { session: { label: "Session", tags: ["sso"] } },
 });
 
-// Check status
-debugsy.status.show(); // See debug state
+auth.session.warn("expired", { ttlSeconds: 0 }, { tags: ["sso"] });
+auth.session.lazy("debug", () => ({ message: "state", data: build() }));
+auth.session.isEnabled();
+
+const span = auth.session.span("renew");
+span.annotate({ attempt: 1 });
+span.end({ status: "ok", data: { renewed: true } });
+
+await auth.session.trace("renew", async (span) => renew(span)); // ends by itself
+dsy.log("auth:session", "info", "without a handle");
 ```
 
-### **3. Custom Debug Points**
+Levels: `debug`, `info`, `success`, `warn`, `error`, `critical`.
 
-```typescript
-// Create custom logging
-const { log } = useDebugsy('my-feature');
-log('Custom event', { customData });
+## Points
 
-// Enable/disable via console
-debugsy.enable('my-feature');
-debugsy.disable('my-feature');
+| Pattern | Reaches |
+| --- | --- |
+| `auth:session` | one point |
+| `auth:*` or `auth` | every point of a module |
+| `*` or `all` | everything |
 
-// Register custom formatter
-registerFormatter('my-feature', {
-  shouldExpand: (log) => log.point === 'my-feature',
-  expansionContent: (log) => <MyCustomView log={log} />
+`dsy.enable(pattern)`, `dsy.disable(pattern)`, `dsy.isEnabled(point)`. The longest
+matching pattern decides.
+
+| Built in | Starts |
+| --- | --- |
+| `system:errors`, `system:react`, `system:stores`, `system:marks`, `system:network` | on |
+| `perf:renders`, `perf:profiler`, `perf:longtasks`, `perf:resources` | off |
+
+Also: `?debug=auth:*,perf:renders` in the address (development and test), and
+`NEXT_PUBLIC_DEBUGSY` or `VITE_DEBUGSY` (not in production).
+
+## `dsy`
+
+`log`, `mark`, `enable`, `disable`, `isEnabled`, `clear`, `setConsole`,
+`emergencyStop`, `getSnapshot`, `subscribe`.
+
+In the browser console, after the app has called `exposeConsole()`:
+
+```js
+debugsy.enable("perf:renders");
+debugsy.getSnapshot().events.at(-1);
+debugsy.setConsole(true);
+debugsy.emergencyStop(true); // records nothing until emergencyStop(false)
+```
+
+## Renders
+
+```tsx
+useWhyRendered("Card", { ...props, open }, { churnThreshold: 8, windowMs: 2000, throttleMs: 100, onChurn });
+const { highlightRef } = useRenderTracker("Card", {
+  maxRendersInWindow: 20, maxMountsInWindow: 4, windowMs: 1000, highlight: true, onExcessive,
 });
+<DebugsyProfiler id="Table">…</DebugsyProfiler>
+inspectFiberComponent("Card"); // { name, key, parents, props, hooks, contexts } or null
 ```
 
----
+The numbers are the defaults. `useWhyRendered` returns `void`.
 
-## ⚡ **Common Console Commands**
+Verdicts: `value-changed`, `fn-recreated`, `equal-recreated`, `type-changed`,
+`added`, `removed`.
 
-```javascript
-// DEBUG POINTS CONTROL
-debugsy.enable("surface-interaction"); // Enable specific
-debugsy.disable("surface-interaction"); // Disable specific
-debugsy.enableAll(); // Enable all
-debugsy.disableAll(); // Disable all
-debugsy.toggle("surface-interaction"); // Toggle
+## Panel
 
-// STATUS & DIAGNOSTICS
-debugsy.status.show(); // Show current state
-debugsy.captureHealthSnapshot(); // Health report
-debugsy.test.dependency(); // Test dependency tracking
+| Key | Does |
+| --- | --- |
+| Alt+Shift+D | opens and closes it |
+| `/` | goes to the filter, with the focus in the panel |
+| Esc | closes the innermost open thing, with the focus in the panel |
+| Alt+click on a light | leaves only that point on; again puts the others back |
 
-// EMERGENCY CONTROLS
-__DEBUGSY_EMERGENCY_STOP.activate(); // Stop all
-__DEBUGSY_EMERGENCY_STOP.status(); // Check status
-__DEBUGSY_EMERGENCY_STOP.deactivate(); // Resume
-debugsy.emergency.activate(); // Alternative API
-debugsy.emergency.status(); // Alternative status
+Filter: `point:auth:*  level:warn,error  kind:render  tag:sso  trace:1a2b  -tag:noise  words  "two words"  /pattern/`
 
-// UI VERSION CONTROL
-debugsy.setUIVersion("v1"); // Switch to V1
-debugsy.setUIVersion("v2"); // Switch to V2
-debugsy.setUIVersion("auto"); // Auto mode
-debugsy.getUIVersion(); // Get current
+Props: `theme`, `defaultVisible`, `defaultDock`, `shortcut`, `cspNonce`,
+`stayInteractiveOverModals`, `captureReactWarnings`, `enableAgent`.
+
+## Agent tools (DebugsyRPC v2)
+
+| Tool | Main parameters |
+| --- | --- |
+| `debugsy_overview` | none |
+| `debugsy_status` | none |
+| `debugsy_logs` | `sinceSeq`, `points`, `levels`, `tags`, `text`, `traceId`, `spanId`, `fromMark`, `toMark`, `limit`, `raw` |
+| `debugsy_errors` | `sinceSeq`, `limit` |
+| `debugsy_react` | `mode`: `hotspots`, `renders`, `tree` or `inspect`; `component`, `selector`, `target: "picked"`, `maxDepth` |
+| `debugsy_mark` | `label`, `data` |
+| `debugsy_diff` | `since`, `until`: a seq or a mark's id |
+| `debugsy_wait` | `match: { kind, point, level, text, component }`, `sinceSeq`, `timeoutMs` (5,000; at most 30,000) |
+| `debugsy_control` | `enable`, `disable`, `watchComponents`, `unwatchComponents`, `ttlMs`, `highlight`, `clear`; needs `mode: "control"` |
+
+The page answers these nine. The MCP server adds `debugsy_tabs`, which the broker
+answers, and a `tabId` parameter. Every tool takes `maxBytes` (32,768; at most
+49,152) except `debugsy_mark` over MCP.
+
+| Error | Means |
+| --- | --- |
+| -32001 | control was asked for, and the app allows reading only |
+| -32002 | no tab is connected |
+| -32003 | a person has cut the agent off |
+| -32004 | no answer in time |
+| -32601, -32602 | no such tool, or bad parameters |
+
+## Shell
+
+```sh
+debugsy tabs | overview | status
+debugsy tail --since 120 --level error
+debugsy watch --point 'auth:*'
+debugsy why Card
+debugsy mark "before saving"
+debugsy diff --since mark-131
+debugsy control --watch Card --ttl 60000
+debugsy inspect-trace trace.debugsy.json
+debugsy serve
 ```
 
----
+## Build
 
-## 🔧 **Import Patterns**
-
-```typescript
-// Core hooks
-import {
-  useDebugsy,
-  useWhyDidYouUpdate,
-  useRenderTracker,
-} from "@n-uf/debugsy";
-
-// Components
-import {
-  DebugsyLook,
-  DebugsyLookV1,
-  DebugsyLookV2,
-  DebugLogsList,
-} from "@n-uf/debugsy";
-
-// Utilities
-import {
-  registerFormatter,
-  sanitizeLogData,
-  captureHealthSnapshot,
-} from "@n-uf/debugsy";
-
-// Types
-import type {
-  DebugLogEntry,
-  LogLevel,
-  DebugPoint,
-  FormatterConfig,
-} from "@n-uf/debugsy";
+```ts
+debugsyVite({ prodMode: "strip", agentBridge: true });
+withDebugsyNext(nextConfig, { prodMode: "strip" });
+debugsyWebpack(config, { prodMode: "strip" });
 ```
 
----
-
-## 🚨 **Troubleshooting Quick Fixes**
-
-| Problem                             | Quick Fix                                                 |
-| ----------------------------------- | --------------------------------------------------------- |
-| **"Maximum update depth exceeded"** | **Add `useWhyDidYouUpdate` + `useRenderTracker`**        |
-| **React infinite renders**          | **Look for `⚠️ FREQUENT` warnings**                       |
-| **Function changing every render**  | **Wrap in `useCallback`**                                 |
-| **Object changing every render**    | **Wrap in `useMemo`**                                     |
-| **useEffect infinite loop**         | **Check if effect updates its own dependencies**          |
-| `useWhyDidYouUpdate` not working    | Check console output                                      |
-| No dependency logs                  | `debugsy.test.dependency()`                               |
-| Too much noise                      | `debugsy.disableAll()` then enable specific points        |
-| Performance issues                  | `__DEBUGSY_EMERGENCY_STOP.activate()`                     |
-| Module not found                    | Check import path: `@n-uf/debugsy`                   |
-| Global undefined                    | Import `@n-uf/debugsy` in app root                   |
-
----
-
-## 📊 **Debug Output Examples**
-
-### **Function Changes**
-
-```
-📝 [MyComponent] onSave: function changed (function → function)
-```
-
-**Fix**: `const onSave = useCallback(..., [deps])`
-
-### **Object Changes**
-
-```
-📦 [MyComponent] config: object changed ⚠️ FREQUENT
-```
-
-**Fix**: `const config = useMemo(() => ({...}), [deps])`
-
-### **Circuit Breaker**
-
-```
-🚨 [MyComponent] CIRCUIT BREAKER OPEN - Excessive renders: 20
-```
-
-**Fix**: Check dependencies causing re-renders
-
-### **Emergency Stop**
-
-```
-🚨 EMERGENCY STOP ACTIVATED - All debug logging disabled
-```
-
-**Fix**: `__DEBUGSY_EMERGENCY_STOP.deactivate()`
-
----
-
-## 💡 **Pro Tips**
-
-1. **Start Simple**: Add `useWhyDidYouUpdate` to any component with performance issues
-2. **Use Console**: All major functions work from browser console
-3. **Filter First**: Use `functionsOnly()` or `unstableOnly()` to reduce noise
-4. **Emergency Stop**: When in doubt, use emergency stop to disable everything
-5. **Test First**: Always run `testDependencyTracking()` to verify setup
-
----
-
-**Need more detail? Check the [full user manual](./user-manual.md)**
+`prodMode` is `"keep"` by default: the core stays, with values hidden. `"strip"`
+puts `/noop` in its place. `agentBridge` is for Vite only.
