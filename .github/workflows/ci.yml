@@ -40,6 +40,11 @@ jobs:
           fi
           base=$(git show "$BASE_SHA:packages/debugsy/package.json" | jq -r .version)
           if [ "$version" = "$base" ]; then
+            # A base without debugsy-mcp released this version without it
+            if ! git cat-file -e "$BASE_SHA:packages/debugsy-mcp/package.json" 2>/dev/null; then
+              echo "::error::This PR adds @n-uf/debugsy-mcp, but the base already has @n-uf/debugsy at $version without it; they are released together, so run pnpm version:bump"
+              exit 1
+            fi
             echo "Version unchanged ($version)."
             exit 0
           fi

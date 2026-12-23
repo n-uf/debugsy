@@ -4,9 +4,10 @@
  * folder. The repo's own manifests are never written.
  */
 import { spawnSync } from "node:child_process";
-import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { pathToFileURL } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 const SCRIPT = join(import.meta.dirname, "../scripts/calendar-version-bump.mjs");
@@ -94,8 +95,44 @@ describe("version:bump", () => {
   it("leaves both as they were when one can't be written", () => {
     write("26.12.1");
     mkdirSync(`${manifestOf("debugsy-mcp")}.tmp`);
-    expect(run("--apply", { CALENDAR_VERSION_TODAY: "2026-12-23" }).status).not.toBe(0);
+    const { status, err } = run("--apply", { CALENDAR_VERSION_TODAY: "2026-12-23" });
+    expect(status).not.toBe(0);
+    // The write's own error, not one from clearing up after it
+    expect(err).toMatch(/EISDIR: .*, open /);
     for (const folder of FOLDERS) expect(textOf(folder)).toBe(manifest(folder, "26.12.1"));
+    expect(existsSync(`${manifestOf("debugsy")}.tmp`)).toBe(false);
+  });
+
+  it("puts the first back, byte for byte, when the second can't be replaced", () => {
+    write("26.12.1");
+    const compact = JSON.stringify(JSON.parse(manifest("debugsy", "26.12.1")));
+    writeFileSync(manifestOf("debugsy"), compact);
+    const preload = join(packages, "refuse-rename.mjs");
+    writeFileSync(
+      preload,
+      `import fs from "node:fs";
+import { syncBuiltinESMExports } from "node:module";
+const { renameSync } = fs;
+fs.renameSync = (from, to) => {
+  if (to.includes("debugsy-mcp")) {
+    console.error("first is now " + JSON.parse(fs.readFileSync(${JSON.stringify(manifestOf("debugsy"))}, "utf8")).version);
+    throw new Error("rename refused");
+  }
+  renameSync(from, to);
+};
+syncBuiltinESMExports();
+`,
+    );
+    const { status, err } = run("--apply", {
+      CALENDAR_VERSION_TODAY: "2026-12-23",
+      NODE_OPTIONS: `--import=${pathToFileURL(preload).href}`,
+    });
+    expect(status).not.toBe(0);
+    expect(err).toContain("first is now 26.12.2");
+    expect(err).toContain("rename refused");
+    expect(textOf("debugsy")).toBe(compact);
+    expect(textOf("debugsy-mcp")).toBe(manifest("debugsy-mcp", "26.12.1"));
+    for (const folder of FOLDERS) expect(existsSync(`${manifestOf(folder)}.tmp`)).toBe(false);
   });
 
   it("refuses what isn't a version, a date or a flag it knows", () => {

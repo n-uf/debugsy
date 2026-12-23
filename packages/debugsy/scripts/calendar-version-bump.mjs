@@ -37,7 +37,8 @@ const fail = (message) => {
 const packagesDir = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const manifests = ["debugsy", "debugsy-mcp"].map((folder) => {
   const path = join(packagesDir, folder, "package.json");
-  return { path, json: JSON.parse(readFileSync(path, "utf8")) };
+  const original = readFileSync(path, "utf8");
+  return { path, original, json: JSON.parse(original) };
 });
 const [library, mcp] = manifests.map(({ json }) => json);
 
@@ -90,16 +91,38 @@ if (!process.argv.includes("--apply")) {
 }
 
 // Both are written in full beside the originals before either takes its place,
-// so a failed write leaves the two manifests as they were.
-const staged = manifests.map(({ path, json }) => ({
+// so a failed write leaves the two manifests as they were. When only the second
+// can't take its place, the first gets its old text back.
+const staged = manifests.map(({ path, original, json }) => ({
   path,
+  original,
   temporary: `${path}.tmp`,
   text: `${JSON.stringify({ ...json, version: nextVersion }, null, 2)}\n`,
 }));
+const replaced = [];
 try {
   for (const { temporary, text } of staged) writeFileSync(temporary, text);
-  for (const { temporary, path } of staged) renameSync(temporary, path);
+  for (const file of staged) {
+    renameSync(file.temporary, file.path);
+    replaced.push(file);
+  }
+} catch (error) {
+  for (const { path, original, temporary } of replaced) {
+    try {
+      writeFileSync(temporary, original);
+      renameSync(temporary, path);
+    } catch (restoreError) {
+      console.error(`Could not restore ${path}, now at ${nextVersion}: ${restoreError.message}`);
+    }
+  }
+  throw error;
 } finally {
-  for (const { temporary } of staged) rmSync(temporary, { force: true });
+  for (const { temporary } of staged) {
+    try {
+      rmSync(temporary, { force: true });
+    } catch {
+      // Such as a folder of that name: what went wrong above is what matters
+    }
+  }
 }
 console.log(`${library.name} and ${mcp.name}: ${currentVersion} -> ${nextVersion}`);

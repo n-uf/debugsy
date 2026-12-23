@@ -20,6 +20,11 @@ name: Release
 # tag and the pdf-n-uf notice. A step that fails stops the rest, and a re-run
 # goes on with what is still missing.
 #
+# On each registry @n-uf/debugsy-mcp goes first, so a release that stopped
+# halfway never leaves @n-uf/debugsy there alone. Where it is alone, that
+# version came out before the two were released together: the run refuses it,
+# since the pair would be two different releases under one number.
+#
 # A new version must carry the current UTC year and month and have a
 # CHANGELOG heading. A push that publishes nothing never tags; if only the
 # tag step failed, push the tag by hand.
@@ -192,6 +197,13 @@ jobs:
           is_new @n-uf/debugsy-mcp "$NPMJS"; mcp_npm=$new
           is_new @n-uf/debugsy-mcp "$GHPKG"; mcp_gh=$new
 
+          # debugsy-mcp is published first (below), so debugsy alone on a
+          # registry is no half-done release: it's an older one, without it
+          if { [ "$debugsy_npm" = false ] && [ "$mcp_npm" = true ]; } || { [ "$debugsy_gh" = false ] && [ "$mcp_gh" = true ]; }; then
+            echo "::error::@n-uf/debugsy@$version is already published without @n-uf/debugsy-mcp@$version; they are released together, so run pnpm version:bump"
+            exit 1
+          fi
+
           any_npm=false
           if [ "$debugsy_npm" = true ] || [ "$mcp_npm" = true ]; then
             any_npm=true
@@ -282,11 +294,10 @@ jobs:
             echo "mcp=$mcp"
           } >> "$GITHUB_OUTPUT"
 
-      # npmjs first (see the header), and there the newer package first: its
-      # trusted publisher is the likelier one to be missing, and then nothing
-      # is published. No token: npm uses this job's OIDC identity; --userconfig
-      # /dev/null keeps setup-node's GitHub Packages config (and its token
-      # variable) out.
+      # npmjs first (see the header). debugsy-mcp goes first on both registries;
+      # the Version step relies on it. No token: npm uses this job's OIDC
+      # identity; --userconfig /dev/null keeps setup-node's GitHub Packages
+      # config (and its token variable) out.
       - name: Publish to npmjs (trusted publishing)
         if: steps.version.outputs.any_npm == 'true'
         env:
