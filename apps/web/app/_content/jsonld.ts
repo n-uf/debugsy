@@ -26,8 +26,8 @@ function breadcrumbs(items: readonly { name: string; path: string }[]): Node {
 
 /**
  * A FAQ question or answer for `Question.name` / `Answer.text`. Google reads that text as HTML, so a component
- * name such as `<DebugsyLook />` left raw would be taken for a tag and dropped ("mount , from a client
- * component"); escaped, it stays the words the page shows.
+ * name such as `<DebugsyPanel />` left raw would be taken for a tag and dropped ("then render  from
+ * …"); escaped, it stays the words the page shows.
  */
 export function faqText(text: string): string {
   return text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");

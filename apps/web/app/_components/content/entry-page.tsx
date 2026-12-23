@@ -120,7 +120,7 @@ export function EntryPage({ entry: e }: { readonly entry: Entry }): React.ReactE
           <div>
             <p>
               debugsy runs inside your own app and logs the values you pass to its hooks. Install
-              it from npm, then mount {"<DebugsyLook />"} once from a client component.
+              it from npm, then mount {"<DebugsyPanel />"} once in your app.
             </p>
             <pre>
               <code>npm i @n-uf/debugsy</code>

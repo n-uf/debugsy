@@ -1,7 +1,7 @@
 @import "tailwindcss";
 @source "../**/*.{ts,tsx}";
 
-/* The debugsy panel renders its own scoped stylesheet: no CSS import for it here. */
+/* The debugsy panel has its styles in its own shadow root: no CSS import for it here. */
 
 @custom-variant dark (&:is(.dark *));
 

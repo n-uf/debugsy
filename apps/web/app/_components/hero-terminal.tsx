@@ -35,7 +35,7 @@ export function HeroTerminal({
           <code>{install}</code>
           <CopyCommand command={install} />
         </div>
-        <p className="g-term-cm"># then mount {"<DebugsyLook />"} from a client component</p>
+        <p className="g-term-cm"># then mount {"<DebugsyPanel />"} once in your app</p>
         <ul className="g-term-menu">
           {links.map((l, i) => (
             <li key={l.href}>

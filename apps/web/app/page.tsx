@@ -2,7 +2,7 @@ import Link from "next/link";
 import type React from "react";
 import { entriesOf, liveSections } from "./_content/content";
 import { faqText, jsonLdHtml } from "./_content/jsonld";
-import { DebugsyLookMounted } from "./_components/debugsy-look-mounted";
+import { DebugsyPanelMounted } from "./_components/debugsy-panel-mounted";
 import { HeroTerminal } from "./_components/hero-terminal";
 import { Tok } from "./_components/tok";
 import { CAPABILITIES } from "./_data/feature-log";
@@ -53,10 +53,11 @@ const STRUCTURED_DATA = {
       publisher: { "@id": ORG_ID },
       featureList: [
         "Structured debug logging by named debug points",
-        "Which values changed between renders (useWhyDidYouUpdate)",
+        "Which values changed between renders (useWhyRendered)",
         "Render and mount count warnings (useRenderTracker)",
         "One ordered, virtualised log inside the page",
-        "No telemetry and no network requests",
+        "Secrets redacted in every environment",
+        "No telemetry",
       ],
     },
     // The visible "Questions" section below, word for word; this page only.
@@ -148,15 +149,9 @@ export default function HomePage(): React.ReactElement {
             </div>
             <pre className="g-code">
               <code>
-                <Tok kind="kw">const</Tok> debug = <Tok kind="fn">useDebugsy</Tok>()
-                {"\n"}debug.<Tok kind="fn">log</Tok>(<Tok kind="str">"session"</Tok>,{" "}
-                <Tok kind="str">"synced"</Tok>, {"{ userId }"})
-                {"\n"}
-                <Tok kind="fn">dsy</Tok>.<Tok kind="fn">warn</Tok>(<Tok kind="str">"session"</Tok>,{" "}
-                <Tok kind="str">"expired"</Tok>, {"{ ttl }"})
-                {"\n"}
-                <Tok kind="fn">getDebugsy</Tok>().<Tok kind="fn">error</Tok>(
-                <Tok kind="str">"refresh"</Tok>, <Tok kind="str">"5xx"</Tok>, err)
+                auth.session.<Tok kind="fn">info</Tok>(<Tok kind="str">"synced"</Tok>, {"{ userId }"})
+                {"\n"}auth.session.<Tok kind="fn">warn</Tok>(<Tok kind="str">"expired"</Tok>, {"{ ttl }"})
+                {"\n"}auth.refresh.<Tok kind="fn">error</Tok>(<Tok kind="str">"5xx"</Tok>, {"{ status }"})
               </code>
             </pre>
           </div>
@@ -167,7 +162,7 @@ export default function HomePage(): React.ReactElement {
             </div>
             <pre className="g-code">
               <code>
-                <Tok kind="fn">useWhyDidYouUpdate</Tok>(<Tok kind="str">"Form"</Tok>,{" "}
+                <Tok kind="fn">useWhyRendered</Tok>(<Tok kind="str">"Form"</Tok>,{" "}
                 {"{ values, errors, onSubmit }"})
               </code>
             </pre>
@@ -180,10 +175,10 @@ export default function HomePage(): React.ReactElement {
             <pre className="g-code">
               <code>
                 <Tok kind="fn">useRenderTracker</Tok>(<Tok kind="str">"Modal"</Tok>, {"{"}
-                {"\n  "}renderThreshold: 10,{"   "}
-                <Tok kind="comment">{"// default"}</Tok>
-                {"\n  "}onExcessiveRenders: (info) =&gt; debug.<Tok kind="fn">warn</Tok>(
-                <Tok kind="str">"performance"</Tok>, <Tok kind="str">"hot"</Tok>, info),
+                {"\n  "}maxRendersInWindow: 20,{"   "}
+                <Tok kind="comment">{"// default, in 1 second"}</Tok>
+                {"\n  "}onExcessive: (report) =&gt; ui.modal.<Tok kind="fn">warn</Tok>(
+                <Tok kind="str">"hot"</Tok>, report),
                 {"\n"}
                 {"})"}
               </code>
@@ -215,44 +210,42 @@ export default function HomePage(): React.ReactElement {
               <h3>Mount the panel</h3>
               <pre className="g-code">
                 <code>
-                  <Tok kind="str">"use client"</Tok>;{"\n\n"}
-                  <Tok kind="kw">import</Tok> {"{ DebugsyLook }"} <Tok kind="kw">from</Tok>{" "}
-                  <Tok kind="str">"@n-uf/debugsy"</Tok>;{"\n\n"}
-                  <Tok kind="kw">export function</Tok> <Tok kind="fn">DebugPanel</Tok>() {"{"}
+                  <Tok kind="comment">// app/layout.tsx (a Server Component is fine)</Tok>
+                  {"\n"}
+                  <Tok kind="kw">import</Tok> {"{ DebugsyPanel }"} <Tok kind="kw">from</Tok>{" "}
+                  <Tok kind="str">"@n-uf/debugsy/panel"</Tok>;{"\n\n"}
+                  <Tok kind="kw">type</Tok> Props = {"{ children: React.ReactNode }"};{"\n\n"}
+                  <Tok kind="kw">export default function</Tok> <Tok kind="fn">RootLayout</Tok>(
+                  {"{ children }"}: Props) {"{"}
                   {"\n  "}
-                  <Tok kind="kw">return</Tok> {"<"}
-                  <Tok kind="fn">DebugsyLook</Tok> {"/>"};{"\n"}
-                  {"}"}
+                  <Tok kind="kw">return</Tok> ({"\n    <html lang=\"en\">\n      <body>\n        "}
+                  {"{children}\n        <DebugsyPanel />\n      </body>\n    </html>\n  );\n}"}
                 </code>
               </pre>
               <p>
-                Mount {"<DebugsyLook />"} from a client component. That's the whole setup: no CSS
-                import, no Tailwind, no bundler config.
+                Render {"<DebugsyPanel />"} once, in a Server or a client component, and press
+                Alt+Shift+D. That's the whole setup: no CSS import, no Tailwind, no bundler config.
               </p>
             </li>
             <li>
               <h3>Keep it out of production</h3>
               <pre className="g-code">
                 <code>
-                  <Tok kind="comment">// app/layout.tsx (a Server Component)</Tok>
+                  <Tok kind="comment">// next.config.ts (optional)</Tok>
                   {"\n"}
-                  <Tok kind="kw">type</Tok> Props = {"{ children: React.ReactNode }"};{"\n\n"}
-                  <Tok kind="kw">export default async function</Tok>{" "}
-                  <Tok kind="fn">RootLayout</Tok>({"{ children }"}: Props) {"{"}
-                  {"\n  "}
-                  <Tok kind="kw">const</Tok> Panel ={"\n    "}
-                  process.env.NODE_ENV === <Tok kind="str">"development"</Tok>
-                  {"\n      "}? (<Tok kind="kw">await</Tok> <Tok kind="fn">import</Tok>(
-                  <Tok kind="str">"@n-uf/debugsy"</Tok>)).DebugsyLook
-                  {"\n      "}: <Tok kind="kw">null</Tok>;{"\n  "}
-                  <Tok kind="kw">return</Tok> ({"\n    <html lang=\"en\">\n      <body>\n        "}
-                  {"{children}\n        {Panel && <Panel />}\n      </body>\n    </html>\n  );\n}"}
+                  <Tok kind="kw">import</Tok> {"{ withDebugsyNext }"} <Tok kind="kw">from</Tok>{" "}
+                  <Tok kind="str">"@n-uf/debugsy/next"</Tok>;{"\n\n"}
+                  <Tok kind="kw">const</Tok> nextConfig = {"{}"};{"\n\n"}
+                  <Tok kind="kw">export default</Tok> <Tok kind="fn">withDebugsyNext</Tok>(nextConfig,{" "}
+                  {"{"}
+                  {"\n  "}prodMode: <Tok kind="str">"strip"</Tok>,{"\n"}
+                  {"});"}
                 </code>
               </pre>
               <p>
-                In a Next.js app, use this layout instead of step 2: a static import leaves the panel in
-                the build even when a check around the mount is false, and a dynamic import() behind a
-                development check doesn't. In Vite, use the React.lazy version shown in our{" "}
+                The panel does this by itself: in a production build it renders nothing and its code is
+                dropped. With this setting the logging core, about 5 KB gzipped, goes too. Vite and
+                webpack have the same plugin. For other loggers, see our{" "}
                 <Link href="/blog/react-logging-library">React logging library</Link> guide.
               </p>
             </li>
@@ -295,7 +288,7 @@ export default function HomePage(): React.ReactElement {
           </section>
         ) : null}
       </main>
-      <DebugsyLookMounted />
+      <DebugsyPanelMounted />
     </>
   );
 }
