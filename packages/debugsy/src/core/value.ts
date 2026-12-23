@@ -38,6 +38,7 @@ export function openValue(value: unknown, config: SnapshotConfig): DebugValue {
   const ids = new Map<object, number>();
   const deadline = now() + MAX_MS;
   let nodes = 0;
+  let timedOut = false;
 
   /** Scrubbed, and cut to the limit in UTF-8 bytes */
   const clean = (s: string): string => {
@@ -110,8 +111,9 @@ export function openValue(value: unknown, config: SnapshotConfig): DebugValue {
       return { $t: "bytes", type: className(v), byteLength: view.byteLength, preview };
     }
 
-    // The clock, read at every 16th node, never cuts the value itself: a machine busy elsewhere would lose an error
-    if (depth >= maxDepth || nodes > maxNodes || (depth > 0 && (nodes & 15) === 0 && now() > deadline)) {
+    // The clock, read at every 16th node and latched once expired, never cuts the root value itself
+    if (depth > 0 && !timedOut && (nodes & 15) === 0 && now() > deadline) timedOut = true;
+    if (depth >= maxDepth || nodes > maxNodes || (depth > 0 && timedOut)) {
       return { $t: "cut", shape: shapeOf(v) };
     }
     const id = ids.size + 1;
