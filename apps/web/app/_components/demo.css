@@ -155,9 +155,6 @@
   padding: 22px 24px 24px;
   border: 1px solid var(--g-line);
   background: var(--g-bg);
-  container: demo-card / inline-size;
-  /* brought into view above the docked panel */
-  scroll-margin: 16px 0 calc(var(--debugsy-panel-h, 0px) + 16px);
 }
 .g-demo-h {
   display: flex;
@@ -229,6 +226,8 @@
   background: var(--g-soft);
   color: var(--g-muted);
   font-size: 13px;
+  /* a new price must not wrap the line differently */
+  font-variant-numeric: tabular-nums;
   line-height: 1.4;
   transition: border-color 0.16s;
 }
@@ -372,7 +371,8 @@
   white-space: nowrap;
 }
 .g-demo-kv th:first-child {
-  width: 15ch;
+  /* "authorization"; the header's own font size counts here */
+  width: 17ch;
 }
 .g-demo-kv thead th {
   color: var(--g-faint);
@@ -381,7 +381,7 @@
 .g-demo-kv tbody th {
   color: var(--g-ink);
 }
-.g-demo-kv td:last-child {
+.g-demo-kv .is-stored {
   padding-right: 0;
   color: var(--g-ink);
   white-space: normal;
@@ -434,7 +434,7 @@
   color: var(--g-code-muted);
   font: 12px/1.4 var(--g-mono);
 }
-.g-run span:first-child {
+.g-run > span {
   padding: 6px 0 6px 17px;
 }
 .g-run button {
@@ -451,6 +451,17 @@
 }
 .g-run button:hover {
   background: #1f1f1f;
+}
+
+/* Small desktops: the row stays one line. */
+@media (min-width: 1024px) and (max-width: 1279px) {
+  .g-try {
+    gap: 6px;
+  }
+  .g-try-lbl,
+  .g-try-all {
+    margin: 0;
+  }
 }
 
 @media (max-width: 1023.98px) {
@@ -491,9 +502,24 @@
     min-height: 44px;
     font-size: 14px;
   }
+  /* the tab on a line of its own, in every card */
   .g-demo-h {
     flex-wrap: wrap;
   }
+  .g-demo-h h3 {
+    flex: 1 1 calc(100% - 4ch);
+  }
+  .g-demo-tab {
+    margin-left: 0;
+  }
+  /* the stored column keeps "charge with [REDACTED]" to its two lines */
+  .g-demo-kv th:first-child {
+    width: 14.5ch;
+  }
+  .g-demo-kv th:nth-child(2) {
+    width: 64px;
+  }
+  .g-demo-about code,
   .g-demo-num,
   .g-demo-tab,
   .g-demo-runs,

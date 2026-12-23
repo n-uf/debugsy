@@ -1,7 +1,7 @@
 /* The home page in the Grid look. The frame, labels, buttons and code blocks are in
    _components/site-chrome.css; the tokens in globals.css. */
 
-/* At 1440 × 900 the open panel stands about 470 px tall: the hero (bar included) fits above it. */
+/* At 1440 × 900 the open panel stands 340 px tall: the hero (bar and triggers included) fits above it. */
 .g-hero {
   padding: 30px 56px 26px;
 }
@@ -9,7 +9,7 @@
   display: grid;
   /* the terminal stays beside the text down to 1024, so its keys stay above the open panel */
   grid-template-columns: minmax(0, 1fr) clamp(380px, 48%, 520px);
-  gap: 48px;
+  gap: 24px 48px;
   align-items: center;
 }
 .g-kicker {
@@ -519,13 +519,26 @@
     padding-left: 40px;
   }
   .g-hero-grid {
-    gap: 32px;
+    column-gap: 32px;
   }
   .g-h1 {
     font-size: 44px;
   }
   .g-promise {
     font-size: 16px;
+  }
+}
+
+/* Short windows (768 px): tighter, so the triggers stay above the open panel. */
+@media (min-width: 1024px) and (max-height: 820px) {
+  .g-hero {
+    padding-top: 10px;
+  }
+  .g-hero-grid {
+    row-gap: 8px;
+  }
+  .g-term-b {
+    padding: 10px 16px 8px;
   }
 }
 

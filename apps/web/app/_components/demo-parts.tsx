@@ -61,6 +61,21 @@ function pulse(card: HTMLElement | null): void {
   );
 }
 
+const EDGE = 16;
+
+/** Scrolls the card into the room the docked panel leaves; its top, where the buttons are, when it's taller. */
+function revealAbovePanel(card: HTMLElement | null): void {
+  if (!card) return;
+  // The panel publishes its height for the page
+  const panel = parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--debugsy-panel-h")) || 0;
+  const room = window.innerHeight - panel;
+  const { top, bottom, height } = card.getBoundingClientRect();
+  if (top >= 0 && bottom <= room) return;
+  const toTop = top - EDGE;
+  const fits = height + 2 * EDGE <= room;
+  window.scrollBy({ top: fits && top >= 0 ? bottom + EDGE - room : toTop, behavior: scrollBehavior() });
+}
+
 /**
  * One demo's card: how often it ran, and `start`, which opens the panel if needed and runs a scenario.
  * `run` is the one the hero's and the code blocks' buttons fire.
@@ -84,7 +99,7 @@ export function useDemo(
     pulse(cardRef.current);
     // The panel may have just come in over this card: bring the card back into the room above it
     if (opens && fromCard) {
-      later(() => cardRef.current?.scrollIntoView({ block: "nearest", behavior: scrollBehavior() }), PANEL_IN_MS);
+      later(() => revealAbovePanel(cardRef.current), PANEL_IN_MS);
     }
   };
   const onTrigger = useEffectEvent(() => start(run, false));

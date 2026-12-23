@@ -19,7 +19,7 @@ import {
   useWhyRendered,
 } from "@n-uf/debugsy/react";
 import type React from "react";
-import { memo, useCallback, useEffect, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { checkout, demo, recordedBy, valueText } from "../_lib/register-demo-modules";
 import { DemoButton, DemoCard, DemoStatus, IS_PROD, useCommitCount, useDemo, useTimers } from "./demo-parts";
@@ -298,7 +298,7 @@ export function RedactCard(): React.ReactElement {
   const data = stored?.data;
   const fields = typeof data === "object" && data !== null && data.$t === "object" ? new Map(data.entries) : null;
   const cell = (text: string): React.ReactElement => (
-    <td className={isRedacted(text) ? "is-redacted" : undefined}>{text || "–"}</td>
+    <td className={`is-stored${isRedacted(text) ? " is-redacted" : ""}`}>{text || "-"}</td>
   );
   return (
     <DemoCard
@@ -335,7 +335,11 @@ export function RedactCard(): React.ReactElement {
               <td title={String(SENT[key])}>{String(SENT[key])}</td>
               {/* Production stores the whole payload as one shape label */}
               {!data || fields ? cell(valueText(fields?.get(key))) : null}
-              {data && !fields && i === 0 ? <td rowSpan={SENT_KEYS.length}>{valueText(data)}</td> : null}
+              {data && !fields && i === 0 ? (
+                <td className="is-stored" rowSpan={SENT_KEYS.length}>
+                  {valueText(data)}
+                </td>
+              ) : null}
             </tr>
           ))}
         </tbody>
@@ -422,6 +426,15 @@ export function SlowCard(): React.ReactElement {
   const t0 = bars?.[0]?.from ?? 0;
   const total = Math.max(1, ...(bars ?? []).map((b) => b.from + b.took - t0));
   const commit = bars?.find((b) => b.name === "commit");
+  // One element per run: the card's own renders would log commits of 0 ms
+  const table = useMemo(
+    () => (
+      <DebugsyProfiler id="PricingTable">
+        <PricingTable run={run} />
+      </DebugsyProfiler>
+    ),
+    [run],
+  );
   return (
     <DemoCard
       id="slow"
@@ -442,9 +455,7 @@ export function SlowCard(): React.ReactElement {
         </DemoButton>
       }
     >
-      <DebugsyProfiler id="PricingTable">
-        <PricingTable run={run} />
-      </DebugsyProfiler>
+      {table}
       <ul className="g-demo-bars">
         {IDLE_BARS.map((name) => {
           const bar = bars?.find((b) => b.name === name);
@@ -575,8 +586,11 @@ function captureOverview(): Capture {
   const renders = new Map<string, number>();
   for (const e of events) {
     levels[e.level] = (levels[e.level] ?? 0) + 1;
-    // A warning counts commits that have their own lines
-    if (isRender(e) && e.level !== "warn") renders.set(e.component, (renders.get(e.component) ?? 0) + (e.commits ?? 1));
+    if (!isRender(e)) continue;
+    const known = renders.get(e.component) ?? 0;
+    const commits = e.commits ?? 1;
+    // A warning gives the count so far, and may be all there is: useRenderTracker logs nothing else
+    renders.set(e.component, e.level === "warn" ? Math.max(known, commits) : known + commits);
   }
   const error = events.filter((e) => isError(e) || e.level === "error" || e.level === "critical").at(-1);
   const overview = {
