@@ -64,7 +64,12 @@ export function HeroTerminal({
         </ul>
       </div>
       <div className="g-term-kb">
-        <span className="g-term-kb-lbl">The panel below is live</span>
+        <div className="g-term-kb-copy">
+          <span className="g-term-kb-lbl">The panel below is live</span>
+          <span className="g-term-kb-note">
+            Values are hidden here, as in any production build. In development you see them.
+          </span>
+        </div>
         <PanelKeys />
       </div>
     </div>

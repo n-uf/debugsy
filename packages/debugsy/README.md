@@ -300,7 +300,7 @@ What an agent can and can't do:
   watches and highlighting. It stays out, across reloads, until someone clicks
   **Reconnect** in the panel's Agent drawer.
 
-What an agent reads goes to its model. Secrets are redacted as below, but other
+What an agent reads goes to its model. What looks like a secret is redacted as below, but other
 values are not, so think about what the page holds before you let one in.
 
 ## What is hidden, and where
@@ -323,13 +323,13 @@ log or inspect:
 
 | `NODE_ENV` | What a value becomes in the log |
 | --- | --- |
-| `"development"`, `"test"` | the value, with secrets redacted as above |
+| `"development"`, `"test"` | the value, with what looks like a secret redacted as above |
 | `"staging"`, any other name, or unset | its type and size, such as `string(12)` or `object(3)` |
 | `"production"` | the same type and size. `useWhyRendered` logs nothing at all, and `inspectFiberComponent` returns `null` |
 
 It covers the data you pass to `dsy.log` and to the handles, not only what the
 hooks find, and no setting lifts it. `valueMode: "types-only"` hides values in
-development and test too. What stays readable everywhere, with secrets redacted,
+development and test too. What stays readable everywhere, with what looks like a secret redacted,
 is text: a message, a prop's name, a span's name. Put data in the second argument
 and not in the message.
 
