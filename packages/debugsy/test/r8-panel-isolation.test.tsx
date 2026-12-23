@@ -305,7 +305,8 @@ describe("R8: isolation from the page", () => {
   });
 
   it("leaves the height to the next panel once it's taken down", async () => {
-    const unmount = mountDebugsyPanel({ defaultVisible: true });
+    let unmount = (): void => {};
+    await act(async () => void (unmount = mountDebugsyPanel({ defaultVisible: true })));
     await frame();
     // The next one is on the page before the microtask that unmounts the first one's root
     act(() => {
