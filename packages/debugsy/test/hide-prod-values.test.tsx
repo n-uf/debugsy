@@ -102,6 +102,25 @@ function runChanging(level: DepsLogLevel) {
 const serialised = (logs: DebugLogEntry[]) =>
   logs.map((l) => `${l.message}\n${JSON.stringify(l.data, (_k, v) => (typeof v === "bigint" || typeof v === "symbol" ? String(v) : v))}\n${everything(l.data)}`).join("\n");
 
+/** What the panel's diff view shows of a logged record: each changed prop and the values beside it */
+function diffViewProps(entry: DebugLogEntry) {
+  const container = document.createElement("div");
+  const root = createRoot(container);
+  act(() =>
+    root.render(
+      <ChangeExpansionContent
+        log={{ id: 1, timestamp: "12:00", point: "dependencies", message: entry.message, data: entry.data }}
+      />,
+    ),
+  );
+  const props = [...container.querySelectorAll(".dbg-diff-prop")].map((prop) => ({
+    name: prop.querySelector(".dbg-diff-propname")?.textContent,
+    values: [...prop.querySelectorAll(".dbg-diff-value")].map((v) => v.textContent),
+  }));
+  act(() => root.unmount());
+  return props;
+}
+
 beforeAll(() => {
   getDebugsy().setConsoleEnabled(true);
 });
@@ -215,20 +234,7 @@ describe("in a production build", () => {
   it("the panel's diff view shows each changed prop with its labels", () => {
     const { logs } = runChanging("normal");
     const summary = logs.find((l) => (l.tags ?? []).includes("dep-change"))!;
-    const container = document.createElement("div");
-    const root = createRoot(container);
-    act(() =>
-      root.render(
-        <ChangeExpansionContent
-          log={{ id: 1, timestamp: "12:00", point: "dependencies", message: summary.message, data: summary.data }}
-        />,
-      ),
-    );
-    const props = [...container.querySelectorAll(".dbg-diff-prop")].map((prop) => ({
-      name: prop.querySelector(".dbg-diff-propname")?.textContent,
-      values: [...prop.querySelectorAll(".dbg-diff-value")].map((v) => v.textContent),
-    }));
-    act(() => root.unmount());
+    const props = diffViewProps(summary);
     expect(props).toContainEqual({ name: "options", values: ["‹object›", "‹object›"] });
     expect(props).toContainEqual({ name: "count", values: ["‹number›", "‹number›"] });
     expect(props).toHaveLength(Object.keys(propsOf(0)).length);
@@ -238,6 +244,29 @@ describe("in a production build", () => {
     getDebugsy().log("dependencies", "app line", { secret: "sk-APP-OWN" });
     const entry = getGlobalDebugState().logs.find((l) => l.message === "app line");
     expect(entry?.data).toEqual({ secret: "sk-APP-OWN" });
+  });
+});
+
+describe.each([
+  ["NODE_ENV staging", "staging"],
+  ["NODE_ENV unset", undefined],
+])("with %s", (_name, env) => {
+  beforeEach(() => vi.stubEnv("NODE_ENV", env));
+
+  it("no value is in the log or the console", () => {
+    const { logs, console: printed } = runChanging("debug");
+    expect(logs.length).toBeGreaterThan(0);
+    expect(printed.length).toBeGreaterThan(0);
+    for (const marker of MARKERS) {
+      expect(serialised(logs)).not.toMatch(marker);
+      expect(printed).not.toMatch(marker);
+    }
+  });
+
+  it("the panel's diff view shows the labels", () => {
+    const { logs } = runChanging("normal");
+    const summary = logs.find((l) => (l.tags ?? []).includes("dep-change"))!;
+    expect(diffViewProps(summary)).toContainEqual({ name: "options", values: ["‹object›", "‹object›"] });
   });
 });
 

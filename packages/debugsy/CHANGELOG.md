@@ -12,8 +12,12 @@ within the month), the same scheme as `@n-uf/hypr-tiling`.
   address and read the old and new values of changed props in the console. A
   value now shows as a type label (`‹string›`, `‹number›`, `‹object›`,
   `‹array of 2›`), in the console, the log and the panel. Prop names, verdicts
-  and counts stay. Development builds, the hook's return value and what you log
-  with `dsy` are unchanged. 26.12.0 and earlier log the values.
+  and counts stay. Values show only when `NODE_ENV` is `"development"` or
+  `"test"`: an unset or `"staging"` one hides them too. Development builds, the
+  hook's return value and what you log with `dsy` are unchanged. 26.12.0 and
+  earlier log the values.
+- Code that reads `from`/`to` from `getLogs()` or a subscriber in a production
+  build now gets a label string, not the value.
 
 ### Changed
 

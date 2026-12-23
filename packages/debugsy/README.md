@@ -282,9 +282,11 @@ need no stub.
 
 `useWhyDidYouUpdate` logs wherever the `dependencies` point is on, production
 builds included, and anyone can turn the point on for a live page by adding
-`?debug=dependencies` to its address. So in a production build its lines name
-the changed props and their verdicts, and show values only as type labels
-(`‹string›`, `‹number›`, `‹object›`, `‹array of 2›`). What your app logs
+`?debug=dependencies` to its address. So values show only when `NODE_ENV` is
+`"development"` or `"test"`. In any other build, production included, its lines
+name the changed props and their verdicts, and show each value as a type label
+(`‹string›`, `‹number›`, `‹object›`, `‹array of 2›`). This depends on your
+bundler setting `NODE_ENV`, the same switch React uses. What your app logs
 itself with `dsy` shows in full, so don't log secrets. The highlight and its
 labels, warning capture and the agent tools are development only.
 

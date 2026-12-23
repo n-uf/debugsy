@@ -1,7 +1,7 @@
 import { createElement } from "react";
 import fc from "fast-check";
-import { describe, expect, it } from "vitest";
-import { hideValue } from "../src/debugsy-deps/logic/hide-value";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { hideValue, shownValue } from "../src/debugsy-deps/logic/hide-value";
 
 /**
  * `hideValue(value)`: the one label a production build writes in place of a value passed to
@@ -78,6 +78,30 @@ describe("hideValue: the table", () => {
     };
     expect(hideValue(value)).toBe("‹object›");
     expect(ran).toBe(false);
+  });
+});
+
+describe("shownValue: only a development or test build shows a value", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.unstubAllGlobals();
+  });
+
+  it.each(["development", "test"])("NODE_ENV %s: the value itself", (env) => {
+    vi.stubEnv("NODE_ENV", env);
+    expect(shownValue("sk-SECRET")).toBe("sk-SECRET");
+  });
+
+  it.each(["production", "staging", "Development", "", undefined])("NODE_ENV %s: its label", (env) => {
+    vi.stubEnv("NODE_ENV", env);
+    expect(shownValue("sk-SECRET")).toBe("‹string›");
+  });
+
+  it("without `process`: its label", () => {
+    vi.stubGlobal("process", undefined);
+    const shown = shownValue("sk-SECRET");
+    vi.unstubAllGlobals();
+    expect(shown).toBe("‹string›");
   });
 });
 

@@ -11,7 +11,7 @@ import {
   isChangeRecord,
   type ChangeRecord,
 } from "../../../../debugsy-deps/logic/change-record";
-import { isDevelopment } from "../../../../shared/dev-mode";
+import { showsValues } from "../../../../debugsy-deps/logic/hide-value";
 import { calculateDelta, formatDelta } from "../../../utils/delta-utils";
 import { createObjectDiff, getDiffSummary } from "../../../utils/diff-utils";
 import { getEnhancedObjectDisplay } from "../../../utils/object-display-utils";
@@ -43,9 +43,9 @@ const ChangeValueLine: React.FC<{
 export const ChangeExpansionContent: React.FC<ExpansionContentProps> = ({
   log,
 }) => {
-  // In a production build a change record holds type labels, not values: there is nothing to diff or measure,
+  // Outside development a change record holds type labels, not values: there is nothing to diff or measure,
   // and two equal labels still stand for a change. The labels are shown as they are.
-  const labelled = !isDevelopment() && isChangeRecord(log.data);
+  const labelled = !showsValues() && isChangeRecord(log.data);
 
   // Detect and calculate diffs for change tracking logs (from/to patterns)
   const diffData = useMemo(() => {
