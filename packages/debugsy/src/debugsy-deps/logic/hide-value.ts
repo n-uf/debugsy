@@ -7,7 +7,8 @@
  * `‹undefined›`, `‹object›`, `‹date›`, `‹map›`, `‹set›`, `‹promise›`, `‹element›` and `‹array of N›` (N is the
  * length). No keys, no length of a string, no class name: a class name can be minified or carry data.
  *
- * No getter is run, and nothing is thrown, whatever the app passes.
+ * The value's getters and `toString` are not called; a Proxy's traps do run. Nothing is thrown, whatever the app
+ * passes.
  */
 
 const ELEMENT_TYPES: ReadonlySet<unknown> = new Set([
@@ -23,7 +24,10 @@ export function hideValue(value: unknown): string {
   try {
     const marker = Object.getOwnPropertyDescriptor(value, "$$typeof")?.value; // a getter isn't run
     if (ELEMENT_TYPES.has(marker)) return "‹element›";
-    if (Array.isArray(value)) return `‹array of ${value.length}›`;
+    if (Array.isArray(value)) {
+      const n = value.length; // a Proxy of an array may answer anything here
+      return Number.isSafeInteger(n) && n >= 0 ? `‹array of ${n}›` : "‹object›";
+    }
     if (value instanceof Date) return "‹date›";
     if (value instanceof Map) return "‹map›";
     if (value instanceof Set) return "‹set›";
