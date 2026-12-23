@@ -2,7 +2,7 @@
 
 import type React from "react";
 
-/** The event DebugsyLookMounted listens for: mount the live panel on a phone or tablet. */
+/** The event DebugsyPanelMounted listens for: mount the live panel on a phone or tablet. */
 export const OPEN_PANEL_EVENT = "debugsy-site:open-panel";
 
 /** Mounts the live panel on a phone or tablet (where it isn't part of the page until asked). */

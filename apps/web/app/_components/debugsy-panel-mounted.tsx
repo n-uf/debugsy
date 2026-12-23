@@ -78,7 +78,7 @@ function subscribeDesktop(onChange: () => void): () => void {
   return () => mql.removeEventListener("change", onChange);
 }
 
-function DebugsyLookInner({ foldOnScroll }: { readonly foldOnScroll: boolean }): React.ReactElement {
+function FoldingPanel({ foldOnScroll }: { readonly foldOnScroll: boolean }): React.ReactElement {
   const folded = useFoldOnScroll(foldOnScroll);
   return (
     <DebugsyPanel key={folded ? "tray" : "open"} defaultVisible defaultDock={folded ? "pill" : "bottom"} />
@@ -90,7 +90,7 @@ function DebugsyLookInner({ foldOnScroll }: { readonly foldOnScroll: boolean }):
  * only when the reader asks (the "Open the live panel" button), so they pay nothing for it otherwise.
  * The server renders nothing here, so the first paint is the same for everyone.
  */
-export function DebugsyLookMounted(): React.ReactElement | null {
+export function DebugsyPanelMounted(): React.ReactElement | null {
   const isDesktop = useSyncExternalStore(
     subscribeDesktop,
     () => window.matchMedia(DESKTOP_VIEWPORT_QUERY).matches,
@@ -110,8 +110,8 @@ export function DebugsyLookMounted(): React.ReactElement | null {
     };
   }, []);
 
-  if (isDesktop) return <DebugsyLookInner foldOnScroll />;
+  if (isDesktop) return <FoldingPanel foldOnScroll />;
   // A fresh mount per request, so the panel opens again after the reader closed it.
-  if (openCount > 0) return <DebugsyLookInner key={openCount} foldOnScroll={false} />;
+  if (openCount > 0) return <FoldingPanel key={openCount} foldOnScroll={false} />;
   return null;
 }

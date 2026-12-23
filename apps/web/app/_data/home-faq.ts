@@ -16,19 +16,19 @@ export const HOME_FAQ: readonly HomeFaq[] = [
   },
   {
     q: "How do I add a debug panel to a React app?",
-    a: "Install the package with `npm i @n-uf/debugsy`, then mount `<DebugsyLook />` from a client component. That's the whole setup: no CSS import, no Tailwind and no bundler config. It needs React 19. Press ⌘+D (Ctrl+D) to show the panel and Esc to close it.",
+    a: "Install the package with `npm i @n-uf/debugsy`, then render `<DebugsyPanel />` from `@n-uf/debugsy/panel` once, in a Server or a client component. That's the whole setup: no CSS import, no Tailwind and no bundler config. It needs React 19. Press Alt+Shift+D (⌥⇧D on a Mac) to open or close the panel.",
   },
   {
     q: "How do I keep a React debug panel out of production?",
-    a: "Load it with a dynamic `import()` behind a development check. debugsy doesn't remove itself, and a static import leaves the panel in the build even when the check around `<DebugsyLook />` is false. Its console command, `window.debugsy`, is also left off in production builds. It makes no network requests and sends no telemetry.",
+    a: "With debugsy a plain import is enough: in a production build `<DebugsyPanel />` renders nothing and your bundler drops its code. The logging core stays, about 5 KB gzipped, and shows each logged value as a type label such as `‹string(12)›`. A bundler plugin with `prodMode: \"strip\"` takes the core out too.",
   },
   {
     q: "How can I see why a React component re-rendered?",
-    a: "Use `useWhyDidYouUpdate`. With Deps switched on, it compares the values you pass with the previous render and logs each key that changed, with its old and new value, and says \"same value\" when a new object equals the old one. `useRenderTracker` warns when a component reaches its render threshold. Neither stops renders.",
+    a: "Use `useWhyRendered`. With the `perf:renders` point on, it compares the values you pass with the previous commit and logs each key that changed, with its old and new value, and says `equal-recreated` when a new object equals the old one. `useRenderTracker` warns when a component renders too often. Neither stops renders.",
   },
   {
     q: "Does debugsy work with Next.js, Vite and Tailwind?",
-    a: "Yes. debugsy works in the Next.js App Router, in Vite and in other React 19 apps. It runs in the browser only, and the package is marked `\"use client\"` for you. The panel renders its own scoped stylesheet, so it looks the same in a Tailwind app and a plain one, and your app's CSS doesn't leak into it.",
+    a: "Yes. debugsy works in the Next.js App Router, in Vite and in other React 19 apps. You can mount the panel straight from a Server Component. It lives in a shadow root of its own, so it looks the same in a Tailwind app and a plain one, and your app's CSS doesn't leak into it.",
   },
 ];
 

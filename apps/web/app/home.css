@@ -163,7 +163,7 @@
 }
 
 /* ── keycaps that show their own state (panel-keys.tsx) ──
-   ⌘D latches: down while the panel shows, light on for the full panel. ⌘K and Esc dip when
+   ⌥⇧D latches: down while the panel shows, light on for the full panel. / and Esc dip when
    pressed and fade when they can't act. Only transforms, opacity and fill change. */
 .g-keys {
   display: flex;
