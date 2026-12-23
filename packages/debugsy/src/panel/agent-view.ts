@@ -86,17 +86,11 @@ function setLatch(killed: boolean): void {
   }
 }
 
-/** Locks agents out of this tab. Whatever becomes of the tools' own `kill`, the latch is set. */
+/** Locks agents out of this tab. The latch is set at once, whatever becomes of the tools' own `kill`. */
 export function killAgent(): void {
   const agent = slice();
-  let done = false;
-  try {
-    agent?.kill?.();
-    done = typeof agent?.kill === "function";
-  } catch {
-    // it broke halfway
-  }
-  if (!done) setLatch(true);
+  void attempt(() => agent?.kill?.());
+  setLatch(true);
   touch(currentStore());
 }
 

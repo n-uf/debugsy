@@ -15,7 +15,7 @@ import {
 } from "react";
 import { flushSync } from "react-dom";
 import { Key } from "./controls";
-import { anchoredScroll, indexAt, indexOfSeq, layoutRows, nearestIndex, ROW_HEIGHT, type RowLayout } from "./row-layout";
+import { anchoredScroll, indexAt, indexOfSeq, layoutRows, nearestIndex, pruneHeights, ROW_HEIGHT, type RowLayout } from "./row-layout";
 
 const OVERSCAN = 8;
 const NO_HEIGHTS: ReadonlyMap<number, number> = new Map();
@@ -52,14 +52,18 @@ export function VirtualList<T extends { readonly seq: number }>(props: VirtualLi
     setFollows(now.current.pinned);
   }, []);
 
-  /** Notes the rows whose height isn't the known one */
-  const measure = useCallback((): void => {
+  /**
+   * Notes the rows whose height isn't the known one, and forgets those before `oldest`: at a zoom where no row has the
+   * nominal height, every row that ever was in sight would stay noted
+   */
+  const measure = useCallback((oldest = -Infinity): void => {
     const rows = [...(scroller.current?.querySelectorAll<HTMLElement>("[data-seq]") ?? [])];
     const sizes = rows.map((row) => [Number(row.dataset.seq), row.getBoundingClientRect().height] as const);
     setHeights((old) => {
-      const off = sizes.filter(([seq, height]) => height > 0 && Math.abs((old.get(seq) ?? ROW_HEIGHT) - height) > 0.05);
-      if (off.length === 0) return old;
-      const next = new Map(old);
+      const kept = pruneHeights(old, oldest);
+      const off = sizes.filter(([seq, height]) => height > 0 && Math.abs((kept.get(seq) ?? ROW_HEIGHT) - height) > 0.05);
+      if (off.length === 0) return kept;
+      const next = new Map(kept);
       for (const [seq, height] of off) {
         if (Math.abs(height - ROW_HEIGHT) > 0.05) next.set(seq, height);
         else next.delete(seq);
@@ -69,7 +73,7 @@ export function VirtualList<T extends { readonly seq: number }>(props: VirtualLi
   }, []);
 
   // Before the browser paints: first the heights, and with a new layout the position that keeps the rows in place
-  useLayoutEffect(measure);
+  useLayoutEffect(() => measure(items[0]?.seq ?? Infinity));
   useLayoutEffect(() => {
     const el = scroller.current;
     if (!el) return;

@@ -1,7 +1,7 @@
 /** `<debugsy-host>`: the one element debugsy adds to the page, and the shadow root the panel lives in. */
 import { PANEL_CSS } from "./styles";
 
-export const HOST_TAG = "debugsy-host";
+const HOST_TAG = "debugsy-host";
 const HEIGHT = "--debugsy-panel-h";
 
 export interface PanelHost {
@@ -73,6 +73,7 @@ export function createHost(nonce?: string): PanelHost {
   for (const type of contained) element.addEventListener(type, contain);
 
   const root = (): CSSStyleDeclaration => document.documentElement.style;
+  let removed = false;
   return {
     element,
     shadow,
@@ -86,10 +87,13 @@ export function createHost(nonce?: string): PanelHost {
       observer.observe(element, { attributes: true, attributeFilter: ["inert", "aria-hidden"] });
     },
     publishHeight(px) {
+      // The panel's root is unmounted later, when the height may be the next panel's
+      if (removed) return;
       if (px === null) root().removeProperty(HEIGHT);
       else root().setProperty(HEIGHT, `${Math.round(px)}px`);
     },
     remove() {
+      removed = true;
       observer.disconnect();
       root().removeProperty(HEIGHT);
       element.remove();
