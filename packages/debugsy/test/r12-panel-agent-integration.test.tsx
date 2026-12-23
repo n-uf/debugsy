@@ -108,6 +108,21 @@ describe("R12: what the human picks, the agent sees", () => {
     handToAgent(element);
     expect(await ask("react", { target: "picked" })).toEqual(picked);
   });
+
+  it("in the tree too, where a DebugsyProfiler takes no row and no depth", async () => {
+    enableAgent();
+    const Page = (): ReactNode => (
+      <DebugsyProfiler id="Page">
+        <Card title="Save" />
+      </DebugsyProfiler>
+    );
+    await act(async () => root.render(<Page />));
+    expect((await ask("react", { mode: "tree" })).items).toEqual([
+      { depth: 0, name: "Page" },
+      { depth: 1, name: "Card" },
+    ]);
+    expect((await ask("react", { mode: "tree", component: "MeasuredProfiler" })).items).toEqual([]);
+  });
 });
 
 describe("R12: the panel's KILL and Reconnect", () => {

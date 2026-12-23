@@ -3,7 +3,7 @@ import { now } from "../core/env";
 import { own, typeName } from "../core/read";
 import { cleanText, hidesValues } from "../core/snapshot";
 import type { DebugsyConfig } from "../core/types";
-import { discoverReactRoots } from "../react/fiber";
+import { discoverReactRoots, isInternal } from "../react/fiber";
 
 /** An outline is made on demand; a commit's walk runs inside the commit */
 const OUTLINE_MS = 8;
@@ -22,7 +22,8 @@ const objectAt = (object: object, key: string): object | null => {
 };
 
 const nameOf = (fiber: object): string => typeName(own(fiber, "type")) || typeName(own(fiber, "elementType")) || "Anonymous";
-const isComponent = (fiber: object): boolean => COMPONENT_TAGS.has(own(fiber, "tag") as number);
+/** A component of the app. `DebugsyProfiler`, debugsy's own in the app's tree, isn't one, as in `inspect`. */
+const isComponent = (fiber: object): boolean => COMPONENT_TAGS.has(own(fiber, "tag") as number) && !isInternal(fiber);
 
 export type ReactInspector = "devtools-hook" | "early-hook" | "dom-snapshot-only" | "unavailable";
 

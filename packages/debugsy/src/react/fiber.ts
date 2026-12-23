@@ -44,12 +44,14 @@ const INTERNAL_COMPONENT = Symbol.for("@n-uf/debugsy.internal.v2");
 /** Call it as `@__PURE__`: a bundler can then drop the component, which it can't with the symbol as a key in place */
 export const markInternal = <T extends object>(component: T): T => Object.assign(component, { [INTERNAL_COMPONENT]: true });
 
-/** Whether a Fiber holds a component of the app */
-function isComponent(fiber: object): boolean {
-  if (!COMPONENT_TAGS.has(own(fiber, "tag") as number)) return false;
+/** Whether a Fiber holds a component marked so */
+export function isInternal(fiber: object): boolean {
   const type = own(fiber, "type");
-  return typeof type !== "function" || own(type, INTERNAL_COMPONENT) !== true;
+  return typeof type === "function" && own(type, INTERNAL_COMPONENT) === true;
 }
+
+/** Whether a Fiber holds a component of the app */
+const isComponent = (fiber: object): boolean => COMPONENT_TAGS.has(own(fiber, "tag") as number) && !isInternal(fiber);
 
 /** A component's name, with `memo` and `forwardRef` taken off */
 const fiberName = (fiber: object): string =>
