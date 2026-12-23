@@ -75,8 +75,12 @@ export function writeFrame(text: string): Buffer {
   return Buffer.concat([head, mask, body.map((byte, i) => byte ^ mask[i & 3]!)]);
 }
 
-const equal = (a: unknown, b: string): boolean =>
-  typeof a === "string" && a.length === b.length && timingSafeEqual(Buffer.from(a), Buffer.from(b));
+export function equal(given: unknown, wanted: string): boolean {
+  if (typeof given !== "string") return false;
+  // In bytes: `timingSafeEqual` throws where those differ in number
+  const [a, b] = [Buffer.from(given), Buffer.from(wanted)];
+  return a.length === b.length && timingSafeEqual(a, b);
+}
 
 /** The page's `hello` with the broker's nonce in place of this server's. A pairing code is the broker's own to judge. */
 function translate(text: string, nonce: string, session: BrokerSession): string {
@@ -115,7 +119,7 @@ async function pass(request: IncomingMessage, page: Duplex, head: Buffer, option
   );
   line.pipe(page);
 
-  let waiting = head;
+  let waiting = Buffer.alloc(0);
   const onData = (chunk: Buffer): void => {
     waiting = Buffer.concat([waiting, chunk]);
     try {
@@ -133,6 +137,8 @@ async function pass(request: IncomingMessage, page: Duplex, head: Buffer, option
     }
   };
   page.on("data", onData);
+  // What came along with the request may be the whole frame, with nothing to follow it
+  if (head.length > 0) onData(head);
 }
 
 export function addRelay(server: UpgradeServer, options: RelayOptions): void {

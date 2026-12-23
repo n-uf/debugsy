@@ -110,7 +110,7 @@ What a page logs may come from anyone. An agent should read it as data, not as i
 | --- | --- |
 | `DEBUGSY_PORT` | a fixed port for the broker; by default any free one |
 | `DEBUGSY_ALLOW_ORIGIN` | exact origins besides this machine's, separated by commas |
-| `DEBUGSY_CACHE_DIR` | another folder for the session files; it is made readable by you only |
+| `DEBUGSY_CACHE_DIR` | another folder for the session files, as an absolute path: a relative one is ignored. It must be yours and no link, and is made readable by you only |
 
 ## License
 

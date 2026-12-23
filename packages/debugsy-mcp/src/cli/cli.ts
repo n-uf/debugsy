@@ -171,6 +171,8 @@ async function watch(
     try {
       await Promise.race([stopped, next()]);
     } catch (error) {
+      // What fails as it is stopped is no error. What fails later the race has taken, and nobody hears of it.
+      if (signal.aborted) return;
       // A reload takes the tab away for a moment. One that was never there is an error.
       if (bootEpoch === undefined || ++failures > MAX_FAILURES) throw error;
       await Promise.race([stopped, sleep(1000)]);

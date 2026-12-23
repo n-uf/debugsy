@@ -70,7 +70,8 @@ describe("R5: memory has a ceiling, and a reader knows what it missed", () => {
     expect(store.estimatedBytes).toBe([...store.events.values()].reduce((sum, e) => sum + JSON.stringify(e).length, 0));
     expect(store.nextSeq - store.oldestSeq).toBe(store.events.size);
     expect(store.evictedCount).toBe(20_000 - store.events.size);
-  });
+    // Some 650 MB go through, which can take a CI machine longer than the usual 5 s
+  }, 15_000);
 
   it("fits what it holds when the limits change", () => {
     const debugsy = createDebugsy();

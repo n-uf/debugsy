@@ -216,15 +216,26 @@ export async function startBroker(options: BrokerOptions = {}): Promise<Broker> 
     response.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-store" });
     response.write(":\n\n");
     const heartbeat = setInterval(() => response.write(":\n\n"), HEARTBEAT_MS);
+    /** At once, not when the socket is done: nothing may be written after the end, nor received after a refusal */
+    const leave = (): void => {
+      clearInterval(heartbeat);
+      // The name may be another stream's by the time this one's socket closes
+      if (channels.get(channel) === entry) channels.delete(channel);
+    };
     const { receive, end } = join({
       // JSON has no line breaks
-      send: (text) => response.write(`data: ${text}\n\n`),
-      close: (refused) => response.end(refused ? "event: refused\ndata: 4003\n\n" : undefined),
+      send: (text) => {
+        if (!response.writableEnded) response.write(`data: ${text}\n\n`);
+      },
+      close: (refused) => {
+        leave();
+        if (!response.writableEnded) response.end(refused ? "event: refused\ndata: 4003\n\n" : undefined);
+      },
     });
-    channels.set(channel, { receive });
+    const entry = { receive };
+    channels.set(channel, entry);
     response.on("close", () => {
-      clearInterval(heartbeat);
-      channels.delete(channel);
+      leave();
       end();
     });
   }
@@ -253,7 +264,8 @@ export async function startBroker(options: BrokerOptions = {}): Promise<Broker> 
     if (method === "debugsy_tabs") return listTabs(params);
     const { tabId, ...rest } = params;
     if (tabId !== undefined && typeof tabId !== "string") return failure(ERRORS.invalidParams, '"tabId" must be a string');
-    const waits = method === "debugsy_wait" ? Math.min(MAX_WAIT_MS, typeof rest.timeoutMs === "number" ? rest.timeoutMs : 5000) : 0;
+    const asked = typeof rest.timeoutMs === "number" ? rest.timeoutMs : 5000;
+    const waits = method === "debugsy_wait" ? Math.min(MAX_WAIT_MS, Math.max(0, asked)) : 0;
     return tabs.ask(tabId, method, rest, ANSWER_MS + waits);
   }
 
