@@ -1,0 +1,98 @@
+/** What the Renders and Errors views show: events gathered by component, and by source and message. */
+import type { ChangeRecord, DebugEvent, DebugValue, ErrorEvent } from "../core/types";
+
+/** A commit slower than one frame */
+export const SLOW_MS = 16;
+
+export interface RenderGroup {
+  readonly component: string;
+  commits: number;
+  /** Values that were made anew and came out equal: a `useMemo` would have saved them */
+  avoidable: number;
+  /** Warnings of `useWhyRendered` and `useRenderTracker`: too many, too fast */
+  alerts: number;
+  slow: number;
+  worst: { readonly actualMs: number; readonly baseMs: number } | null;
+  changes: readonly ChangeRecord[];
+  lastMessage: string;
+  lastSeq: number;
+}
+
+/** Most commits first */
+export function renderGroups(events: readonly DebugEvent[]): RenderGroup[] {
+  const groups = new Map<string, RenderGroup & { hooked: number; profiled: number }>();
+  for (const event of events) {
+    if (event.kind !== "render") continue;
+    let group = groups.get(event.component);
+    if (!group) {
+      group = {
+        component: event.component, commits: 0, hooked: 0, profiled: 0, avoidable: 0, alerts: 0, slow: 0,
+        worst: null, changes: [], lastMessage: "", lastSeq: 0,
+      };
+      groups.set(event.component, group);
+    }
+    group.lastSeq = event.seq;
+    group.lastMessage = event.message;
+    if (event.actualMs !== undefined) {
+      group.profiled++;
+      if (event.actualMs > SLOW_MS) group.slow++;
+      if (event.actualMs > (group.worst?.actualMs ?? -1)) group.worst = { actualMs: event.actualMs, baseMs: event.baseMs ?? 0 };
+    } else if (event.level === "warn") group.alerts++;
+    else {
+      group.hooked += event.commits ?? 1;
+      if (event.changes?.length) group.changes = event.changes;
+      group.avoidable += event.changes?.filter(({ verdict }) => verdict === "equal-recreated").length ?? 0;
+    }
+    // A component may be measured both ways, and that is the same commits twice
+    group.commits = Math.max(group.hooked, group.profiled);
+  }
+  return [...groups.values()].sort((a, b) => b.commits - a.commits || b.lastSeq - a.lastSeq);
+}
+
+export interface ErrorGroup {
+  readonly key: string;
+  readonly source: string;
+  readonly message: string;
+  readonly level: DebugEvent["level"];
+  readonly count: number;
+  readonly lastSeq: number;
+  readonly lastTs: number;
+  readonly point: string;
+  readonly componentStack?: string;
+  readonly ownerStack?: string;
+  readonly breadcrumbs: NonNullable<ErrorEvent["breadcrumbs"]>;
+  readonly data?: DebugValue;
+}
+
+const PROBLEMS = new Set<DebugEvent["level"]>(["warn", "error", "critical"]);
+
+export const isProblem = (event: DebugEvent): boolean =>
+  event.kind === "error" || (event.kind !== "render" && PROBLEMS.has(event.level));
+
+/** Latest first. What the app logged as a warning or worse counts too, with its point as the source. */
+export function errorGroups(events: readonly DebugEvent[]): ErrorGroup[] {
+  const groups = new Map<string, ErrorGroup>();
+  for (const event of events) {
+    if (!isProblem(event)) continue;
+    const error = event.kind === "error" ? event : undefined;
+    const source = error?.source ?? event.point;
+    const key = `${source}|${event.message}`;
+    const before = groups.get(key);
+    groups.set(key, {
+      key,
+      source,
+      message: event.message,
+      level: event.level,
+      // React's reports carry their own running count, which outlives eviction
+      count: error?.count ?? (before?.count ?? 0) + 1,
+      lastSeq: event.seq,
+      lastTs: event.ts,
+      point: event.point,
+      componentStack: error?.componentStack ?? before?.componentStack,
+      ownerStack: error?.ownerStack ?? before?.ownerStack,
+      breadcrumbs: (error?.breadcrumbs ?? before?.breadcrumbs ?? []).slice(-5),
+      data: event.data ?? before?.data,
+    });
+  }
+  return [...groups.values()].sort((a, b) => b.lastSeq - a.lastSeq);
+}
