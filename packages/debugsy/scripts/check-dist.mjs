@@ -16,7 +16,9 @@
 // - Node can import both entries, they share one dsy (one state), it can
 //   server-render <DebugsyLook />, and the react18-json-view interop in
 //   src/ui/ui-blocks/log-entry/formatters/json-view.ts still finds the
-//   component under Node's own ESM loader.
+//   component under Node's own ESM loader;
+// - logging works in Node with no window (a server render): dsy.log stores an
+//   entry without throwing, and the root exports the hooks.
 // Exits 1 with a list of problems.
 
 import { existsSync, readdirSync, readFileSync } from "node:fs";
@@ -156,6 +158,16 @@ if (problems.length === 0) {
     // One state: the panel (root) shows what code logged through the core
     if (core.dsy !== lib.dsy) problems.push("core.js and index.js: two copies of dsy (two states)");
     if (core.registerModule !== lib.registerModule) problems.push("core.js and index.js: two module registries");
+    // Logging without a window. The point is registered and on, or log() would return before it does anything
+    if (typeof window !== "undefined") problems.push("Node check: a window exists, so this is no server check");
+    if (typeof lib.useWhyDidYouUpdate !== "function") problems.push("index.js: no useWhyDidYouUpdate");
+    const point = { label: "Node check", emoji: "🧪", description: "scripts/check-dist.mjs" };
+    core.registerModule("node-check", { ...point, points: { "node-check": point } });
+    core.dsy.enable("node-check");
+    core.dsy.log("node-check", "logged in Node", { ok: true });
+    if (!core.dsy.getLogs().some((entry) => entry.point === "node-check" && entry.data?.ok === true)) {
+      problems.push("core.js: dsy.log stored nothing in Node");
+    }
     const html = renderToString(createElement(lib.DebugsyLook, { initialVisible: true, initialIsCompact: false }));
     if (!html.includes("dbg-window")) problems.push("server render: no .dbg-window in the HTML");
     const jv = await import("react18-json-view");
@@ -175,4 +187,4 @@ if (problems.length > 0) {
   console.error(`dist check failed:\n- ${problems.join("\n- ")}`);
   process.exit(1);
 }
-console.log("dist check: use client, NODE_ENV kept, no CSS or private imports, core without the panel, production without the agent tools, one shared state, types, Node import and server render ok");
+console.log("dist check: use client, NODE_ENV kept, no CSS or private imports, core without the panel, production without the agent tools, one shared state, types, Node import, logging and server render ok");
