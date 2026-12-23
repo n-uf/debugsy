@@ -5,6 +5,7 @@
 import { revealsValues } from "../core/env";
 import { currentStore, touch } from "../core/store";
 import type { AgentStateSlice } from "../core/types";
+import { installEarlyReactHook } from "../react/fiber";
 import { showBadge } from "./badge";
 import { connectBridge, isLoopback } from "./bridge";
 import { answerDevToolsMcp } from "./devtools-mcp";
@@ -97,6 +98,8 @@ function start(options: AgentOptions, owner: object): void {
   slice.connected = false;
   slice.kill = kill;
   update();
+  // React looks for the hook once, as it loads: by the time an agent asks for a watch it would be too late
+  if (permission === "control") installEarlyReactHook();
   if (options.enableDevToolsMcpAdapter) answerDevToolsMcp(kernel, end.signal);
   if (options.headlessBadge !== false && !navigator.webdriver) showBadge(permission, kill, end.signal);
   connectBridge({ s, slice, ended: end.signal, call: (method, params) => answer(context, method, params), onChange: () => touch(s) }, options);

@@ -2,10 +2,11 @@
  * What an agent with `control` may change, which is only what debugsy looks at: points, watches with an end, and
  * the render highlight. All of it is kept apart from the human's own settings, so that it can be taken back.
  */
-import { diffRecords } from "../core/verdict";
+import { descriptor } from "../core/read";
 import { cleanText } from "../core/snapshot";
 import { emit, saveSettings, setEnabled } from "../core/store";
-import type { ChangeRecord, DebugsyStore } from "../core/types";
+import type { ChangeRecord, ChangeVerdict, DebugsyStore } from "../core/types";
+import { computeChangeVerdict, diffRecords } from "../core/verdict";
 import { installEarlyReactHook } from "../react/fiber";
 import { flash, highlightRenders } from "../react/highlight";
 import { reactStore } from "../react/state";
@@ -26,6 +27,17 @@ const copy = ({ mode, patterns, excluded }: Activation): Activation => ({
 
 const same = (a: Activation, b: Activation): boolean =>
   JSON.stringify([a.mode, [...a.patterns], [...a.excluded]]) === JSON.stringify([b.mode, [...b.patterns], [...b.excluded]]);
+
+/** Which props changed, and how, without a copy of any value */
+function verdictsOf(before: object, after: object): Map<string, ChangeVerdict> {
+  const verdicts = new Map<string, ChangeVerdict>();
+  for (const key of new Set([...Object.keys(before), ...Object.keys(after)])) {
+    const [from, to] = [descriptor(before, key), descriptor(after, key)];
+    const verdict = !from ? "added" : !to ? "removed" : computeChangeVerdict(from.value, to.value);
+    if (verdict) verdicts.set(key, verdict);
+  }
+  return verdicts;
+}
 
 export interface Changes {
   readonly enable: readonly string[];
@@ -85,7 +97,15 @@ export function createOverrides(s: DebugsyStore, onChange: () => void): Override
 
   // Watches
 
-  const pending = new Map<string, { component: string; mounted: boolean; commits: number; changes: Map<string, ChangeRecord> }>();
+  interface Joined {
+    readonly component: string;
+    readonly mounted: boolean;
+    commits: number;
+    /** The props whose values were copied, by their raw names */
+    readonly keys: Set<string>;
+    readonly changes: Map<string, ChangeRecord>;
+  }
+  const pending = new Map<string, Joined>();
   let timer: ReturnType<typeof setTimeout> | undefined;
 
   const report = (): void => {
@@ -112,11 +132,17 @@ export function createOverrides(s: DebugsyStore, onChange: () => void): Override
   const onCommit = (root: object): void =>
     renderedIn(root, watches, ({ name, mounted, before, after, fiber }) => {
       const component = cleanText(name, s.config);
-      const id = `${name}|${mounted}`;
-      const joined = pending.get(id) ?? { component, mounted, commits: 0, changes: new Map<string, ChangeRecord>() };
+      const verdicts = mounted ? new Map<string, ChangeVerdict>() : verdictsOf(before, after);
+      // Instances with a new value and those without go apart, or one would hide that the other ran in vain
+      const isNeeded = [...verdicts.values()].some((verdict) => verdict !== "equal-recreated" && verdict !== "fn-recreated");
+      const id = `${name}|${mounted}|${isNeeded}`;
+      const joined = pending.get(id) ?? { component, mounted, commits: 0, keys: new Set<string>(), changes: new Map<string, ChangeRecord>() };
       joined.commits++;
-      // One instance's props speak for the rest: copying every one's would slow the commit down
-      if (!mounted && joined.commits === 1) for (const change of diffRecords(before, after, s.config)) joined.changes.set(change.key, change);
+      // The values are copied once per prop: every instance's would slow the commit down
+      if ([...verdicts.keys()].some((key) => !joined.keys.has(key))) {
+        for (const change of diffRecords(before, after, s.config)) if (!joined.changes.has(change.key)) joined.changes.set(change.key, change);
+        for (const key of verdicts.keys()) joined.keys.add(key);
+      }
       pending.set(id, joined);
       timer ??= setTimeout(report, JOIN_MS);
       const element = highlightBefore === undefined ? null : elementOf(fiber);
