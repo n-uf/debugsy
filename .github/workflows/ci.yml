@@ -22,7 +22,8 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
       # Catch here what release.yml would refuse after the merge: the two
-      # packages always have one version, and a PR that changes it is a release.
+      # packages always have one version, and a PR that changes it is a release
+      # (YY.M.R) or a prerelease (YY.M.R-next.N).
       - name: Check release version (PR only)
         if: github.event_name == 'pull_request'
         shell: bash
@@ -49,13 +50,25 @@ jobs:
             exit 0
           fi
           echo "Version: $base -> $version"
-          if ! grep -qE '^[0-9]{2}\.([1-9]|1[0-2])\.[0-9]+$' <<< "$version"; then
-            echo "::error::$version is not a calendar version (YY.M.R)"
+          if ! grep -qE '^[0-9]{2}\.([1-9]|1[0-2])\.[0-9]+(-next\.(0|[1-9][0-9]*))?$' <<< "$version"; then
+            echo "::error::$version is not a calendar version (YY.M.R or YY.M.R-next.N)"
             exit 1
           fi
-          month=$(date -u '+%y.%-m')
-          if [ "${version%.*}" != "$month" ]; then
-            echo "::error::$version is not a version of this month ($month, UTC); run pnpm version:bump"
+          # A stable version is of this month (UTC); a prerelease may also be of
+          # the next. Same check as in release.yml. 10#: 08 and 09 aren't octal.
+          y=$((10#$(date -u '+%y')))
+          m=$((10#$(date -u '+%m')))
+          month="${y}.${m}"
+          if [ "$m" -eq 12 ]; then next_month="$((y + 1)).1"; else next_month="${y}.$((m + 1))"; fi
+          base_ver="${version%%-*}"
+          ver_ym="${base_ver%.*}"
+          if [[ "$version" != *-next.* ]]; then
+            if [ "$ver_ym" != "$month" ]; then
+              echo "::error::$version is not a version of this month ($month, UTC); run pnpm version:bump"
+              exit 1
+            fi
+          elif [ "$ver_ym" != "$month" ] && [ "$ver_ym" != "$next_month" ]; then
+            echo "::error::$version is not a prerelease of this month or the next ($month or $next_month, UTC); run pnpm version:bump --prerelease"
             exit 1
           fi
           if ! grep -qE "^## ${version//./[.]}([[:space:]]|\$)" packages/debugsy/CHANGELOG.md; then

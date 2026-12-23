@@ -9,6 +9,10 @@ name: Release
 # registry on its own: a run publishes only what is missing, so re-runs are
 # safe, and a push whose version is everywhere already only deploys the site.
 #
+# A prerelease (YY.M.R-next.N, `pnpm version:bump --prerelease`) goes the same
+# way, but under the dist-tag `next`: `latest` stays on the last stable version
+# on both registries, and finfactory/pdf-n-uf is not notified.
+#
 # Two jobs, both on the commit that started the run (github.sha), so what is
 # published and tagged is what was checked. `verify` is read-only: it checks
 # the packages, packs a tarball of each with pnpm (which applies publishConfig:
@@ -25,8 +29,8 @@ name: Release
 # version came out before the two were released together: the run refuses it,
 # since the pair would be two different releases under one number.
 #
-# A new version must carry the current UTC year and month and have a
-# CHANGELOG heading. A push that publishes nothing never tags; if only the
+# A new version must carry the current UTC year and month (a prerelease: that
+# or the next month) and have a CHANGELOG heading. A push that publishes nothing never tags; if only the
 # tag step failed, push the tag by hand.
 #
 # Credentials:
@@ -81,8 +85,8 @@ jobs:
             echo "::error::@n-uf/debugsy is $version but @n-uf/debugsy-mcp is $mcp; they are released together"
             exit 1
           fi
-          if ! grep -qE '^[0-9]{2}\.([1-9]|1[0-2])\.[0-9]+$' <<< "$version"; then
-            echo "::error::$version is not a calendar version (YY.M.R)"
+          if ! grep -qE '^[0-9]{2}\.([1-9]|1[0-2])\.[0-9]+(-next\.(0|[1-9][0-9]*))?$' <<< "$version"; then
+            echo "::error::$version is not a calendar version (YY.M.R or YY.M.R-next.N)"
             exit 1
           fi
 
@@ -173,11 +177,21 @@ jobs:
             echo "::error::@n-uf/debugsy is $version but @n-uf/debugsy-mcp is $mcp; they are released together"
             exit 1
           fi
-          if ! grep -qE '^[0-9]{2}\.([1-9]|1[0-2])\.[0-9]+$' <<< "$version"; then
-            echo "::error::$version is not a calendar version (YY.M.R)"
+          if ! grep -qE '^[0-9]{2}\.([1-9]|1[0-2])\.[0-9]+(-next\.(0|[1-9][0-9]*))?$' <<< "$version"; then
+            echo "::error::$version is not a calendar version (YY.M.R or YY.M.R-next.N)"
             exit 1
           fi
-          echo "version=$version" >> "$GITHUB_OUTPUT"
+          is_prerelease=false
+          dist_tag=latest
+          if [[ "$version" == *-next.* ]]; then
+            is_prerelease=true
+            dist_tag=next
+          fi
+          {
+            echo "version=$version"
+            echo "is_prerelease=$is_prerelease"
+            echo "dist_tag=$dist_tag"
+          } >> "$GITHUB_OUTPUT"
 
           # is_new <package> <registry>: sets new=true when the version isn't there yet
           is_new() {
@@ -213,13 +227,26 @@ jobs:
             release=true
           fi
 
-          # New everywhere: the version must be this month's. Not checked when
-          # some of it is out (finishing a release begun last month) or all of
-          # it is (a push that releases nothing).
-          month=$(date -u '+%y.%-m')
-          if [ "$debugsy_npm$debugsy_gh$mcp_npm$mcp_gh" = truetruetruetrue ] && [ "${version%.*}" != "$month" ]; then
-            echo "::error::$version is not a version of this month ($month, UTC); run pnpm version:bump"
-            exit 1
+          # New everywhere: the version must be this month's, or for a prerelease
+          # this or the next month's (as in ci.yml). Not checked when some of it
+          # is out (finishing a release begun last month) or all of it is (a
+          # push that releases nothing). 10#: 08 and 09 aren't octal.
+          y=$((10#$(date -u '+%y')))
+          m=$((10#$(date -u '+%m')))
+          month="${y}.${m}"
+          if [ "$m" -eq 12 ]; then next_month="$((y + 1)).1"; else next_month="${y}.$((m + 1))"; fi
+          base_ver="${version%%-*}"
+          ver_ym="${base_ver%.*}"
+          if [ "$debugsy_npm$debugsy_gh$mcp_npm$mcp_gh" = truetruetruetrue ]; then
+            if [[ "$version" != *-next.* ]]; then
+              if [ "$ver_ym" != "$month" ]; then
+                echo "::error::$version is not a version of this month ($month, UTC); run pnpm version:bump"
+                exit 1
+              fi
+            elif [ "$ver_ym" != "$month" ] && [ "$ver_ym" != "$next_month" ]; then
+              echo "::error::$version is not a prerelease of this month or the next ($month or $next_month, UTC); run pnpm version:bump --prerelease"
+              exit 1
+            fi
           fi
           if [ "$release" = true ] && ! grep -qE "^## ${version//./[.]}([[:space:]]|\$)" packages/debugsy/CHANGELOG.md; then
             echo "::error::packages/debugsy/CHANGELOG.md has no \"## $version\" heading"
@@ -297,10 +324,12 @@ jobs:
       # npmjs first (see the header). debugsy-mcp goes first on both registries;
       # the Version step relies on it. No token: npm uses this job's OIDC
       # identity; --userconfig /dev/null keeps setup-node's GitHub Packages
-      # config (and its token variable) out.
+      # config (and its token variable) out. On both registries a prerelease
+      # goes to `next` only; a stable version, without --tag, moves `latest`.
       - name: Publish to npmjs (trusted publishing)
         if: steps.version.outputs.any_npm == 'true'
         env:
+          DIST_TAG: ${{ steps.version.outputs.dist_tag }}
           DEBUGSY_NEW: ${{ steps.version.outputs.debugsy_npm }}
           DEBUGSY_TARBALL: ${{ steps.package.outputs.debugsy }}
           MCP_NEW: ${{ steps.version.outputs.mcp_npm }}
@@ -309,8 +338,10 @@ jobs:
           # refused trusted publish shows a bare ENEEDAUTH
           NPM_CONFIG_LOGLEVEL: verbose
         run: |
+          tag=()
+          if [ "$DIST_TAG" = next ]; then tag=(--tag "$DIST_TAG"); fi
           publish() {
-            npm publish "$1" --userconfig /dev/null --access public \
+            npm publish "$1" "${tag[@]}" --userconfig /dev/null --access public \
               --registry "$NPMJS" --@n-uf:registry="$NPMJS"
           }
           if [ "$MCP_NEW" = true ]; then publish "$MCP_TARBALL"; fi
@@ -320,6 +351,7 @@ jobs:
         if: steps.version.outputs.debugsy_gh == 'true' || steps.version.outputs.mcp_gh == 'true'
         env:
           NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          DIST_TAG: ${{ steps.version.outputs.dist_tag }}
           DEBUGSY_NEW: ${{ steps.version.outputs.debugsy_gh }}
           DEBUGSY_TARBALL: ${{ steps.package.outputs.debugsy }}
           MCP_NEW: ${{ steps.version.outputs.mcp_gh }}
@@ -327,8 +359,10 @@ jobs:
           # npm 11 tries OIDC on every publish; GitHub Packages uses the token
           ACTIONS_ID_TOKEN_REQUEST_URL: ""
         run: |
+          tag=()
+          if [ "$DIST_TAG" = next ]; then tag=(--tag "$DIST_TAG"); fi
           publish() {
-            npm publish "$1" --registry "$GHPKG" --@n-uf:registry="$GHPKG"
+            npm publish "$1" "${tag[@]}" --registry "$GHPKG" --@n-uf:registry="$GHPKG"
           }
           if [ "$MCP_NEW" = true ]; then publish "$MCP_TARBALL"; fi
           if [ "$DEBUGSY_NEW" = true ]; then publish "$DEBUGSY_TARBALL"; fi
@@ -341,10 +375,11 @@ jobs:
           git tag "v$VERSION"
           git push origin "v$VERSION"
 
-      # Once per version: when this run creates its tag. A failed notice
-      # doesn't fail the release (send it by hand if it fails).
+      # Once per stable version, never for a prerelease: when this run creates
+      # its tag. A failed notice doesn't fail the release (send it by hand if
+      # it fails).
       - name: Notify pdf-n-uf (lib-released)
-        if: steps.version.outputs.release == 'true' && steps.version.outputs.tagged == 'false'
+        if: steps.version.outputs.release == 'true' && steps.version.outputs.tagged == 'false' && steps.version.outputs.is_prerelease == 'false'
         continue-on-error: true
         env:
           VERSION: ${{ steps.version.outputs.version }}
