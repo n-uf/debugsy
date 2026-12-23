@@ -172,11 +172,19 @@ passes values that change on every render keeps itself rendering, once per
 
 The rule: only a dynamic `import()` behind the development check keeps the
 panel's code out of a production build. The package has side effects, so a
-static import stays in the bundle even when the JSX around it is dead code. In
+static import stays in the build even when the JSX around it is dead code. In
 gzip, measured on 26.12.0 over the same app without debugsy, `<DebugsyLook />`
-behind a check but statically imported adds 31 to 57 KB in Vite and in Next.js
-(Turbopack and webpack). Don't write `import.meta.env.DEV && <DebugsyLook />`
-or `process.env.NODE_ENV === "development" && <DebugsyLook />` on a static
+behind a check but statically imported costs:
+
+- Vite: about 31 KB more for visitors to download.
+- Next.js 16.5.1 with Turbopack: about 57 KB more on the page.
+- Next.js 16.5.1 with webpack, imported in a Server Component: the panel goes
+  to a chunk the page never requests, so visitors download 0 bytes of it, but
+  the build output still grows by about 62 KB. A `"use client"` file that
+  imports it does send it to visitors.
+
+Don't write `import.meta.env.DEV && <DebugsyLook />` or
+`process.env.NODE_ENV === "development" && <DebugsyLook />` on a static
 import.
 
 Vite: load it lazily. This adds 18 bytes gzip to the production build.
@@ -273,8 +281,12 @@ Turbopack builds, while webpack only warns and then fails at prerender. Types
 need no stub.
 
 `useWhyDidYouUpdate` logs wherever the `dependencies` point is on, production
-builds included. The highlight and its labels, warning capture and the agent
-tools are development only.
+builds included, and anyone can turn the point on for a live page by adding
+`?debug=dependencies` to its address. So in a production build its lines name
+the changed props and their verdicts, and show values only as type labels
+(`‹string›`, `‹number›`, `‹object›`, `‹array of 2›`). What your app logs
+itself with `dsy` shows in full, so don't log secrets. The highlight and its
+labels, warning capture and the agent tools are development only.
 
 ## Warnings from the first render
 
@@ -335,6 +347,33 @@ export default preview;
 
 The panel closes when you switch stories.
 
+No lines about renders appear until the `dependencies` point is on: click
+Deps in the panel, or add `&debug=dependencies` to the address of the preview
+iframe (the manager's address doesn't pass it on). The first render after you
+switch it on is the baseline, so there is nothing to compare it with yet.
+
+A docs page renders several stories, and this decorator puts one panel in
+each story's block. To have the panel only in the story view, check
+`viewMode`:
+
+```tsx
+(Story, context) => (
+  <>
+    <Story />
+    {context.viewMode === "story" && <DebugsyLook />}
+  </>
+),
+```
+
+`storybook build` ships the panel like any other production build. To leave it
+out with the [stub alias](#keeping-it-out-of-production), the stub must also
+export what the preview imports:
+
+```ts
+export const captureReactWarnings = (_on?: boolean) => {};
+export const DebugsyLook = () => null;
+```
+
 ## Next to React Developer Tools
 
 Tested with the extension 8.0.0 (in Chrome for Testing 159, with React
@@ -378,7 +417,9 @@ There is no server and no network: the page answers when the client asks.
 **What an agent reads goes to its model: messages, logged data and the
 values passed to `useWhyDidYouUpdate`. Long values are cut, but nothing is
 redacted, so don't log secrets on a page you expose.**
-`exposeToAgents(false)` switches the tools off.
+`exposeToAgents(false)` switches the tools off. It does not hide the log from
+an agent that controls the browser: Chrome DevTools MCP reads console lines in
+full (`get_console_message`) and can run scripts in the page.
 
 Licence: PolyForm Perimeter 1.0.1 (source-available). Third-party notices:
 THIRD_PARTY_NOTICES.md.
