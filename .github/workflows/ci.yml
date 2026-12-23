@@ -21,9 +21,9 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
-      # A PR that changes the version is a release: catch here what release.yml
-      # would refuse after the merge.
-      - name: Check release version bump (PR only)
+      # Catch here what release.yml would refuse after the merge: the two
+      # packages always have one version, and a PR that changes it is a release.
+      - name: Check release version (PR only)
         if: github.event_name == 'pull_request'
         shell: bash
         env:
@@ -33,6 +33,11 @@ jobs:
           # base branch's tip: that moves while the PR is open.
           git fetch --no-tags --depth=1 origin "$BASE_SHA"
           version=$(jq -r .version packages/debugsy/package.json)
+          mcp=$(jq -r .version packages/debugsy-mcp/package.json)
+          if [ "$version" != "$mcp" ]; then
+            echo "::error::@n-uf/debugsy is $version but @n-uf/debugsy-mcp is $mcp; they are released together (pnpm version:bump sets both)"
+            exit 1
+          fi
           base=$(git show "$BASE_SHA:packages/debugsy/package.json" | jq -r .version)
           if [ "$version" = "$base" ]; then
             echo "Version unchanged ($version)."
