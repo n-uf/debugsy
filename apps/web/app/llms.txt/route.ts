@@ -20,7 +20,7 @@ export function GET(): Response {
     "- Production: a plain import is enough. `<DebugsyPanel />`, the hooks and `enableAgent()` do nothing in a production build, and bundlers drop their code; the core stays, about 5 KB gzipped, unless a plugin (`@n-uf/debugsy/vite`, `/next` or `/webpack`) has `prodMode: \"strip\"`. `@n-uf/debugsy/panel/live` is the panel in every build.",
     "- Privacy: what looks like a secret, by its key or its pattern, is redacted in every environment. Values show in development and test only. With any other `NODE_ENV`, or none, every logged value becomes a type label such as `‹string(12)›`; message text stays readable.",
     "- Coding agents: `enableAgent()` from `@n-uf/debugsy/agent` lets an agent on the same machine read the log, in development and test only. `@n-uf/debugsy-mcp` is the MCP server, command line and Playwright fixture for it: `claude mcp add debugsy -- npx -y @n-uf/debugsy-mcp`. Reading is the default; `mode: \"control\"` also lets the agent change what is logged, never the app. The page shows a KILL button while an agent may look.",
-    '- In 26.12.x and older the panel was `<DebugsyLook />`, the hook `useWhyDidYouUpdate`, and the logging entry `@n-uf/debugsy/core`. v2 has none of them; see the migration notes: https://github.com/n-uf/debugsy#migrating-from-v1',
+    '- In 26.12.1 and older the panel was `<DebugsyLook />`, the hook `useWhyDidYouUpdate`, and the logging entry `@n-uf/debugsy/core`. v2 has none of them; see the migration notes: https://github.com/n-uf/debugsy#migrating-from-v1',
     `- Licence: ${LICENSE_NAME}, source-available. Source: ${REPO_URL}`,
     "",
     "## Pages",

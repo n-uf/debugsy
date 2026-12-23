@@ -5,6 +5,9 @@ import { CopyCommand } from "./copy-command";
 import { OpenPanelButton } from "./open-panel-button";
 import { PanelKeys } from "./panel-keys";
 
+const HIDDEN_VALUES_NOTE =
+  "Values are hidden here, as in any production build. In development you see them.";
+
 /**
  * The hero's terminal (sketch T2, approved 2026-11-07): the install line, the links into the use
  * cases and articles as its menu (the first one highlighted in grey), and the live panel's keys on
@@ -60,17 +63,14 @@ export function HeroTerminal({
                 ▲
               </span>
             </OpenPanelButton>
+            <p className="g-term-open-note">{HIDDEN_VALUES_NOTE}</p>
           </li>
         </ul>
       </div>
       <div className="g-term-kb">
-        <div className="g-term-kb-copy">
-          <span className="g-term-kb-lbl">The panel below is live</span>
-          <span className="g-term-kb-note">
-            Values are hidden here, as in any production build. In development you see them.
-          </span>
-        </div>
+        <span className="g-term-kb-lbl">The panel below is live</span>
         <PanelKeys />
+        <p className="g-term-kb-note">{HIDDEN_VALUES_NOTE}</p>
       </div>
     </div>
   );

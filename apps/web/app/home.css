@@ -146,10 +146,16 @@
 .g-term-open {
   display: none;
 }
+.g-term-open-note {
+  margin: 4px 10px 2px;
+  font: 400 12px/1.4 var(--g-sans);
+  color: #9a9a9a;
+}
 .g-term-kb {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 14px;
+  gap: 8px 14px;
   padding: 12px 16px 14px;
   border-top: 1px solid #1d1d1d;
 }
@@ -161,16 +167,11 @@
   text-transform: uppercase;
   color: #8a8a8a;
 }
-.g-term-kb-copy {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  min-width: 0;
-}
 .g-term-kb-note {
-  font: 400 11.5px/1.4 var(--g-sans, system-ui, sans-serif);
+  flex-basis: 100%;
+  margin: 0;
+  font: 400 11.5px/1.4 var(--g-sans);
   color: #9a9a9a;
-  max-width: 34ch;
 }
 
 /* ── keycaps that show their own state (panel-keys.tsx) ──
@@ -590,7 +591,8 @@
   .g-kicker,
   .g-term-cm,
   .g-term-h,
-  .g-term-ret {
+  .g-term-ret,
+  .g-term-open-note {
     font-size: 14px;
   }
   .g-term {
