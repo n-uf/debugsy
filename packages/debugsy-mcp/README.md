@@ -98,7 +98,7 @@ It talks to the page directly, so it needs `enableAgent()` and no broker. A test
 - A page proves itself in its first message, with a nonce of 256 bits or the pairing code. Agents have a token of their
   own, which no page gets. Both are new with every start.
 - They are in a file only you can read, in your cache folder (`~/.cache/debugsy/sessions`), never in your project.
-- Secrets are redacted when they are logged, in development too. An agent can't run code in the page, change its state, or
+- What looks like a secret (by key name or pattern) is redacted when it is logged, in development too. An agent can't run code in the page, change its state, or
   read its cookies or storage.
 - While an agent may look, the page says so. One click on **KILL** cuts it off in that tab until you reconnect it.
 

@@ -31,9 +31,9 @@ export const CAPABILITIES: readonly Capability[] = [
   },
   {
     num: "03",
-    title: "Values re-created every render",
+    title: "A log your coding agent can read",
     summary:
-      "A function or object made anew on every render shows up as fn-recreated or equal-recreated. When a component keeps committing changes in a short time, a warning says that it churns.",
+      "With enableAgent() in development, Claude Code, Codex or Cursor can read the log, the errors and why a component rendered, through @n-uf/debugsy-mcp. Reading is the default, and a KILL button on the page cuts the agent off.",
   },
   {
     num: "04",
@@ -51,6 +51,6 @@ export const CAPABILITIES: readonly Capability[] = [
     num: "06",
     title: "No telemetry",
     summary:
-      "Nothing is sent to us or anyone else; settings stay in localStorage. A coding agent on your own machine can read the log only once your app calls enableAgent(), in development.",
+      "debugsy sends no telemetry, and its settings stay in localStorage. A coding agent on your own machine can read the log only once your app calls enableAgent(), in development.",
   },
 ];

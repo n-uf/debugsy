@@ -161,6 +161,17 @@
   text-transform: uppercase;
   color: #8a8a8a;
 }
+.g-term-kb-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+.g-term-kb-note {
+  font: 400 11.5px/1.4 var(--g-sans, system-ui, sans-serif);
+  color: #9a9a9a;
+  max-width: 34ch;
+}
 
 /* ── keycaps that show their own state (panel-keys.tsx) ──
    ⌥⇧D latches: down while the panel shows, light on for the full panel. / and Esc dip when

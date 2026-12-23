@@ -122,7 +122,7 @@ a `KILL` button that cuts it off in that tab.
   logged, in development too.
 - **Values, outside development and test.** With any other `NODE_ENV`, staging
   and an unset one included, a value is stored as its type and size only, also
-  the data you pass to `dsy.log`. Message text stays readable, with secrets
+  the data you pass to `dsy.log`. Message text stays readable, with anything that looks like a secret
   redacted.
 
 debugsy sends no telemetry. The library makes no network requests; with an agent

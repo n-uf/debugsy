@@ -56,7 +56,7 @@ const STRUCTURED_DATA = {
         "Which values changed between renders (useWhyRendered)",
         "Render and mount count warnings (useRenderTracker)",
         "One ordered, virtualised log inside the page",
-        "Secrets redacted in every environment",
+        "Redacts what looks like a secret, in every environment",
         "No telemetry",
       ],
     },
