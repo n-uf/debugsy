@@ -104,7 +104,8 @@ export function Chassis({ hostRef, publishHeight }: ChassisProps): ReactElement 
     find.current?.focus();
   });
 
-  const points = useMemo(() => pointsOn(pointGroups(live)), [live]);
+  const groups = useMemo(() => pointGroups(live), [live]);
+  const points = pointsOn(groups);
   const status = [
     "debugsy",
     `${points} points`,
@@ -162,7 +163,7 @@ export function Chassis({ hostRef, publishHeight }: ChassisProps): ReactElement 
             ) : null}
             <div ref={control} className="dbg-control">
               {strip ? <DepsStrip events={live.events} leaving={stripLeaving} /> : null}
-              <Tray status={isFull ? status.join(" · ") : null} />
+              <Tray groups={groups} status={isFull ? status.join(" · ") : null} />
             </div>
           </>
         )}

@@ -56,12 +56,13 @@ export const auth = defineModule("auth", {
 auth.session.warn("expired", { ttlSeconds: 0 }, { tags: ["sso"] });
 ```
 
-Press **Alt+Shift+D** (⌥⇧D on a Mac) to open or close the panel.
+Press **Alt+Shift+D** (⌥⇧D on a Mac) for the panel's tray, and once more for the
+full log above it.
 
 The points of your own modules start switched off, and log nothing until one of
 these turns them on:
 
-- a click on the point's light in the panel;
+- a click on the module in the panel's tray, then on the point;
 - `?debug=auth:session` in the address, or `?debug=auth:*`, or several with
   commas (development and test only);
 - `dsy.enable("auth:*")` in code;
@@ -282,35 +283,68 @@ log as plain JSON, and logs it in `system:health`.
   `/panel` resolves to a small module that loads the client panel in development
   and renders nothing in production.
 
-**Views**: Stream (the log, as a list or a timeline), Renders (by component) and
-Errors (each different one once). Every group has a *Copy for Agent* button.
+It sits along the bottom edge in one of three modes:
 
-**Keys**: Alt+Shift+D opens and closes it. With the focus in the panel, `/` goes
-to the filter and Esc closes the innermost thing that's open. Alt+click on a
-light leaves only that point on.
+| Mode | Shows |
+| --- | --- |
+| `none` | nothing, or an agent's light with *Kill* while an agent may look |
+| `tray` | the points of your modules, the dependency words, and the two newest lines |
+| `full` | the log above the tray, with a column of actions and a sidebar |
+
+**Views**: Stream (the log with the newest line at the top, as a list or a
+timeline), Renders (by component) and Errors (each different one once). Every
+group has a *Copy for Agent* button. A changed value opens to what in it differs,
+and says how much that matters.
+
+**Keys**: Alt+Shift+D steps through none, tray, full, tray. With the focus in the
+panel, `/` goes to the find field, Cmd/Ctrl+A selects the rows, `c` copies one, and
+Esc clears the field, then closes the innermost thing that's open.
+
+**Points**: a click on a module shows its points, holding it down switches all of
+them, and Alt+click leaves only that one on.
 
 **Filter**: `point:auth:* level:warn,error kind:render tag:sso -tag:noise`, plus
-words, `"quoted words"` and `/patterns/`.
+words, `"quoted words"` and `/patterns/`. The *Tags* in the sidebar, and those on a
+row, choose lines by all (`AND`) or any (`OR`) of them.
 
-**Buttons**: Pause, Mark, Clear, Copy, Export (the whole log as a
-`.debugsy.json` file) and, in development, an element picker that shows the
-component behind an element.
+**Holding the log still**: scroll away from the newest line and the view stays as
+it was while logging goes on; a notice says how much came since and takes you back.
+*Pause* does the same by hand. Filters go on working on what is held. *Clear*
+empties the log, and a second press drops what is held as well.
+
+**Copying**: *Copy* takes the newest 50 lines, then all of them. Hold a row down to
+copy that one, or a value's own *Copy* for just that value. *Depth* sets how deep
+the values go. *Agent* copies a summary for a coding agent, and *Trace* saves the
+whole log as a `.debugsy.json` file.
+
+**Dependencies**: *Deps* turns `perf:renders` on, the word beside it steps through
+`quiet`, `normal` and `verbose`, and *Adv* opens a strip with the filter, what was
+logged and the console commands.
+
+**Also**: *Mark* puts a line into the log and *Health* a snapshot of the page. In
+development *Pick* shows the component behind an element, and *Highlight* flashes
+what renders.
 
 | Prop | Default | |
 | --- | --- | --- |
-| `theme` | `"dark"` | `"dark"`, `"light"`, `"system"`, `"surface"`, `"paper"` or `"contrast"` |
-| `defaultVisible` | `false` | open from the start (`true` with `defaultDock="pill"`) |
-| `defaultDock` | `"bottom"` | `"bottom"`, `"right"`, or `"pill"`, folded to its status light |
+| `defaultMode` | `"none"` | the mode it starts in: `"none"`, `"tray"` or `"full"` |
+| `mode`, `onModeChange` | | set `mode` to hold it yourself; the panel then asks through `onModeChange` |
+| `theme`, `onThemeChange` | `"dark"` | `"dark"`, `"light"`, `"system"`, `"surface"`, `"paper"` or `"contrast"` |
+| `defaultHeight` | `400` | the log's height in px |
+| `closeOnClickOutside` | `false` | a press on the page closes the full panel |
+| `extraActions` | | words of your own in the tray: `[{ id, label, title?, active?, tone?, onClick }]` |
 | `shortcut` | Alt+Shift+D | `{ code: "KeyD", alt: true, shift: true }`, or `false` for none |
+| `defaultVisible`, `defaultDock` | `false`, `"bottom"` | short for `defaultMode="full"`, or `"tray"` with `defaultDock="pill"` |
 | `captureReactWarnings` | `true` | see above |
 | `stayInteractiveOverModals` | `true` | |
 | `cspNonce` | | for your `style-src`, in browsers without constructable stylesheets |
 | `enableAgent` | `false` | reconnects agent tools your app has already set up; it doesn't load them |
 
 To change a colour, set its `--dbg-*` property on the page, for example
-`:root { --dbg-accent: #0a6478; }`. While the panel is open at the bottom, its
+`:root { --dbg-accent: #0a6478; }`. While the panel or its tray is open, its
 height is in `--debugsy-panel-h` on the `<html>` element, so a page can make room
-with `padding-bottom: var(--debugsy-panel-h, 0px)`.
+with `padding-bottom: var(--debugsy-panel-h, 0px)`. `data-dock` on `<debugsy-host>`
+is `bottom`, `tray` or `hidden`.
 
 Without JSX, `mountDebugsyPanel(props)` mounts it and returns the call that takes
 it down.
@@ -407,7 +441,7 @@ Bytes your production bundle gets, minified and gzipped without React, as
 | `/panel` | about 80 bytes |
 | `/panel` from a Server Component | about 62 bytes |
 | `/agent` | about 94 bytes |
-| `/panel/live` | about 26 KB |
+| `/panel/live` | about 46 KB |
 
 To leave out the core too, let a plugin put `/noop` in its place in production
 builds. Your own code still runs: `trace` calls its function, and a wrapped

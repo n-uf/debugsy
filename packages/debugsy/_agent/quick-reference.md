@@ -112,15 +112,40 @@ Verdicts: `value-changed`, `fn-recreated`, `equal-recreated`, `type-changed`,
 
 | Key | Does |
 | --- | --- |
-| Alt+Shift+D | opens and closes it |
-| `/` | goes to the filter, with the focus in the panel |
-| Esc | closes the innermost open thing, with the focus in the panel |
-| Alt+click on a light | leaves only that point on; again puts the others back |
+| Alt+Shift+D | steps through none, tray, full, tray |
+| `/` | goes to the find field, with the focus in the panel |
+| Esc | clears the find field, then closes the innermost open thing, with the focus in the panel |
+| Cmd/Ctrl+A | selects the rows |
+| `c` on a row, or holding it down | copies it |
+| Alt+click on a module or a point | leaves only that on; again puts the others back |
+| Holding a module down | switches all its points |
 
 Filter: `point:auth:*  level:warn,error  kind:render  tag:sso  trace:1a2b  -tag:noise  words  "two words"  /pattern/`
 
-Props: `theme`, `defaultVisible`, `defaultDock`, `shortcut`, `cspNonce`,
-`stayInteractiveOverModals`, `captureReactWarnings`, `enableAgent`.
+```tsx
+<DebugsyPanel
+  defaultMode="tray" // "none" (default), "tray" or "full"; or hold it with mode and onModeChange
+  defaultHeight={400}
+  closeOnClickOutside={false}
+  extraActions={[{ id: "query", label: "Query", title: "Toggle the query devtools", active: open, tone: "led", onClick: toggle }]}
+/>
+```
+
+More props: `theme`, `onThemeChange`, `shortcut`, `cspNonce`,
+`stayInteractiveOverModals`, `captureReactWarnings`, `enableAgent`. `defaultVisible`
+is short for `defaultMode="full"`, or `"tray"` with `defaultDock="pill"`.
+
+| Word | Does |
+| --- | --- |
+| Depth | how deep a copy goes: `str`, `1`, `3`, `5`, `10` or `all` |
+| Copy | the newest 50 lines, then all of them |
+| Agent, Trace | a summary for a coding agent; the whole log as a `.debugsy.json` file |
+| Pause, Resume | holds the view still, as scrolling away from the newest line does |
+| Mark, Health | a line to find your place by; a snapshot of the page, held on screen |
+| Pick, Highlight | the component behind an element; a flash at each render. In development and test |
+| Clear | the log; with a held view, a second press drops that too |
+| Tags | `Clr`/`All`, `AND`/`OR`, `Rst`, and a tag on a row |
+| Deps, Adv | `perf:renders`, its level, its filter, what it logged and the console commands |
 
 ## Agent tools (DebugsyRPC v2)
 

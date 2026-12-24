@@ -35,7 +35,7 @@ Each event has a `seq` that only grows within a page load, across `clear()` too.
 - Turn on the points you need, and not `*`.
 - Events in the console as well: `dsy.setConsole(true)`.
 - Everything, for longer than the ring holds it: `addCollector`.
-- A copy to look at later: Export in the panel, or `exportTrace()`.
+- A copy to look at later: Trace in the panel, or `exportTrace()`.
 - An empty log: `dsy.clear()`. Nothing recorded at all: `dsy.emergencyStop(true)`.
 
 Nothing of the log is saved across reloads. Only which points are on, and the

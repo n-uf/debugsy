@@ -7,7 +7,7 @@ import { DepsControls } from "./deps-controls";
 import { AgentLight, KillKey } from "./drawer";
 import { clockOf } from "./format";
 import { useModel, useView } from "./hooks";
-import { ModuleNav, usePointGroups } from "./module-nav";
+import { ModuleNav, type PointGroup } from "./module-nav";
 import { useLogControls } from "./use-log";
 
 const LAMPS: Readonly<Record<ReadoutTone, LampState>> = { info: "on", ok: "on", warn: "warn", caution: "alert" };
@@ -149,13 +149,12 @@ function Actions(): ReactElement {
 }
 
 interface TrayProps {
+  readonly groups: readonly PointGroup[];
   /** Shown instead of the newest lines, while the log itself is on screen */
   readonly status: string | null;
 }
 
-export function Tray({ status }: TrayProps): ReactElement {
-  const { live } = useView();
-  const groups = usePointGroups(live);
+export function Tray({ groups, status }: TrayProps): ReactElement {
   return (
     <div className="dbg-tray" data-dbg-tray="">
       <div className="dbg-tray-row">

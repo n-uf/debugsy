@@ -18,7 +18,8 @@ flowchart TD
 ```
 
 Entries import downward only. The core knows nothing of React, the panel or agents.
-The panel reads the agent's state from the store and never imports `/agent`.
+The panel reads the agent's state from the store and never imports `/agent`. For its
+*Health* word it shares one module with `/collectors`, not that entry.
 `scripts/check-dist.mjs` checks all of that on every build.
 
 | Folder | Holds |
@@ -26,7 +27,8 @@ The panel reads the agent's state from the store and never imports `/agent`.
 | `src/core` | the store and its ring, activation, redaction, snapshots, change verdicts, the API |
 | `src/react` | `useWhyRendered`, `useRenderTracker`, the profiler, error and warning capture, Fiber inspection, the render flash, diffs and explanations of a change |
 | `src/collectors` | breadcrumbs, performance entries, `wrapFetch`, store adapters, the health snapshot, the console commands |
-| `src/panel` | the host element, the model, the views, the filter, the picker, themes |
+| `src/panel` | the host element, the model, the chassis with its tray, rail and sidebar, the views, the filter, the picker, themes and styles |
+| `src/panel-ux` | how the panel behaves, whatever it looks like: following the log, copying in steps, clearing in two, tags, the readout |
 | `src/agent` | the permission and kill latch, the nine tools, overrides, the badge, the line to the broker |
 | `src/bundler` | what the Vite, Next.js and webpack plugins share, and the development relay |
 
@@ -113,12 +115,39 @@ a React root of its own. The page has one panel, found by a symbol on `document`
 - **Modals.** `inert` and `aria-hidden` that a dialog library puts on the host are
   taken off again, and focus and pointer events inside don't reach the page's own
   listeners.
-- **Styles.** One constructed stylesheet. `--dbg-*` on the page overrides a theme's
-  colours.
+- **Styles.** One constructed stylesheet, in fragments under `styles/`. `--dbg-*` on
+  the page overrides a theme's colours: the sheet reads each as `--c-*`, which falls
+  back to the theme's own.
 - **Its own renders** are left out of inspection and commit observers.
 - **State.** One immutable view in `model.ts`, outside React, refreshed at most once
-  a frame.
-- `data-dock` on the host is `bottom`, `right`, `pill` or `hidden`.
+  a frame. It holds the mode, or asks the app for one where the app passes `mode`.
+- **Modes.** `none`, `tray` and `full`. The tray never moves: the log slides out from
+  behind it by a transform, so nothing is laid out again on the way. The height is in
+  `--debugsy-panel-h` on `<html>` while the panel or its tray is open, and given back
+  as it starts to leave.
+- `data-dock` on the host is `bottom` (full), `tray` or `hidden`.
+
+### The log on screen
+
+`use-log.ts` decides what the rail, the sidebar, the tray and the list show. There is
+one of three logs: the one held by *Pause*, else the snapshot taken where the reader
+scrolled away, else the live one. The filters run on whichever it is; the tray's two
+lines are always the live log's.
+
+- `virtual-list.tsx` makes only the rows in sight, measures them, and keeps the first
+  visible one in place by its `seq`. `newestFirst` turns it over; `row-layout.ts`
+  reads the order off the rows.
+- More than 72 px from the top the log freezes, and within it goes on again. The list
+  doesn't report scrolls it makes itself, or a filter that shortens it would count
+  as scrolling back.
+- *Health* and an opened row hold it without a scroll: `freeze` and `unpin` in
+  `use-scroll-following.ts`.
+- A notice above the rows takes its height from the list. Scrolled away the list
+  gives way by as much, so no row moves.
+- The readout shows what the word under the pointer does, else the last notice, else
+  the log. Notices from outside React go through `model.note`.
+- The core counts evictions over the page's life. The panel tells of those since the
+  last clear.
 
 ## Agent access
 
@@ -177,8 +206,10 @@ entry.
 
 ## Tests
 
-`test/r1` to `test/r13` each hold one requirement: `r3` value hiding, `r4` secrets,
+`test/r1` to `test/r15` each hold one requirement: `r3` value hiding, `r4` secrets,
 `r7` the agent RPC and relay, `r8` the panel's isolation, `r9` what production
 bundles leave out, `r12` the panel and agent together, `r13` diffs, explanations,
-deps control, highlight labels, health and the console commands. Run `pnpm --filter @n-uf/debugsy test`, `lint`, `check-types` and
+deps control, highlight labels, health and the console commands, `r14` the hooks of
+`src/panel-ux`, `r15` the panel's modes, the held log, copies, tags and the
+dependency strip. Run `pnpm --filter @n-uf/debugsy test`, `lint`, `check-types` and
 `build`.

@@ -1,4 +1,4 @@
-import { type ReactElement, type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { type ReactElement, type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { api } from "../core/global";
 import type { PointDef, PointId, RuntimeSnapshot } from "../core/types";
 import { type LampState, Word, WordDivider } from "./controls";
@@ -11,7 +11,7 @@ type Led = Extract<LampState, "on" | "partial" | "off">;
 const LED_TEXT: Readonly<Record<Led, string>> = { on: "all points on", partial: "some points on", off: "all points off" };
 const pressedOf = (led: Led): boolean | "mixed" => (led === "partial" ? "mixed" : led === "on");
 
-interface PointGroup {
+export interface PointGroup {
   readonly id: string;
   readonly label: string;
   readonly description?: string;
@@ -151,9 +151,10 @@ export function ModuleNav({ groups }: { readonly groups: readonly PointGroup[] }
         label={`${label}, ${LED_TEXT[led]}`}
         title={`${label}: click to open, hold to toggle all, Alt+click for only this one`}
         hint={`${label}${description ? `: ${description}` : ""} (hold to toggle all)`}
-        onPointerDown={() => {
+        onPointerDown={(event) => {
           clearTimeout(hold.current.timer);
           hold.current.fired = false;
+          if (event.button !== 0) return;
           hold.current.timer = setTimeout(() => {
             hold.current.fired = true;
             toggleAll(`${id}:*`, label, led);
@@ -198,6 +199,3 @@ export function ModuleNav({ groups }: { readonly groups: readonly PointGroup[] }
     </Frame>
   );
 }
-
-/** The groups of the live log, made again only when it changes */
-export const usePointGroups = (live: RuntimeSnapshot): PointGroup[] => useMemo(() => pointGroups(live), [live]);
