@@ -44,6 +44,12 @@ afterEach(() => {
 const diff = (from: unknown, to: unknown, options?: Parameters<typeof diffDebugValues>[2]) =>
   diffDebugValues(snapshotValue(from), snapshotValue(to), options);
 
+/** From here on, more than a diff's 4 ms pass between any two looks at the clock */
+function stall(): void {
+  let clock = 0;
+  vi.spyOn(performance, "now").mockImplementation(() => (clock += 5));
+}
+
 describe("R13: diffDebugValues", () => {
   it("lists what was added, removed and changed, one level deep", () => {
     const result = diff({ a: 1, b: { x: 1 }, gone: true, same: [1, { y: 2 }] }, { a: 2, b: { x: 2 }, same: [1, { y: 2 }], n1: 0, n2: null });
@@ -120,13 +126,83 @@ describe("R13: diffDebugValues", () => {
     expect(capped).toMatchObject({ summary: "~30", truncated: 10 });
     expect(diff(fields(30, 1), fields(30, 2), { maxEntries: 3 })).toMatchObject({ truncated: 27 });
     expect(diff(fields(30, 1), fields(30, 2), { budgetMs: 0 })).toEqual({ entries: [], summary: "no changes", truncated: 30, unknown: 0 });
-    let clock = 0;
-    vi.spyOn(performance, "now").mockImplementation(() => clock++);
     const [before, after] = [fields(30, 1), fields(30, 2)].map((value) => snapshotValue(value, { maxKeys: 30 }));
-    clock = 0;
+    stall();
     const late = diffDebugValues(before, after);
     expect(late.entries.length).toBeGreaterThan(0);
+    // Its time ended it, not the cap on entries
+    expect(late.entries.length).toBeLessThan(20);
     expect(late.entries.length + late.truncated).toBe(30);
+  });
+
+  it("compares a small value whole, however long the page stalls", () => {
+    const values = (n: number, value: number) => Array.from({ length: n }, (_, i) => [`k${i}`, value] as const);
+    const [before, after] = [1, 2].map((value) => snapshotValue(Object.fromEntries(values(16, value))));
+    const [mapBefore, mapAfter] = [1, 2].map((value) => snapshotValue(new Map(values(5, value))));
+    stall();
+    expect(diffDebugValues(before, after)).toMatchObject({ summary: "~16", truncated: 0 });
+    expect(diffDebugValues(mapBefore, mapAfter)).toMatchObject({ summary: "~5", truncated: 0 });
+    expect(diffDebugValues(before, after, { budgetMs: 0 })).toEqual({ entries: [], summary: "no changes", truncated: 16, unknown: 0 });
+  });
+
+  it("stops looking for a Map's keys and a Set's items when its time is up", () => {
+    let compared = 0;
+    /** Counts how often the symbol is compared */
+    const watched = (item: DebugValue): DebugValue => ({
+      $t: "symbol",
+      get v() {
+        compared++;
+        return (item as { v: string }).v;
+      },
+    });
+    const symbols = (name: string) => Array.from({ length: 40 }, (_, i) => Symbol(`${name}${i}`));
+    const set = (name: string) => snapshotValue(new Set(symbols(name)), { maxArrayItems: 40 }) as Extract<DebugValue, { items: unknown }>;
+    const map = (name: string) => snapshotValue(new Map(symbols(name).map((key) => [key, 1])), { maxKeys: 40 }) as Extract<DebugValue, { $t: "map" }>;
+    const [setTo, mapTo] = [set("b"), map("b")];
+    const cases: [DebugValue, DebugValue][] = [
+      [set("a"), { ...setTo, items: setTo.items.map(watched) }],
+      [map("a"), { ...mapTo, entries: mapTo.entries.map(([key, value]) => [watched(key), value]) }],
+    ];
+    const [noItems, noKeys] = [snapshotValue(new Set()), snapshotValue(new Map())];
+
+    for (const [from, to] of cases) {
+      compared = 0;
+      expect(diffDebugValues(from, to, { budgetMs: Infinity })).toMatchObject({ summary: "+40 -40", truncated: 60 });
+      expect(compared).toBeGreaterThanOrEqual(40 * 40);
+      compared = 0;
+      expect(diffDebugValues(from, to, { budgetMs: 0 })).toEqual({ entries: [], summary: "no changes", truncated: 40, unknown: 0 });
+      expect(compared).toBe(0);
+    }
+    stall();
+    for (const [from, to] of cases) {
+      compared = 0;
+      const late = diffDebugValues(from, to);
+      expect(late.truncated).toBeGreaterThan(0);
+      expect(late.entries.length).toBeLessThan(20);
+      expect(compared).toBeGreaterThan(0);
+      expect(compared).toBeLessThanOrEqual(16);
+    }
+    // What is left over once every item had its search
+    for (const [from, to] of [[noItems, setTo], [noKeys, mapTo]] as const) {
+      const late = diffDebugValues(from, to);
+      expect(late.entries.length).toBeGreaterThan(0);
+      expect(late.entries.length + late.truncated).toBe(40);
+    }
+  });
+
+  it("takes the order of keys for no difference, however deep", () => {
+    const equal = { summary: "no changes", entries: [], unknown: 0 };
+    expect(diff({ nested: { a: 1, b: 2 } }, { nested: { b: 2, a: 1 } })).toMatchObject(equal);
+    expect(
+      diff({ list: [{ a: { x: 1, y: { p: 1, q: [2] } }, b: 2 }] }, { list: [{ b: 2, a: { y: { q: [2], p: 1 }, x: 1 } }] }),
+    ).toMatchObject(equal);
+    expect(diff({ nested: { a: 1, b: 2 } }, { nested: { b: 1, a: 2 } }).summary).toBe("~1");
+    expect(diff({ nested: { a: 1, b: 2 } }, { nested: { b: 2, c: 1 } }).summary).toBe("~1");
+    // Two keys cut to the same text
+    const long = "k".repeat(5000);
+    const alike = (a: number, b: number) => ({ nested: { [`${long}a`]: a, [`${long}b`]: b } });
+    expect(diff(alike(1, 2), alike(1, 2))).toMatchObject(equal);
+    expect(diff(alike(1, 2), alike(3, 2)).summary).toBe("~1");
   });
 
   it("doesn't take what a copy left out for added or removed", () => {

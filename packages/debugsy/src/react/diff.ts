@@ -7,6 +7,8 @@ import type { ChangeRecord, DebugValue } from "../core/types";
 
 const MAX_ENTRIES = 20;
 const BUDGET_MS = 4;
+/** Steps between two looks at the clock, a power of 2: one stall can't cut a small value short */
+const BUDGET_STRIDE = 16;
 /** Bytes of a buffer that a stored copy holds */
 const PREVIEW_BYTES = 16;
 
@@ -82,6 +84,17 @@ function comparer(from: DebugValue, to: DebugValue): (a: DebugValue, b: DebugVal
         if (met.has(pair)) return true;
         met.add(pair);
       }
+      if (a.$t === "object") {
+        const other = b as typeof a;
+        if (a.name !== other.name || a.size !== other.size || a.entries.length !== other.entries.length) return false;
+        if (a.size > a.entries.length) unknown = true;
+        // By key: their order is no difference. Redacted or cut keys can read alike, and only the order tells those apart
+        const byKey = new Map(other.entries);
+        const distinct = new Set(a.entries.map(([key]) => key)).size;
+        if (distinct !== byKey.size) return false;
+        if (distinct === a.entries.length) return a.entries.every(([key, child]) => byKey.has(key) && same(child, byKey.get(key)!));
+        return a.entries.every(([key, child], i) => key === other.entries[i]![0] && same(child, other.entries[i]![1]));
+      }
       const [p, q] = [childrenOf(a), childrenOf(b)];
       if (p.length !== q.length || !p.every((child, i) => same(child, q[i]!))) return false;
       if ("size" in a) {
@@ -89,10 +102,6 @@ function comparer(from: DebugValue, to: DebugValue): (a: DebugValue, b: DebugVal
         if (a.size > shownIn(a)) unknown = true;
       }
       switch (a.$t) {
-        case "object": {
-          const other = b as typeof a;
-          return a.name === other.name && a.entries.every(([key], i) => key === other.entries[i]![0]);
-        }
         case "array":
         case "set":
         case "map":
@@ -150,7 +159,7 @@ export interface DiffResult {
 export interface DiffOptions {
   /** Default 20 */
   readonly maxEntries?: number;
-  /** Default 4 */
+  /** Default 4, looked at every 16 steps; 0 compares nothing */
   readonly budgetMs?: number;
 }
 
@@ -168,33 +177,6 @@ interface Pair {
   readonly key: string;
   readonly from?: DebugValue;
   readonly to?: DebugValue;
-}
-
-type Same = ReturnType<typeof comparer>;
-
-/** The entries of both sides, matched up. `from` or `to` is missing where that side has none. */
-function* pairsOf(from: Tagged, to: Tagged, same: Same): Generator<Pair> {
-  if (isA(from, "object") && isA(to, "object")) {
-    const [before, after] = [new Map(from.entries), new Map(to.entries)];
-    for (const key of new Set([...before.keys(), ...after.keys()])) yield { key, from: before.get(key), to: after.get(key) };
-  } else if (isA(from, "array") && isA(to, "array")) {
-    const length = Math.max(from.items.length, to.items.length);
-    for (let i = 0; i < length; i++) yield { key: `[${i}]`, from: from.items[i], to: to.items[i] };
-  } else if (isA(from, "map") && isA(to, "map")) {
-    const left = [...to.entries];
-    for (const [key, value] of from.entries) {
-      const at = left.findIndex(([other]) => same(key, other) !== "different");
-      yield { key: brief(key), from: value, to: at < 0 ? undefined : left.splice(at, 1)[0]![1] };
-    }
-    for (const [key, value] of left) yield { key: brief(key), to: value };
-  } else if (isA(from, "set") && isA(to, "set")) {
-    const left = [...to.items];
-    for (const item of from.items) {
-      const at = left.findIndex((other) => same(item, other) !== "different");
-      yield { key: brief(item), from: item, to: at < 0 ? undefined : left.splice(at, 1)[0] };
-    }
-    for (const item of left) yield { key: brief(item), to: item };
-  }
 }
 
 const COLLECTIONS = ["object", "array", "map", "set"] as const;
@@ -220,7 +202,16 @@ export function diffDebugValues(
   for (const hidden of ["redacted", "hidden"] as const) {
     if (isA(from, hidden) || isA(to, hidden)) return { entries: [], summary: hidden, truncated: 0, unknown: 0, hidden };
   }
-  const deadline = now() + budgetMs;
+  const deadline = budgetMs <= 0 ? -Infinity : now() + budgetMs;
+  let late = budgetMs <= 0;
+  let work = 0;
+  /** Asked before each step, a pair or a probe for one */
+  const expired = (): boolean => {
+    if (late) return true;
+    if (work > 0 && (work & (BUDGET_STRIDE - 1)) === 0 && now() >= deadline) late = true;
+    work++;
+    return late;
+  };
   const entries: DiffEntry[] = [];
   const counts = { added: 0, removed: 0, changed: 0 };
   let truncated = 0;
@@ -254,15 +245,65 @@ export function diffDebugValues(
   const cutFrom = from.size - shownIn(from);
   const cutTo = to.size - shownIn(to);
   truncated += Math.max(cutFrom, cutTo, 0);
-  let late = false;
-  for (const pair of pairsOf(from, to, same)) {
-    late ||= now() >= deadline;
-    if (late) truncated++;
-    else if (pair.from === undefined) {
+  /** `from` or `to` is missing where that side has none */
+  const visit = (pair: Pair): void => {
+    if (pair.from === undefined) {
       if (cutFrom <= 0) add("added", pair);
     } else if (pair.to === undefined) {
       if (cutTo <= 0) add("removed", pair);
     } else compare(pair, pair.from, pair.to);
+  };
+  /** Pairs each item with the first one left that has the same key. The search is what takes long, so it stops too. */
+  const matchUnordered = <T>(
+    fromItems: readonly T[],
+    toItems: readonly T[],
+    keyOf: (item: T) => DebugValue,
+    pairOf: (item: T, before?: T, after?: T) => Pair,
+  ): void => {
+    const left = [...toItems];
+    for (const [i, item] of fromItems.entries()) {
+      let at = 0;
+      do {
+        if (expired()) {
+          truncated += Math.max(fromItems.length - i, left.length);
+          return;
+        }
+        if (at < left.length && same(keyOf(item), keyOf(left[at]!)) !== "different") break;
+      } while (++at < left.length);
+      visit(pairOf(item, item, at < left.length ? left.splice(at, 1)[0] : undefined));
+    }
+    for (const [j, item] of left.entries()) {
+      if (expired()) {
+        truncated += left.length - j;
+        return;
+      }
+      visit(pairOf(item, undefined, item));
+    }
+  };
+
+  if (isA(from, "object") && isA(to, "object")) {
+    const [before, after] = [new Map(from.entries), new Map(to.entries)];
+    const keys = [...new Set([...before.keys(), ...after.keys()])];
+    for (const [i, key] of keys.entries()) {
+      if (expired()) {
+        truncated += keys.length - i;
+        break;
+      }
+      visit({ key, from: before.get(key), to: after.get(key) });
+    }
+  } else if (isA(from, "array") && isA(to, "array")) {
+    const length = Math.max(from.items.length, to.items.length);
+    for (let i = 0; i < length; i++) {
+      if (expired()) {
+        truncated += length - i;
+        break;
+      }
+      visit({ key: `[${i}]`, from: from.items[i], to: to.items[i] });
+    }
+  } else if (isA(from, "map") && isA(to, "map")) {
+    matchUnordered(from.entries, to.entries, ([key]) => key, ([key], before, after) => ({ key: brief(key), from: before?.[1], to: after?.[1] }));
+  } else if (isA(from, "set") && isA(to, "set")) {
+    matchUnordered(from.items, to.items, (item) => item, (item, before, after) => ({ key: brief(item), from: before, to: after }));
   }
   return finish();
 }
