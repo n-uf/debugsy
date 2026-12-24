@@ -12,7 +12,7 @@ import type { HelpTopicId } from "./topics";
 import type {
   DebugsyExtraAction,
   DebugsyModuleNavStyle,
-  DebugsyPanelLayout,
+  DebugsyPanelEdge,
   DebugsyPanelMode,
   DebugsyPanelProps,
   DebugsyTheme,
@@ -22,11 +22,17 @@ import type {
 export type PanelTab = "stream" | "renders" | "errors" | "help";
 
 export const DEFAULT_HEIGHT = 400;
+export const DEFAULT_WIDTH = 440;
+
+/** On `right` and `left`, where the tray is a vertical rail and the log has a width */
+export const isVertical = (edge: DebugsyPanelEdge): boolean => edge === "right" || edge === "left";
 
 export interface PanelView {
   readonly mode: DebugsyPanelMode;
-  /** The log's height, before it is capped to the window's */
+  /** The log's height on `bottom` and `top`, before it is capped to the window's */
   readonly height: number;
+  /** The log's width on `right` and `left`, before it is capped to the window's */
+  readonly width: number;
   readonly theme: DebugsyTheme;
   readonly closesOutside: boolean;
   readonly shortcut: ShortcutSpec | false;
@@ -41,7 +47,7 @@ export interface PanelView {
   readonly agent: AgentStatus;
   readonly drawer: "agent" | "picked" | "settings" | null;
   readonly moduleNav: DebugsyModuleNavStyle;
-  readonly layout: DebugsyPanelLayout;
+  readonly edge: DebugsyPanelEdge;
   /** The module whose points are open in the tray */
   readonly openModule: string | null;
   /** The control last used, which the Help view tells of */
@@ -64,7 +70,7 @@ export interface PanelModel {
   setMode(mode: DebugsyPanelMode): void;
   setTheme(theme: DebugsyTheme): void;
   setModuleNav(style: DebugsyModuleNavStyle): void;
-  setLayout(layout: DebugsyPanelLayout): void;
+  setEdge(edge: DebugsyPanelEdge): void;
   /** Opens a module's points, or closes them where they are open */
   toggleOpen(module: string): void;
   /** The Help view tells of this control from now on */
@@ -117,11 +123,12 @@ export function createModel(first: DebugsyPanelProps): PanelModel {
   const prefs = readPrefs();
   let view: PanelView = {
     moduleNav: prefs.moduleNav ?? first.defaultModuleNav ?? "capsule",
-    layout: prefs.layout ?? first.defaultLayout ?? "top",
+    edge: prefs.edge ?? first.defaultEdge ?? (first.defaultDock === "right" ? "right" : "bottom"),
     openModule: null,
     lastControl: "overview",
     mode: startMode(first),
     height: first.defaultHeight ?? DEFAULT_HEIGHT,
+    width: first.defaultWidth ?? DEFAULT_WIDTH,
     theme: first.theme ?? "dark",
     closesOutside: first.closeOnClickOutside ?? false,
     shortcut: first.shortcut ?? DEFAULT_SHORTCUT,
@@ -188,10 +195,10 @@ export function createModel(first: DebugsyPanelProps): PanelModel {
       writePrefs({ moduleNav });
       set({ moduleNav, openModule: null });
     },
-    setLayout(layout) {
-      writePrefs({ layout });
-      // In the sidebar the settings are on screen already
-      set({ layout, ...(layout === "side" && view.drawer === "settings" && { drawer: null }) });
+    setEdge(edge) {
+      writePrefs({ edge });
+      // A module's pane stands beside its word, which moves to another edge
+      set({ edge, openModule: null });
     },
     toggleOpen: (module) => set({ openModule: view.openModule === module ? null : module }),
     touchControl(lastControl) {

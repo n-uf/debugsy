@@ -14,13 +14,13 @@ import { createHost } from "./host";
 import { createModel } from "./model";
 import { startPicker } from "./picker";
 import { listenForKeys } from "./shortcuts";
-import type { DebugsyPanelMode, DebugsyPanelProps } from "./types";
+import type { DebugsyPanelEdge, DebugsyPanelMode, DebugsyPanelProps } from "./types";
 
 /** On the document, so another copy of debugsy finds the panel, even one whose element the app has just thrown out */
 const PANEL = Symbol.for("@n-uf/debugsy.panel.v2");
 
-/** `data-dock` on the host, for the page to see */
-const DOCKS: Readonly<Record<DebugsyPanelMode, string>> = { full: "bottom", tray: "tray", none: "hidden" };
+/** `data-dock` on the host, for the page to see: the edge of a full panel */
+const dockOf = (mode: DebugsyPanelMode, edge: DebugsyPanelEdge): string => (mode === "full" ? edge : mode === "tray" ? "tray" : "hidden");
 
 interface MountedPanel {
   /** The latest to ask decides how it looks */
@@ -95,10 +95,11 @@ function createPanel(first: DebugsyPanelProps): MountedPanel {
     }
   };
   const onChange = (): void => {
-    const { mode, picking, agent } = model.get();
+    const { mode, edge, picking, agent } = model.get();
     const shown = mode !== "none";
     const agentIn = agentIsIn(agent);
-    if (element.dataset.dock !== DOCKS[mode]) element.dataset.dock = DOCKS[mode];
+    const dock = dockOf(mode, edge);
+    if (element.dataset.dock !== dock) element.dataset.dock = dock;
     // A crash of an app that renders the whole document takes every element with it. A dialog the app has opened is
     // above the panel until the reader asks for another mode, or an agent's light and KILL come on beside a closed one
     if (!element.isConnected || (shown && mode !== prevMode) || (!shown && agentIn && !wasAgentIn)) raise();
@@ -136,7 +137,7 @@ function createPanel(first: DebugsyPanelProps): MountedPanel {
 
   root.render(
     <ModelContext value={model}>
-      <Chassis hostRef={{ current: element }} publishHeight={host.publishHeight} />
+      <Chassis hostRef={{ current: element }} publishRoom={host.publishRoom} />
     </ModelContext>,
   );
 

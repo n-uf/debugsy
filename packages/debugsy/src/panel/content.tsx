@@ -1,5 +1,5 @@
-/** The full panel's body: the views, the action rail, and the views' bar above the log or the sidebar beside it. */
-import { type MouseEvent, type ReactElement, type Ref, type RefObject, useMemo, useState, useSyncExternalStore } from "react";
+/** The full panel's body: the views' bar, the views, the action rail and the drawer. */
+import { type ReactElement, type Ref, type RefObject, useMemo, useState, useSyncExternalStore } from "react";
 import { revealsValues } from "../core/env";
 import { api } from "../core/global";
 import { DEPTH_SETTINGS, getDepthDescription, getDepthSegments } from "../panel-ux";
@@ -12,32 +12,21 @@ import { ErrorsView, MAX_GROUPS, RendersView } from "./group-views";
 import { errorGroups, isProblem, renderGroups } from "./groups";
 import { HelpView } from "./help-view";
 import { useModel, usePresence, useView } from "./hooks";
-import type { PanelModel, PanelTab, PanelView } from "./model";
+import type { PanelTab } from "./model";
 import { freeTextOf, LEVEL_TERMS, levelTermOf, withLevelTerm } from "./query-terms";
-import { SettingsSections, titled } from "./settings";
+import { SettingsSections } from "./settings";
 import { StreamView } from "./stream-view";
-import type { DebugsyPanelLayout } from "./types";
 import { useLogControls } from "./use-log";
-import { SidebarSection } from "./window";
 
 /** As long as the drawer's animation */
 const DRAWER_MS = 160;
 /** As long as `dbg-k-unfade` */
 const MODES_MS = 140;
-/** As long as `dbg-k-fold`: the bar and its filters leaving */
-const BAR_MS = 180;
-/** As long as `dbg-k-undraw-side` */
-const SIDE_MS = 160;
+/** As long as `dbg-k-fold`: the filters leaving */
+const FOLD_MS = 180;
 
 /** The longer of the two labels of one word */
 const COLLAPSE_ALL = "Collapse all";
-
-const VIEWS = ["stream", "timeline", "renders", "errors", "help"] as const;
-type ViewId = (typeof VIEWS)[number];
-
-const viewOf = ({ tab, timeline }: PanelView): ViewId => (tab === "stream" && timeline ? "timeline" : tab);
-const showView = (model: PanelModel, id: ViewId): void =>
-  model.set(id === "stream" || id === "timeline" ? { tab: "stream", timeline: id === "timeline" } : { tab: id });
 
 // =============================================================================
 // The views
@@ -103,51 +92,25 @@ function ExpandAll({ isEmpty, isAllOpen, onToggleAll }: ExpandAllProps): ReactEl
   );
 }
 
-/** Moves the views and settings to the other place */
-function LayoutSwitch({ to }: { readonly to: DebugsyPanelLayout }): ReactElement {
-  const model = useModel();
-  return (
-    <Word
-      size="sm"
-      label={`Switch to ${titled(to)} layout`}
-      hint={to === "side" ? "Move the views and settings to a sidebar" : "Move the views to a bar above the log"}
-      topic="layout"
-      onClick={(event: MouseEvent<HTMLButtonElement>) => {
-        const root = event.currentTarget.getRootNode() as Document | ShadowRoot;
-        model.setLayout(to);
-        // By the keyboard, the focus goes on to the switch that takes this one's place
-        const back = to === "side" ? "top" : "side";
-        if (event.detail === 0) {
-          requestAnimationFrame(() => root.querySelector<HTMLElement>(`[aria-label="Switch to ${titled(back)} layout"]`)?.focus());
-        }
-      }}
-    >
-      {titled(to)}
-    </Word>
-  );
-}
-
 // =============================================================================
 // Filters
 // =============================================================================
 
 interface FindProps {
   readonly findRef: Ref<HTMLInputElement>;
-  /** On its way out: `/` goes to the one that stays */
-  readonly leaving: boolean;
 }
 
-function FindField({ findRef, leaving }: FindProps): ReactElement {
+function FindField({ findRef }: FindProps): ReactElement {
   const model = useModel();
   const { query, regex } = useView();
   const { error } = useLogControls();
   return (
     <div className="dbg-find-row">
       <input
-        ref={leaving ? undefined : findRef}
+        ref={findRef}
         className="dbg-field"
         type="text"
-        data-dbg-query={leaving ? undefined : ""}
+        data-dbg-query=""
         aria-label="Find in the log"
         aria-invalid={error !== null}
         title="point:auth:*  level:warn,error  kind:render  tag:x  -tag:noise  text  /pattern/. Esc clears."
@@ -258,17 +221,15 @@ function TagControls(): ReactElement | null {
 }
 
 // =============================================================================
-// The bar above the log, in the `top` layout
+// The bar above the log
 // =============================================================================
 
 interface TopBarProps extends ExpandAllProps, FindProps {
   readonly hasErrors: boolean;
-  /** It came by a switch of the layout, not with the panel */
-  readonly entering: boolean;
 }
 
 /** The views as tabs, how the stream is shown, every row at once; then the filter, the settings and Help */
-function TopBar({ hasErrors, entering, leaving, findRef, ...expand }: TopBarProps): ReactElement {
+function TopBar({ hasErrors, findRef, ...expand }: TopBarProps): ReactElement {
   const model = useModel();
   const { tab, timeline, query, drawer } = useView();
   const { tags } = useLogControls();
@@ -276,14 +237,14 @@ function TopBar({ hasErrors, entering, leaving, findRef, ...expand }: TopBarProp
   // Null: open while a level or a tag narrows the log
   const [wanted, setWanted] = useState<boolean | null>(null);
   const isOpen = wanted ?? (levelTermOf(query) !== "" || tags.activeTags.size > 0);
-  const [hasFilters, filtersLeaving] = usePresence(isOpen, false, BAR_MS);
-  const view = (id: "stream" | "renders" | "errors", name: string, lamp?: "error" | "off"): ReactElement => (
+  const [hasFilters, filtersLeaving] = usePresence(isOpen, false, FOLD_MS);
+  const view =(id: "stream" | "renders" | "errors", name: string, lamp?: "error" | "off"): ReactElement => (
     <Word active={tab === id} pressed={tab === id} endLamp={lamp} topic={id} onClick={() => model.set({ tab: id })}>
       {name}
     </Word>
   );
   return (
-    <div className="dbg-fold" data-entering={entering || undefined} data-leaving={leaving || undefined} inert={leaving}>
+    <div className="dbg-fold">
       <div>
         <div className="dbg-views" role="group" aria-label="View">
           <div className="dbg-views-start">
@@ -295,10 +256,10 @@ function TopBar({ hasErrors, entering, leaving, findRef, ...expand }: TopBarProp
               {hasModes ? (
                 <div className="dbg-view-modes" role="group" aria-label="Stream as" data-leaving={modesLeaving || undefined} inert={modesLeaving}>
                   <WordDivider />
-                  <Word size="sm" pill active={!timeline} pressed={!timeline} topic="stream" onClick={() => showView(model, "stream")}>
+                  <Word size="sm" pill active={!timeline} pressed={!timeline} topic="stream" onClick={() => model.set({ timeline: false })}>
                     List
                   </Word>
-                  <Word size="sm" pill active={timeline} pressed={timeline} topic="timeline" onClick={() => showView(model, "timeline")}>
+                  <Word size="sm" pill active={timeline} pressed={timeline} topic="timeline" onClick={() => model.set({ timeline: true })}>
                     Timeline
                   </Word>
                 </div>
@@ -307,7 +268,7 @@ function TopBar({ hasErrors, entering, leaving, findRef, ...expand }: TopBarProp
             <ExpandAll {...expand} />
           </div>
           <div className="dbg-views-end">
-            <FindField findRef={findRef} leaving={leaving} />
+            <FindField findRef={findRef} />
             <Word
               size="sm"
               pill
@@ -324,12 +285,11 @@ function TopBar({ hasErrors, entering, leaving, findRef, ...expand }: TopBarProp
               size="sm"
               active={drawer === "settings"}
               expanded={drawer === "settings"}
-              hint="Info, height, theme, layout and the rest"
+              hint="Info, size, theme, dock and the rest"
               onClick={() => model.set({ drawer: drawer === "settings" ? null : "settings" })}
             >
               Settings
             </Word>
-            <LayoutSwitch to="side" />
             <Word size="sm" active={tab === "help"} pressed={tab === "help"} hint="What each control does" onClick={() => model.set({ tab: "help" })}>
               Help
             </Word>
@@ -486,71 +446,6 @@ function Rail(): ReactElement {
 }
 
 // =============================================================================
-// The sidebar, in the `side` layout
-// =============================================================================
-
-interface SidebarProps extends ExpandAllProps, FindProps {
-  readonly hasErrors: boolean;
-  readonly points: number;
-  readonly height: number;
-  readonly maxHeight: number;
-  readonly entering: boolean;
-}
-
-/** The raised column on the right */
-function Sidebar({ hasErrors, points, height, maxHeight, findRef, entering, leaving, ...expand }: SidebarProps): ReactElement {
-  const model = useModel();
-  const view = useView();
-  const { tags } = useLogControls();
-  return (
-    <aside
-      className="dbg-sidebar dbg-scroll"
-      aria-label="Log settings"
-      data-entering={entering || undefined}
-      data-leaving={leaving || undefined}
-      inert={leaving}
-    >
-      <SidebarSection
-        title="View"
-        actions={
-          <>
-            <ExpandAll {...expand} />
-            <LayoutSwitch to="top" />
-          </>
-        }
-      >
-        <div className="dbg-presets">
-          {VIEWS.map((id) => (
-            <Word
-              key={id}
-              size="sm"
-              pill
-              active={viewOf(view) === id}
-              pressed={viewOf(view) === id}
-              endLamp={id === "errors" ? (hasErrors ? "error" : "off") : undefined}
-              topic={id === "help" ? undefined : id}
-              onClick={() => showView(model, id)}
-            >
-              {titled(id)}
-            </Word>
-          ))}
-        </div>
-      </SidebarSection>
-      <SidebarSection title="Find">
-        <FindField findRef={findRef} leaving={leaving} />
-        <LevelPresets />
-      </SidebarSection>
-      {tags.tags.length > 0 || tags.activeTags.size > 0 ? (
-        <SidebarSection title="Tags">
-          <TagControls />
-        </SidebarSection>
-      ) : null}
-      <SettingsSections points={points} height={height} maxHeight={maxHeight} />
-    </aside>
-  );
-}
-
-// =============================================================================
 // The body
 // =============================================================================
 
@@ -558,23 +453,17 @@ const NONE: readonly never[] = [];
 
 interface ContentProps {
   readonly points: number;
-  readonly height: number;
-  readonly maxHeight: number;
-  /** The find field, wherever the layout has it */
+  /** The log's height or width now, and the most it may have */
+  readonly size: number;
+  readonly maxSize: number;
   readonly findRef: RefObject<HTMLInputElement | null>;
 }
 
-export function Content({ points, height, maxHeight, findRef }: ContentProps): ReactElement {
-  const { tab, drawer, agent, picked, layout } = useView();
+export function Content({ points, size, maxSize, findRef }: ContentProps): ReactElement {
+  const { tab, drawer, agent, picked } = useView();
   const { shown, events, scroll } = useLogControls();
   const hasErrors = useMemo(() => shown.events.some(isProblem), [shown]);
   const [drawn, drawerLeaving] = usePresence(drawer, null, DRAWER_MS);
-  const [hasBar, barLeaving] = usePresence(layout === "top", false, BAR_MS);
-  const [hasSide, sideLeaving] = usePresence(layout === "side", false, SIDE_MS);
-  // Only a switch of the layout brings its parts in: with the panel they come as they are
-  const [first] = useState(layout);
-  const [switched, setSwitched] = useState(false);
-  if (!switched && layout !== first) setSwitched(true);
 
   // Only the view on screen is worked out
   const renders = useMemo(() => (tab === "renders" ? renderGroups(shown.events) : NONE), [tab, shown]);
@@ -603,35 +492,21 @@ export function Content({ points, height, maxHeight, findRef }: ContentProps): R
     <>
       <div className="dbg-content">
         <main className="dbg-main">
-          {hasBar ? (
-            <TopBar {...expand} hasErrors={hasErrors} findRef={findRef} entering={switched} leaving={barLeaving} />
-          ) : null}
+          <TopBar {...expand} hasErrors={hasErrors} findRef={findRef} />
           {tab === "stream" ? (
             <StreamView onFind={() => findRef.current?.focus()} expanded={streamRows.expanded} onExpand={streamRows.onExpand} />
           ) : null}
           {tab === "renders" ? <RendersView groups={renders} expanded={renderRows.expanded} onExpand={renderRows.onExpand} /> : null}
           {tab === "errors" ? <ErrorsView groups={errors} expanded={errorRows.expanded} onExpand={errorRows.onExpand} /> : null}
-          {tab === "help" ? <HelpView height={height} /> : null}
+          {tab === "help" ? <HelpView size={size} /> : null}
         </main>
         {drawn ? (
           <Drawer content={drawn} leaving={drawerLeaving} agent={agent} picked={picked}>
-            {drawn === "settings" ? <SettingsSections points={points} height={height} maxHeight={maxHeight} /> : null}
+            {drawn === "settings" ? <SettingsSections points={points} size={size} maxSize={maxSize} /> : null}
           </Drawer>
         ) : null}
       </div>
       <Rail />
-      {hasSide ? (
-        <Sidebar
-          {...expand}
-          hasErrors={hasErrors}
-          points={points}
-          height={height}
-          maxHeight={maxHeight}
-          findRef={findRef}
-          entering={switched}
-          leaving={sideLeaving}
-        />
-      ) : null}
     </>
   );
 }

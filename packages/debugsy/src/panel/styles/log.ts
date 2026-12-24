@@ -17,8 +17,8 @@ export const LOG_CSS = `
 .dbg-view-all{flex:none}
 .dbg-fold{display:grid;grid-template-rows:1fr;flex:none}
 .dbg-fold>div{min-width:0;min-height:0}
-.dbg-fold[data-entering],.dbg-fold-own{animation:dbg-k-unfold .18s ease-out}
-.dbg-fold[data-entering]>div,.dbg-fold-own>div,.dbg-fold[data-leaving]>div{overflow:clip}
+.dbg-fold-own{animation:dbg-k-unfold .18s ease-out}
+.dbg-fold-own>div,.dbg-fold[data-leaving]>div{overflow:clip}
 .dbg-fold[data-leaving]{animation:dbg-k-fold .18s ease-in forwards}
 .dbg-filters{display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px;padding:3px 6px;background:var(--c-bg);border-bottom:1px solid var(--c-line)}
 .dbg-filters>.dbg-tag-bar{margin:0}

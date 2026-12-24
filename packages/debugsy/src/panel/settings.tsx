@@ -1,17 +1,19 @@
-/** The settings' blocks: in the sidebar of the `side` layout, and in the drawer of the `top` one. */
+/** The settings' blocks, in the drawer that the views' bar opens. */
 import type { ReactElement, ReactNode } from "react";
 import { api } from "../core/global";
 import { Word } from "./controls";
 import { useModel, useView } from "./hooks";
-import { MODULE_NAV_STYLES, PANEL_LAYOUTS } from "./prefs";
+import { isVertical } from "./model";
+import { MODULE_NAV_STYLES, PANEL_EDGES } from "./prefs";
 import { shortcutLabel } from "./shortcuts";
 import type { HelpTopicId } from "./topics";
 import type { DebugsyTheme, ShortcutSpec } from "./types";
 import { useLogControls } from "./use-log";
-import { ShortcutList, SidebarSection, StatList } from "./window";
+import { Section, ShortcutList, StatList } from "./window";
 
 const THEMES: readonly DebugsyTheme[] = ["dark", "light", "system", "surface", "paper", "contrast"];
 const HEIGHTS = [200, 400, 600] as const;
+const WIDTHS = [360, 440, 560] as const;
 
 export const titled = (name: string): string => `${name.charAt(0).toUpperCase()}${name.slice(1)}`;
 
@@ -47,19 +49,22 @@ const Choice = ({ name, label, children }: { readonly name: string; readonly lab
 
 interface SettingsProps {
   readonly points: number;
-  readonly height: number;
-  readonly maxHeight: number;
+  /** The log's height or width now, and the most it may have */
+  readonly size: number;
+  readonly maxSize: number;
 }
 
-export function SettingsSections({ points, height, maxHeight }: SettingsProps): ReactElement {
+export function SettingsSections({ points, size, maxSize }: SettingsProps): ReactElement {
   const model = useModel();
-  const { theme, copyFormat, live, drawer, closesOutside, shortcut, moduleNav, layout } = useView();
+  const { theme, copyFormat, live, drawer, closesOutside, shortcut, moduleNav, edge } = useView();
   const { events, liveEvents } = useLogControls();
   const total = live.events.length;
-  const setHeight = (next: number): void => model.set({ height: next });
+  const vertical = isVertical(edge);
+  const axis = vertical ? "Width" : "Height";
+  const setSize = (next: number): void => model.set(vertical ? { width: next } : { height: next });
   return (
     <>
-      <SidebarSection title="Info">
+      <Section title="Info">
         <StatList
           items={[
             { label: "Total", value: total },
@@ -67,23 +72,23 @@ export function SettingsSections({ points, height, maxHeight }: SettingsProps): 
             // What is on screen: another number than the live log's while it is held still
             { label: "Active", value: events.length, tone: events.length === liveEvents.length ? undefined : "warn" },
             { label: "Points", value: points, tone: "led" },
-            { label: "Height", value: `${height}px` },
+            { label: axis, value: `${size}px` },
           ]}
         />
-      </SidebarSection>
-      <SidebarSection title="Height">
+      </Section>
+      <Section title={axis}>
         <div className="dbg-presets">
-          {HEIGHTS.map((preset) => (
-            <Word key={preset} size="sm" pill active={height === preset} pressed={height === preset} topic="height" onClick={() => setHeight(preset)}>
+          {(vertical ? WIDTHS : HEIGHTS).map((preset) => (
+            <Word key={preset} size="sm" pill active={size === preset} pressed={size === preset} topic="height" onClick={() => setSize(preset)}>
               {preset}
             </Word>
           ))}
-          <Word size="sm" pill active={height === maxHeight} pressed={height === maxHeight} topic="height" onClick={() => setHeight(maxHeight)}>
+          <Word size="sm" pill active={size === maxSize} pressed={size === maxSize} topic="height" onClick={() => setSize(maxSize)}>
             Max
           </Word>
         </div>
-      </SidebarSection>
-      <SidebarSection title="Theme">
+      </Section>
+      <Section title="Theme">
         <div className="dbg-presets">
           {THEMES.map((name) => (
             <Word key={name} size="sm" pill active={theme === name} pressed={theme === name} topic="theme" onClick={() => model.setTheme(name)}>
@@ -106,23 +111,15 @@ export function SettingsSections({ points, height, maxHeight }: SettingsProps): 
             </Word>
           ))}
         </Choice>
-        <Choice name="Layout" label="Panel layout">
-          {PANEL_LAYOUTS.map((option) => (
-            <Word
-              key={option}
-              size="sm"
-              pill
-              active={layout === option}
-              pressed={layout === option}
-              topic="layout"
-              onClick={() => model.setLayout(option)}
-            >
+        <Choice name="Dock" label="Panel dock">
+          {PANEL_EDGES.map((option) => (
+            <Word key={option} size="sm" pill active={edge === option} pressed={edge === option} topic="dock" onClick={() => model.setEdge(option)}>
               {titled(option)}
             </Word>
           ))}
         </Choice>
-      </SidebarSection>
-      <SidebarSection title="Shortcuts">
+      </Section>
+      <Section title="Shortcuts">
         <ShortcutList
           items={[
             ...(shortcut ? [[keysOf(shortcut), "Cycle"] as const] : []),
@@ -132,8 +129,8 @@ export function SettingsSections({ points, height, maxHeight }: SettingsProps): 
             ["Esc", "Clear the text, then close"],
           ]}
         />
-      </SidebarSection>
-      <SidebarSection title="Settings">
+      </Section>
+      <Section title="Settings">
         <div className="dbg-settings">
           <Switch
             on={live.console === true}
@@ -185,7 +182,7 @@ export function SettingsSections({ points, height, maxHeight }: SettingsProps): 
             ))}
           </div>
         </div>
-      </SidebarSection>
+      </Section>
     </>
   );
 }

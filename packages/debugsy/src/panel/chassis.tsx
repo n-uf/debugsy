@@ -1,13 +1,19 @@
-/** The panel: a tray along the bottom edge, and the full log that slides out from behind it. */
-import { type ReactElement, type RefObject, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+/**
+ * The panel: a tray along the edge it is docked to, and the full log that slides out from behind it. On `bottom` and
+ * `top` the tray is a row and the log has a height; on `right` and `left` it is a rail and the log has a width.
+ */
+import { type CSSProperties, type ReactElement, type RefObject, useCallback,useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { useClickOutside } from "../panel-ux";
 import { agentIsIn } from "./agent-view";
 import { Content } from "./content";
 import { DepsStrip } from "./deps-controls";
 import { useConcreteTheme, useModel, usePresence, useView } from "./hooks";
+import { isVertical } from "./model";
 import { ModulePopover, ModuleStrip, pointGroups, pointsOn } from "./module-nav";
 import { isEditable } from "./shortcuts";
+import { RAIL_PX } from "./styles/window";
 import { AgentStrip, Tray } from "./tray";
+import type { DebugsyPanelEdge } from "./types";
 import { countLabel, LogContext, useLog } from "./use-log";
 import { WindowEdge } from "./window";
 
@@ -21,13 +27,14 @@ const TRAY_PX = 61;
 /** `strip`: closed, but an agent may look, and is never without its light */
 type Place = "panel" | "strip" | "hidden";
 
-const useWindowHeight = (): number =>
+/** The window's height, or its width without the page's scrollbar, which the panel stands beside */
+const useWindowSize = (vertical: boolean): number =>
   useSyncExternalStore(
     (onChange) => {
       window.addEventListener("resize", onChange);
       return () => window.removeEventListener("resize", onChange);
     },
-    () => window.innerHeight,
+    () => (vertical ? document.documentElement.clientWidth || window.innerWidth : window.innerHeight),
   );
 
 const observe = (element: Element, onSize: () => void): (() => void) => {
@@ -41,15 +48,16 @@ const observe = (element: Element, onSize: () => void): (() => void) => {
 interface ChassisProps {
   /** The element the panel lives in, as the page knows it */
   readonly hostRef: RefObject<HTMLElement>;
-  /** Tells the page how high the panel is; null when it takes no room */
-  publishHeight(px: number | null): void;
+  /** Tells the page how much room the panel takes on its edge; null when it takes none */
+  publishRoom(px: number | null, edge: DebugsyPanelEdge): void;
 }
 
-export function Chassis({ hostRef, publishHeight }: ChassisProps): ReactElement | null {
+export function Chassis({ hostRef, publishRoom }: ChassisProps): ReactElement | null {
   const model = useModel();
   const view = useView();
   const log = useLog();
-  const { live, agent, mode, picking, closesOutside, advanced } = view;
+  const { live, agent, mode, picking, closesOutside, advanced, edge } = view;
+  const vertical = isVertical(edge);
   const theme = useConcreteTheme(view.theme);
   const isFull = mode === "full";
 
@@ -66,32 +74,39 @@ export function Chassis({ hostRef, publishHeight }: ChassisProps): ReactElement 
 
   const [resizing, setResizing] = useState(false);
   const [chrome, setChrome] = useState(EDGE_PX + TRAY_PX);
-  const maxHeight = Math.max(0, useWindowHeight() - chrome);
-  const height = Math.min(view.height, maxHeight);
+  const maxSize = Math.max(0, useWindowSize(vertical) - chrome);
+  const size = Math.min(vertical ? view.width : view.height, maxSize);
 
+  /** What the tray takes on the axis the log is sized along */
+  const trayRoom = useCallback(
+    (tray: HTMLElement): number => (vertical ? tray.offsetWidth || RAIL_PX : tray.offsetHeight || TRAY_PX),
+    [vertical],
+  );
+
+  // In the tray too: what opens beside a rail is as wide as this leaves room for
   useLayoutEffect(() => {
     const tray = control.current;
-    if (!tray || !extended) return;
-    return observe(tray, () => setChrome(EDGE_PX + (tray.offsetHeight || TRAY_PX)));
-  }, [shown, extended]);
+    if (!tray) return;
+    return observe(tray, () => setChrome(EDGE_PX + trayRoom(tray)));
+  }, [shown, trayRoom]);
 
   // Its room is given back as it starts to leave, so the page moves along with it. The strip takes none.
   const takesRoom = shown === "panel" && !leaving;
   const isExtended = extended && !folding;
-  // The log stands above the tray, out of the panel's own box, so the two are measured apart
+  // The log stands beyond the tray, out of the panel's own box, so the two are measured apart
   useLayoutEffect(() => {
     const tray = control.current;
     if (!tray || !takesRoom) return;
     const tell = (): void => {
       const log = isExtended ? body.current : null;
-      publishHeight((tray.offsetHeight || TRAY_PX) + (log ? log.offsetHeight || EDGE_PX : 0));
+      publishRoom(trayRoom(tray) + (log ? (vertical ? log.offsetWidth : log.offsetHeight) || EDGE_PX : 0), edge);
     };
     const stops = [observe(tray, tell), ...(body.current ? [observe(body.current, tell)] : [])];
     return () => {
       for (const stop of stops) stop();
-      publishHeight(null);
+      publishRoom(null, edge);
     };
-  }, [takesRoom, isExtended, publishHeight]);
+  }, [takesRoom, isExtended, publishRoom, edge, vertical, trayRoom]);
 
   const close = useCallback(() => model.setMode("none"), [model]);
   useClickOutside(hostRef, close, closesOutside && isFull && !picking);
@@ -122,8 +137,13 @@ export function Chassis({ hostRef, publishHeight }: ChassisProps): ReactElement 
         // The strip is another element: the page counts no layout shift, and each has its own way in and out
         key={shown}
         className="dbg-chassis"
-        data-dock={shown === "strip" ? "hidden" : isFull ? "bottom" : "tray"}
+        data-dock={shown === "strip" ? "hidden" : isFull ? edge : "tray"}
+        data-edge={edge}
+        // The rail's layout; the strip has none
+        data-vertical={(shown === "panel" && vertical) || undefined}
         data-theme={theme}
+        // The room beside a rail, for the stylesheet: no unit of its own leaves out the page's scrollbar
+        style={vertical ? ({ "--dbg-room": `${maxSize}px` } as CSSProperties) : undefined}
         data-resizing={resizing || undefined}
         data-leaving={leaving || undefined}
         inert={leaving}
@@ -147,17 +167,18 @@ export function Chassis({ hostRef, publishHeight }: ChassisProps): ReactElement 
             {extended ? (
               <div ref={body} className="dbg-extended" data-folding={folding || undefined} inert={folding}>
                 <WindowEdge
-                  height={height}
-                  maxHeight={maxHeight}
+                  edge={edge}
+                  size={size}
+                  maxSize={maxSize}
                   resizing={resizing}
                   onResize={(next) => {
                     model.touchControl("height");
-                    model.set({ height: next });
+                    model.set(vertical ? { width: next } : { height: next });
                   }}
                   onResizing={setResizing}
                 />
-                <div className="dbg-body" style={{ height }}>
-                  <Content points={points} height={height} maxHeight={maxHeight} findRef={find} />
+                <div className="dbg-body" style={vertical ? { width: size } : { height: size }}>
+                  <Content points={points} size={size} maxSize={maxSize} findRef={find} />
                 </div>
               </div>
             ) : null}

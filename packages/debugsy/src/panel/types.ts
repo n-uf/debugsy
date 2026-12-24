@@ -1,9 +1,9 @@
 export type DebugsyTheme = "dark" | "light" | "system" | "surface" | "paper" | "contrast";
 
-/** `full`: the log, its rail, its sidebar and the tray. `tray`: the tray alone. `none`: nothing. */
+/** `full`: the log, its action rail and the tray. `tray`: the tray alone. `none`: nothing. */
 export type DebugsyPanelMode = "full" | "tray" | "none";
 
-/** Where the panel starts, before `defaultMode`: `pill` is its tray, the others are the full panel along the bottom */
+/** Where the panel starts, before `defaultMode`: `pill` is its tray, `bottom` and `right` are the full panel on that edge */
 export type DebugsyDock = "bottom" | "right" | "pill";
 
 /**
@@ -12,8 +12,11 @@ export type DebugsyDock = "bottom" | "right" | "pill";
  */
 export type DebugsyModuleNavStyle = "capsule" | "popover" | "strip";
 
-/** Where the full panel keeps its views and settings: `top`, a bar above the log, or `side`, a sidebar */
-export type DebugsyPanelLayout = "top" | "side";
+/**
+ * The edge of the window the panel is docked to. On `bottom` and `top` the tray is a row along that edge and the log
+ * opens above or below it. On `right` and `left` the tray is a vertical rail and the log opens beside it.
+ */
+export type DebugsyPanelEdge = "bottom" | "right" | "left" | "top";
 
 /** A key by its place on the keyboard (`KeyD`) and exactly these modifiers */
 export interface ShortcutSpec {
@@ -48,12 +51,20 @@ export interface DebugsyPanelProps {
   readonly theme?: DebugsyTheme;
   /** Called with the theme the reader chooses in the panel */
   readonly onThemeChange?: (theme: DebugsyTheme) => void;
-  /** Height of the log in px, without the resize edge and the tray. Default 400 */
+  /** Height of the log in px on `bottom` and `top`, without the resize edge and the tray. Default 400 */
   readonly defaultHeight?: number;
-  /** How a module's points open. Default `capsule`. The reader's own choice, kept in development, wins over it. */
+  /** Width of the log in px on `right` and `left`, without the resize edge and the tray. Default 440 */
+  readonly defaultWidth?: number;
+  /**
+   * How a module's points open. Default `capsule`. The reader's own choice, kept in development, wins over it. On
+   * `right` and `left` they always open as a popover beside the rail.
+   */
   readonly defaultModuleNav?: DebugsyModuleNavStyle;
-  /** Where the views and settings are. Default `top`. The reader's own choice, kept in development, wins over it. */
-  readonly defaultLayout?: DebugsyPanelLayout;
+  /**
+   * The edge the panel is docked to. Default `bottom`, or `right` with `defaultDock="right"`. The reader's own choice,
+   * kept in development, wins over it.
+   */
+  readonly defaultEdge?: DebugsyPanelEdge;
   /** A press on the page closes the full panel. The reader can switch it in the panel. Default false */
   readonly closeOnClickOutside?: boolean;
   /** More words at the right end of the tray */
@@ -76,6 +87,9 @@ export interface DebugsyPanelProps {
    * Default false, and true with `defaultDock="pill"`
    */
   readonly defaultVisible?: boolean;
-  /** `pill` starts in the tray unless `defaultVisible` is false. The others count only with `defaultVisible`. */
+  /**
+   * `pill` starts in the tray unless `defaultVisible` is false. The others count only with `defaultVisible`, except
+   * that `right` also docks a panel opened later to that edge.
+   */
   readonly defaultDock?: DebugsyDock;
 }

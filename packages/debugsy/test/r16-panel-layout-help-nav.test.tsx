@@ -1,4 +1,4 @@
-/** The modules' three ways to open, the two layouts, the Help view, the rail's actions and the page's room. */
+/** The modules' three ways to open, the views' bar and the drawer, the Help view, the rail's actions and the page's room. */
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -265,56 +265,38 @@ describe("R16: the three ways a module opens", () => {
 });
 
 // =============================================================================
-// The layouts
+// The views' bar and the settings' drawer
 // =============================================================================
 
-describe("R16: the two layouts", () => {
+describe("R16: the views' bar", () => {
   const VIEW_NAMES = ["Stream", "Renders", "Errors", "Expand all", "Help"];
   // `Errors` names a level too, which is no view
   const once = (): number[] => VIEW_NAMES.map((name) => words(name).filter((b) => !b.closest("[aria-label='Log level']")).length);
 
-  it("are Top by default, and switch with no view control twice", async () => {
+  it("has each view control once, and no sidebar", async () => {
     await show({ defaultMode: "full" });
     expect([find(".dbg-views") !== null, find(".dbg-sidebar")]).toEqual([true, null]);
     expect(once()).toEqual([1, 1, 1, 1, 1]);
-    expect(texts(".dbg-views-end button")).toEqual([".*", "Filters", "Settings", "Side", "Help"]);
-    await click(word("Switch to Side layout"));
-    expect([find(".dbg-views"), find(".dbg-sidebar") !== null]).toEqual([null, true]);
-    expect(once()).toEqual([1, 1, 1, 1, 1]);
-    expect(texts(".dbg-sidebar [aria-label='View'] button")).toEqual(["Expand all", "Top", "Stream", "Timeline", "Renders", "Errors", "Help"]);
-    expect(texts(".dbg-section-title")).toEqual(["View", "Find", "Info", "Height", "Theme", "Shortcuts", "Settings"]);
-    await click(word("Switch to Top layout"));
-    expect([find(".dbg-views") !== null, find(".dbg-sidebar")]).toEqual([true, null]);
+    expect(texts(".dbg-views-end button")).toEqual([".*", "Filters", "Settings", "Help"]);
   });
 
-  it.each(["top", "side"] as const)("has one find field in %s, which `/` goes to", async (defaultLayout) => {
-    await show({ defaultMode: "full", defaultLayout });
+  it("has one find field, which `/` goes to", async () => {
+    await show({ defaultMode: "full" });
     await click(word("Renders"));
     await press({ key: "/" }, find(".dbg-chassis")!);
     expect(all("[data-dbg-query]")).toHaveLength(1);
     expect(shadow().activeElement).toBe(find("[data-dbg-query]"));
   });
 
-  it("keep the settings behind Settings in Top, and close that drawer in Side", async () => {
+  it("keeps the settings behind Settings", async () => {
     await show({ defaultMode: "full" });
     expect(words("paper")).toHaveLength(0);
     await click(word("Settings"));
     expect(text(".dbg-drawer-head")).toBe("Settings");
     expect(texts(".dbg-drawer .dbg-section-title")).toEqual(["Info", "Height", "Theme", "Shortcuts", "Settings"]);
-    await click(word("Side", ".dbg-drawer [aria-label='Panel layout']"));
-    expect([find(".dbg-drawer"), find(".dbg-sidebar") !== null]).toEqual([null, true]);
   });
 
-  it("are kept for the next visit, over the app's default", async () => {
-    configureDebugsy({ persistKey: "app" });
-    await show({ defaultMode: "full" });
-    await click(word("Switch to Side layout"));
-    await again({ defaultMode: "full", defaultLayout: "top" });
-    expect(find(".dbg-sidebar")).not.toBeNull();
-    expect(localStorage.getItem("app:panel")).toBe('{"layout":"side"}');
-  });
-
-  it("open the levels and tags under the bar, by Filters or while one narrows the log", async () => {
+  it("opens the levels and tags under it, by Filters or while one narrows the log", async () => {
     await log("one", "info", ["net"]);
     await log("two", "error");
     await show({ defaultMode: "full" });
@@ -347,16 +329,16 @@ describe("R16: the Help view", () => {
   const state = (): string => text(".dbg-help-state");
   const help = (): Promise<void> => click(word("Help", ".dbg-chassis"));
 
-  it("is at the far right of the bar, and in the sidebar's View", async () => {
+  it("is at the far right of the bar, and follows a move to another edge", async () => {
     await show({ defaultMode: "full" });
     expect(texts(".dbg-views-end button").at(-1)).toBe("Help");
     await help();
     expect([card(), find("[role=treegrid]")]).toEqual(["Overview", null]);
     expect(words("Expand all")[0]!.disabled).toBe(true);
-    await click(word("Switch to Side layout"));
-    expect(word("Help", ".dbg-sidebar [aria-label='View']").getAttribute("aria-pressed")).toBe("true");
-    // The switch was the last control used, and the view stayed
-    expect([card(), state()]).toEqual(["Layout", "LAYOUT: Side"]);
+    await click(word("Settings"));
+    await click(word("Right", ".dbg-drawer [aria-label='Panel dock']"));
+    // The move was the last control used, and the view stayed
+    expect([card(), state()]).toEqual(["Dock", "DOCK: Right"]);
   });
 
   it("follows the rail, the tray and the settings, and stays", async () => {

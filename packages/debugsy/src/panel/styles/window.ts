@@ -1,24 +1,71 @@
 /**
- * Window fragment: the panel's frame. A chassis pinned to the bottom of the viewport: a resize edge on top (kavun's
- * resize grip, laid flat), the body (logs, the action rail, in the `side` layout the sidebar) and the control tray below.
- * Hairlines, not borders; the sidebar is the raised surface, the logs sit on the canvas.
+ * Window fragment: the panel's frame. A chassis pinned to one edge of the viewport (`data-edge`), with its control tray
+ * against that edge, the body (logs and the action rail) on the page's side of the tray, and a resize edge (kavun's
+ * resize grip, laid flat or stood up) on the body's page side. Hairlines, not borders; the logs sit on the canvas.
  *
- * The chassis is the tray's box alone. The edge and the body (`.dbg-extended`) stand above it, out of its flow, and
+ * The chassis is the tray's box alone. The edge and the body (`.dbg-extended`) stand beyond it, out of its flow, and
  * slide out from behind it: opening, closing and folding them changes no box of the chassis, so the page counts no
- * layout shift.
+ * layout shift. Each edge has its own animation names, so that a move to another edge plays the slide in again.
  *
- * The window is the `dbg-panel` query container: the narrow layout follows the panel's width, not the viewport's. Below
- * 560px the sidebar moves under the logs, at most 40% of the body and scrolling, so the log list keeps a readable
- * width; the action rail keeps the body's full height beside both.
+ * On `bottom` and `top` the chassis is the `dbg-panel` query container; on `right` and `left` (`data-vertical`) it is
+ * only as wide as the rail, so the body is the container. The narrow layout follows either one's width, not the
+ * viewport's.
  *
  * At a fractional pixel ratio the page would show in a hairline where two parts meet: the log's own colour reaches 1px
  * under the tray, and the tray has one behind its strip.
  *
- * The window never grows past the viewport. The panel caps its height by the edge and the tray it measures; until it has
+ * The window never grows past the viewport. The panel caps its size by the edge and the tray it measures; until it has
  * measured a tray that grew, the body gives up the difference here, so the resize edge stays on screen.
  */
+
+/** The width of the tray stood up as a rail, which the panel takes for it until it has measured it */
+export const RAIL_PX = 112;
+
+/** An edge other than `bottom` slides in from its own side, and leaves by it */
+function slide(edge: string, away: string): string {
+  const chassis = `.dbg-chassis[data-edge="${edge}"]`;
+  return `
+${chassis}:not([data-dock="hidden"]),${chassis}>.dbg-extended{animation-name:dbg-k-in-${edge}}
+${chassis}[data-leaving="true"]:not([data-dock="hidden"]),${chassis}>.dbg-extended[data-folding="true"],
+${chassis}[data-leaving="true"]>.dbg-extended{animation-name:dbg-k-out-${edge}}
+@keyframes dbg-k-in-${edge}{from{transform:${away}}}
+@keyframes dbg-k-out-${edge}{to{transform:${away}}}`;
+}
+
+const TOP = '.dbg-chassis[data-edge="top"]:not([data-dock="hidden"])';
+const VERTICAL = ".dbg-chassis[data-vertical]";
+const LEFT = `${VERTICAL}[data-edge="left"]`;
+
+const EDGES_CSS = `
+${TOP}{top:0;bottom:auto}
+${TOP}>.dbg-extended{top:100%;bottom:auto;flex-direction:column-reverse;
+  box-shadow:0 -1px 0 var(--c-bg),0 1px 0 var(--c-line),var(--c-shadow)}
+${TOP} .dbg-edge{border-bottom:0;border-top:1px solid var(--c-line)}
+${TOP}>.dbg-control{display:flex;flex-direction:column-reverse;box-shadow:0 1px 0 var(--c-line),var(--c-shadow-compact)}
+
+${VERTICAL}{container:none;top:0;bottom:0;width:var(--dbg-rail)}
+${VERTICAL}[data-edge="right"]{left:auto;right:0}
+${LEFT}{left:0;right:auto}
+${VERTICAL}>.dbg-extended{top:0;bottom:0;left:auto;right:100%;flex-direction:row;max-height:none;
+  box-shadow:1px 0 0 var(--c-bg),-1px 0 0 var(--c-line),var(--c-shadow)}
+${LEFT}>.dbg-extended{left:100%;right:auto;flex-direction:row-reverse;
+  box-shadow:-1px 0 0 var(--c-bg),1px 0 0 var(--c-line),var(--c-shadow)}
+${VERTICAL}>.dbg-control{display:flex;flex-direction:column;flex:1;min-height:0;box-shadow:-1px 0 0 var(--c-line),var(--c-shadow-compact)}
+${LEFT}>.dbg-control{box-shadow:1px 0 0 var(--c-line),var(--c-shadow-compact)}
+${VERTICAL} .dbg-edge{width:9px;height:auto;cursor:ew-resize;border-bottom:0;border-right:1px solid var(--c-line)}
+${LEFT} .dbg-edge{border-right:0;border-left:1px solid var(--c-line)}
+${VERTICAL} .dbg-edge::after{left:3px;top:50%;width:3px;height:40px;margin:-20px 0 0;
+  transition:background-color .12s,box-shadow .12s,height .12s,margin-top .12s}
+${VERTICAL} .dbg-edge:is(:hover,:focus-visible,[data-active="true"])::after{height:64px;margin-top:-32px}
+${VERTICAL} .dbg-body{flex:none;height:100%;min-width:0;container:dbg-panel / inline-size;transition:width .18s ease-out}
+${VERTICAL}[data-resizing="true"] .dbg-body{transition:none}
+.dbg-chassis[data-edge]>.dbg-extended+.dbg-control{box-shadow:none}
+@media (max-width:640px){${VERTICAL}{--dbg-rail:96px}}
+${slide("top", "translateY(-100%)")}${slide("right", "translateX(100%)")}${slide("left", "translateX(-100%)")}
+`;
+
 export const WINDOW_CSS = `
-.dbg-chassis{position:absolute;left:0;right:0;bottom:0;display:flex;flex-direction:column;align-items:stretch;
+.dbg-chassis{--dbg-rail:${RAIL_PX}px;position:absolute;left:0;right:0;bottom:0;display:flex;flex-direction:column;align-items:stretch;
   container:dbg-panel / inline-size;max-height:100vh;max-height:100dvh;animation:dbg-k-rise .18s ease-out}
 .dbg-chassis:focus{outline:none}
 .dbg-chassis[data-leaving="true"]{animation:dbg-k-sink .18s ease-in forwards}
@@ -49,12 +96,6 @@ export const WINDOW_CSS = `
 .dbg-rail>.dbg-actions{display:flex;flex-direction:column;align-items:stretch;gap:3px;width:84px;padding:6px 4px}
 .dbg-depth{display:flex;flex-direction:column;align-items:stretch;gap:1px;margin-bottom:3px;padding-bottom:5px;border-bottom:1px solid var(--c-line)}
 .dbg-depth>.dbg-label{text-align:center}
-.dbg-sidebar{flex:none;width:220px;height:100%;display:flex;flex-direction:column;align-items:stretch;overflow-x:hidden;overflow-y:auto;
-  background:var(--c-raised);border-left:1px solid var(--c-line)}
-.dbg-sidebar[data-entering]{animation:dbg-k-draw-side .16s ease-out}
-.dbg-sidebar[data-leaving]{animation:dbg-k-undraw-side .16s ease-in forwards}
-.dbg-section-head{display:flex;align-items:center;gap:2px;margin:0 0 5px}
-.dbg-section-head>.dbg-section-title{margin:0 auto 0 0}
 .dbg-choice{display:flex;flex-direction:column;gap:3px;margin-top:8px}
 .dbg-section{flex:none;padding:8px 10px 9px;border-bottom:1px solid var(--c-line)}
 .dbg-section:last-child{border-bottom:0}
@@ -80,15 +121,8 @@ export const WINDOW_CSS = `
 @keyframes dbg-k-sink{to{transform:translateY(100%)}}
 @keyframes dbg-k-strip-in{from{transform:translateY(calc(100% + 12px))}}
 @keyframes dbg-k-strip-out{to{transform:translateY(calc(100% + 12px))}}
-@keyframes dbg-k-draw-side{from{margin-right:-220px}}
-@keyframes dbg-k-undraw-side{to{margin-right:-220px}}
 
 @container dbg-panel (width < 560px){
-  .dbg-body{display:grid;grid-template-columns:minmax(0,1fr) auto;grid-template-rows:minmax(0,1fr) fit-content(40%)}
   .dbg-views .dbg-word{padding:0 3px}
-  .dbg-rail{grid-column:2;grid-row:1 / -1}
-  .dbg-sidebar{grid-column:1;grid-row:2;width:auto;height:auto;border-left:0;border-top:1px solid var(--c-line)}
-  .dbg-sidebar[data-entering]{animation-name:dbg-k-fade}
-  .dbg-sidebar[data-leaving]{animation-name:dbg-k-unfade}
 }
-`;
+${EDGES_CSS}`;

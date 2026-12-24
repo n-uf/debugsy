@@ -22,7 +22,7 @@ export type HelpTopicId =
   | "expandAll"
   | "find"
   | "tags"
-  | "layout"
+  | "dock"
   | "height"
   | "theme"
   | "moduleNav"
@@ -49,7 +49,7 @@ export const HELP_TOPICS: Readonly<Record<HelpTopicId, HelpTopic>> = {
     surface: "Panel",
     does: "debugsy keeps one bounded, redacted log of what your app tells it, its renders and its errors. Use any control of the panel and this card explains it.",
     note: "A point that is off logs nothing: turn modules on in the tray. In production, values show as their type only.",
-    related: ["modules", "stream", "health", "layout"],
+    related: ["modules", "stream", "health", "dock"],
   },
   depth: {
     name: "Depth",
@@ -191,33 +191,33 @@ export const HELP_TOPICS: Readonly<Record<HelpTopicId, HelpTopic>> = {
     note: "Tags appear once a line carries one. Rst lists the tags of the log as it is now.",
     related: ["find", "stream"],
   },
-  layout: {
-    name: "Layout",
+  dock: {
+    name: "Dock",
     surface: "Settings",
-    does: "Top keeps the views and filters in a bar above the log; Side keeps views, filters and settings in a sidebar.",
-    note: "In Top the settings are behind the Settings key. The choice is kept in development.",
-    related: ["moduleNav", "theme", "height"],
+    does: "Docks the panel to an edge of the window: Bottom, Right, Left or Top. On Right and Left the tray is a vertical rail and the log opens beside it.",
+    note: "The size presets are Height on Bottom and Top, and Width on Right and Left. The choice is kept in development.",
+    related: ["height", "theme", "moduleNav"],
   },
   height: {
-    name: "Height",
+    name: "Size",
     surface: "Settings",
-    does: "Sets how high the log is. Drag the panel's top edge, or focus it and use the arrow keys.",
-    note: "Never higher than the window leaves room for.",
-    related: ["mode", "layout"],
+    does: "Sets how high the log is on Bottom and Top, or how wide on Right and Left. Drag the panel's inner edge, or focus it and use the arrow keys.",
+    note: "Never larger than the window leaves room for.",
+    related: ["mode", "dock"],
   },
   theme: {
     name: "Theme",
     surface: "Settings",
     does: "Picks the panel's colours; system follows the operating system.",
     note: "A new theme prop from the app wins over the choice made here.",
-    related: ["layout", "moduleNav"],
+    related: ["dock", "moduleNav"],
   },
   moduleNav: {
     name: "Module style",
     surface: "Settings",
-    does: "How a module's points open: Capsule in place, Popover above the module, Strip across the panel.",
-    note: "All three share the same gestures. The choice is kept in development.",
-    related: ["modules", "layout"],
+    does: "How a module's points open: Capsule in place, Popover beside the module, Strip across the panel.",
+    note: "All three share the same gestures. On Right and Left they all open as a popover beside the rail. The choice is kept in development.",
+    related: ["modules", "dock"],
   },
   console: {
     name: "Console",
@@ -253,5 +253,5 @@ export const HELP_GROUPS: readonly (readonly [title: string, topics: readonly He
   ["Action Rail", ["depth", "copy", "brief", "trace", "pause", "mark", "pick", "highlight", "health"]],
   ["Tray: Modules & Deps", ["modules", "deps", "clear", "mode"]],
   ["Views & Filters", ["stream", "timeline", "renders", "errors", "expandAll", "find", "tags"]],
-  ["Settings & Layout", ["layout", "height", "theme", "moduleNav", "console", "clickOutside", "agentDrawer", "copyFormat"]],
+  ["Settings & Layout", ["dock", "height", "theme", "moduleNav", "console", "clickOutside", "agentDrawer", "copyFormat"]],
 ];

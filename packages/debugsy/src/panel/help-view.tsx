@@ -11,8 +11,8 @@ import { isHighlightOn, subscribeHighlight } from "../react/highlight";
 import { Word } from "./controls";
 import { errorGroups, renderGroups } from "./groups";
 import { useModel, useView } from "./hooks";
-import type { PanelView } from "./model";
-import { pointGroups, pointsOn } from "./module-nav";
+import { isVertical, type PanelView } from "./model";
+import { paneStyle, pointGroups, pointsOn } from "./module-nav";
 import { levelTermOf } from "./query-terms";
 import { titled } from "./settings";
 import { HELP_GROUPS, HELP_TOPICS, type HelpTopicId } from "./topics";
@@ -21,7 +21,7 @@ import { type LogControls, useLogControls } from "./use-log";
 interface Now {
   readonly view: PanelView;
   readonly log: LogControls;
-  readonly height: number;
+  readonly size: number;
   readonly highlight: boolean;
   readonly depsLevel: string;
 }
@@ -45,7 +45,7 @@ const STATE: Readonly<Record<HelpTopicId, (now: Now) => string>> = {
   health: ({ view }) => (view.live.stopped ? "logging is stopped" : api.isEnabled("system:health") ? "ready" : "system:health is off"),
   modules: ({ view }) => {
     const groups = pointGroups(view.live);
-    return `${titled(view.moduleNav)} · ${pointsOn(groups)}/${groups.flatMap(({ points }) => points).length} points on`;
+    return `${titled(paneStyle(view))} · ${pointsOn(groups)}/${groups.flatMap(({ points }) => points).length} points on`;
   },
   deps: ({ depsLevel }) => `${onOff(api.isEnabled("perf:renders"))} · level ${depsLevel}`,
   clear: ({ log }) => (log.confirming ? "press again to drop the snapshot" : logs(log.shown.events.length)),
@@ -61,8 +61,8 @@ const STATE: Readonly<Record<HelpTopicId, (now: Now) => string>> = {
     const level = levelTermOf(view.query);
     return `${chosen ? `${chosen} chosen (${log.tags.mode})` : "all"}${level ? ` · ${level}` : ""}`;
   },
-  layout: ({ view }) => titled(view.layout),
-  height: ({ height }) => `${height}px`,
+  dock: ({ view }) => titled(view.edge),
+  height: ({ view, size }) => `${isVertical(view.edge) ? "width" : "height"} ${size}px`,
   theme: ({ view }) => view.theme,
   moduleNav: ({ view }) => titled(view.moduleNav),
   console: ({ view }) => onOff(view.live.console === true),
@@ -71,8 +71,8 @@ const STATE: Readonly<Record<HelpTopicId, (now: Now) => string>> = {
   copyFormat: ({ view }) => view.copyFormat,
 };
 
-/** `height`: what the log has now, after the window's cap */
-export function HelpView({ height }: { readonly height: number }): ReactElement {
+/** `size`: the log's height or width now, after the window's cap */
+export function HelpView({ size }: { readonly size: number }): ReactElement {
   const model = useModel();
   const view = useView();
   const log = useLogControls();
@@ -80,7 +80,7 @@ export function HelpView({ height }: { readonly height: number }): ReactElement 
   const { level } = useSyncExternalStore(subscribeDepsControl, getDepsControl);
   const id = view.lastControl;
   const { name, surface, does, note, related } = HELP_TOPICS[id];
-  const state = STATE[id]({ view, log, height, highlight, depsLevel: level });
+  const state = STATE[id]({ view, log, size, highlight, depsLevel: level });
 
   const topic = (other: HelpTopicId): ReactElement => (
     <Word
