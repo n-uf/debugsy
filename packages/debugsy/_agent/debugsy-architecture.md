@@ -185,8 +185,8 @@ Production bundles in bytes, minified and gzipped without React, from
 | `panel` | 80 | 150 |
 | `panel-server` | 62 | must be `() => null` |
 | `agent` | 94 | 150 |
-| `react`: the two render hooks and the profiler | 234 | none |
-| `panel-live` | 26,015 | none |
+| `react`: the two render hooks and the profiler | 235 | none |
+| `panel-live` | 46,291 | none |
 | each `noop*` entry, unused | 20 | 100 |
 
 The core has 13 bytes to spare, so a feature that isn't essential belongs in another
