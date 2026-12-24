@@ -101,10 +101,10 @@ const MAX_TEXT = 1000;
 const cap = (text: string): string =>
   text.length > MAX_TEXT ? `${text.slice(0, MAX_TEXT - 1).replace(/[\uD800-\uDBFF]$/, "")}…` : text;
 
-/** All of a value as JSON, redacted once more by the settings of now. What JSON has no word for is bare text. */
+/** All of a value as JSON, redacted once more by the settings of now. What JSON has no word for is bare text; a cut string is a string. */
 function jsonOf(value: DebugValue, indent?: number): string {
   const plain = plainOf(value, Infinity);
-  return typeof plain === "string" && isTagged(value) ? plain : JSON.stringify(plain, null, indent);
+  return typeof plain === "string" && isTagged(value) && value.$t !== "string" ? plain : JSON.stringify(plain, null, indent);
 }
 
 /** A value down to a depth. It is a snapshot still, and `hidden` and `redacted` stay what they are at any depth. */

@@ -18,7 +18,7 @@ function selectionIn(root: Node): Selection | null {
 /**
  * Cmd/Ctrl+A anywhere in the panel selects what the container holds, and nothing of the page. In a text field it stays
  * the field's. Outside a shadow root only the container itself counts. A press that focuses nothing (any button, in
- * Safari) leaves the key to the body: then it goes by where that press was.
+ * Safari) leaves the key to the body: then it goes by where that press was, until the focus goes elsewhere.
  */
 export function useLogsSelection(containerRef: RefObject<HTMLElement | null>, enabled = true): void {
   useEffect(() => {
@@ -31,6 +31,12 @@ export function useLogsSelection(containerRef: RefObject<HTMLElement | null>, en
     const onPointerDown = (event: PointerEvent): void => {
       pressedHere = !!containerRef.current && isHere(containerRef.current, event);
     };
+    const onFocusIn = (event: FocusEvent): void => {
+      if (!containerRef.current || !isHere(containerRef.current, event)) pressedHere = false;
+    };
+    const onBlur = (): void => {
+      pressedHere = false;
+    };
     const onKeyDown = (event: KeyboardEvent): void => {
       const container = containerRef.current;
       if (!container || !isSelectAll(event)) return;
@@ -42,9 +48,13 @@ export function useLogsSelection(containerRef: RefObject<HTMLElement | null>, en
       selectionIn(container.getRootNode())?.setBaseAndExtent(container, 0, container, container.childNodes.length);
     };
     window.addEventListener("pointerdown", onPointerDown, true);
+    window.addEventListener("focusin", onFocusIn, true);
+    window.addEventListener("blur", onBlur);
     window.addEventListener("keydown", onKeyDown, true);
     return () => {
       window.removeEventListener("pointerdown", onPointerDown, true);
+      window.removeEventListener("focusin", onFocusIn, true);
+      window.removeEventListener("blur", onBlur);
       window.removeEventListener("keydown", onKeyDown, true);
     };
   }, [containerRef, enabled]);
