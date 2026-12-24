@@ -79,11 +79,20 @@ function createPanel(first: DebugsyPanelProps): MountedPanel {
   let prevMode = model.get().mode;
   let wasAgentIn = agentIsIn(model.get().agent);
   let cameFrom: Element | null = null;
-  /** Above whatever the app has opened since. The panel leaves the top layer for a moment, which may cost it the focus. */
+  let raising = false;
+  /**
+   * Above whatever the app has opened since. The panel leaves the top layer for a moment, which may cost it the focus:
+   * the browser then hands it to an element of the app's, and that one is not where the reader came from.
+   */
   const raise = (): void => {
     const focused = shadow.activeElement instanceof HTMLElement ? shadow.activeElement : null;
-    host.raise();
-    if (focused?.isConnected && shadow.activeElement !== focused) focused.focus({ preventScroll: true });
+    raising = true;
+    try {
+      host.raise();
+      if (focused?.isConnected && shadow.activeElement !== focused) focused.focus({ preventScroll: true });
+    } finally {
+      raising = false;
+    }
   };
   const onChange = (): void => {
     const { mode, picking, agent } = model.get();
@@ -108,7 +117,7 @@ function createPanel(first: DebugsyPanelProps): MountedPanel {
   const unsubscribe = model.subscribe(onChange);
 
   const onFocusIn = (event: FocusEvent): void => {
-    if (event.relatedTarget instanceof Element) cameFrom = event.relatedTarget;
+    if (!raising && event.relatedTarget instanceof Element) cameFrom = event.relatedTarget;
   };
   element.addEventListener("focusin", onFocusIn);
   const stopKeys = listenForKeys({
