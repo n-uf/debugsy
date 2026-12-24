@@ -16,11 +16,14 @@ type PanelState = "closed" | "tray" | "open";
 const HOST = "debugsy-host";
 const MAC = /mac|iphone|ipad|ipod|darwin/i;
 
-/** The panel's state, from the element it lives in: `data-dock` is where it is, `pill` when folded to its tray. */
+/**
+ * The panel's state, from the element it lives in. `data-dock` is `bottom` for the full panel, `tray` when
+ * it's folded to its tray and `hidden` when it's closed.
+ */
 function readPanel(): PanelState {
   const dock = document.querySelector<HTMLElement>(HOST)?.dataset.dock;
   if (!dock || dock === "hidden") return "closed";
-  return dock === "pill" ? "tray" : "open";
+  return dock === "tray" || dock === "pill" ? "tray" : "open";
 }
 
 function subscribePanel(onChange: () => void): () => void {
@@ -75,7 +78,9 @@ function press(k: KeyDef): void {
 function keyLabel(k: KeyDef, mods: string, panel: PanelState, off: boolean): string {
   if (k.id === "d") {
     const now = panel === "open" ? "the full panel is open" : panel === "tray" ? "the panel shows its tray" : "the panel is closed";
-    return `${mods}${k.letter}: ${now}; press to ${panel === "open" ? "close it" : "open the full panel"}`;
+    // The panel's own round: none, tray, full, tray, …
+    const next = panel === "open" ? "fold to its tray" : panel === "tray" ? "open the full panel" : "show its tray";
+    return `${mods}${k.letter}: ${now}; press to ${next}`;
   }
   if (k.id === "find") return `/: filter the log${off ? " (the full panel isn't open)" : ""}`;
   return `Escape: close the panel${off ? " (already closed)" : ""}`;
@@ -132,7 +137,7 @@ export function PanelKeys(): React.ReactElement {
             aria-disabled={off}
             aria-pressed={k.id === "d" ? latched : undefined}
             // The toggle has a fixed name, its state in aria-pressed (the full sentence stays in the tooltip)
-            aria-label={k.id === "d" ? "Alt+Shift+D: open or close the full panel" : label}
+            aria-label={k.id === "d" ? "Alt+Shift+D: switch the panel between its tray and the full view" : label}
             title={label}
             onClick={() => {
               if (!off) press(k);
