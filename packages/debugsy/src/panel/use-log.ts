@@ -155,7 +155,11 @@ export function useLog(): LogControls {
       const before = api.getSnapshot().nextSeq;
       captureHealthSnapshot();
       const now = api.getSnapshot();
-      if (now.nextSeq === before) return model.note("Nothing logged: system:health is off", { tone: "warn" });
+      if (now.nextSeq === before) {
+        return model.note(now.stopped ? "Nothing logged: logging is stopped" : "Nothing logged: system:health is off", {
+          tone: "warn",
+        });
+      }
       // Whoever reads what Health does stays there
       model.set({ live: now, ...(!isPaused && model.get().tab !== "help" && { tab: "stream" }) });
       // At the newest line, where the snapshot is, and going on from there. Paused by hand, the view stays as it is.
