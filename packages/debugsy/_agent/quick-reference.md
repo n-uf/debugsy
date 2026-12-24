@@ -118,7 +118,8 @@ Verdicts: `value-changed`, `fn-recreated`, `equal-recreated`, `type-changed`,
 | Cmd/Ctrl+A | selects the rows |
 | `c` on a row, or holding it down | copies it |
 | Alt+click on a module or a point | leaves only that on; again puts the others back |
-| Holding a module down | switches all its points |
+| Click on a module | switches all its points |
+| Holding a module down, or ↑ ↓ on it | opens and closes its points |
 
 Filter: `point:auth:*  level:warn,error  kind:render  tag:sso  trace:1a2b  -tag:noise  words  "two words"  /pattern/`
 
@@ -131,7 +132,8 @@ Filter: `point:auth:*  level:warn,error  kind:render  tag:sso  trace:1a2b  -tag:
 />
 ```
 
-More props: `theme`, `onThemeChange`, `shortcut`, `cspNonce`,
+More props: `theme`, `onThemeChange`, `defaultModuleNav` (`capsule`, `popover`,
+`strip`), `defaultLayout` (`top`, `side`), `shortcut`, `cspNonce`,
 `stayInteractiveOverModals`, `captureReactWarnings`, `enableAgent`. `defaultVisible`
 is short for `defaultMode="full"`, or `"tray"` with `defaultDock="pill"`.
 
@@ -139,9 +141,10 @@ is short for `defaultMode="full"`, or `"tray"` with `defaultDock="pill"`.
 | --- | --- |
 | Depth | how deep a copy goes: `str`, `1`, `3`, `5`, `10` or `all` |
 | Copy | the newest 50 lines, then all of them |
-| Agent, Trace | a summary for a coding agent; the whole log as a `.debugsy.json` file |
+| Brief, Trace | a summary for a coding agent; the whole log as a `.debugsy.json` file |
 | Pause, Resume | holds the view still, as scrolling away from the newest line does |
-| Mark, Health | a line to find your place by; a snapshot of the page, held on screen |
+| Mark, Health | a line to find your place by; a snapshot of the page, its counts in the line |
+| Help | what the last used control does, and what it is doing now |
 | Pick, Highlight | the component behind an element; a flash at each render. In development and test |
 | Clear | the log; with a held view, a second press drops that too |
 | Tags | `Clr`/`All`, `AND`/`OR`, `Rst`, and a tag on a row |
