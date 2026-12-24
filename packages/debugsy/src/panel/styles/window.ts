@@ -77,7 +77,7 @@ export const WINDOW_CSS = `
 
 @container dbg-panel (width < 560px){
   .dbg-body{display:grid;grid-template-columns:minmax(0,1fr) auto;grid-template-rows:minmax(0,1fr) fit-content(40%)}
-  .dbg-view-modes{display:none}
+  .dbg-views>.dbg-view-modes{display:none}
   .dbg-views .dbg-word{padding:0 3px}
   .dbg-rail{grid-column:2;grid-row:1 / -1}
   .dbg-sidebar{grid-column:1;grid-row:2;width:auto;height:auto;border-left:0;border-top:1px solid var(--c-line)}
