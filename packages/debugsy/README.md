@@ -78,8 +78,8 @@ What you switch in the panel or by `dsy` is remembered in localStorage
 | Entry | What's in it |
 | --- | --- |
 | `@n-uf/debugsy` | The core: `defineModule`, `dsy`, `createDebugsy`, `configureDebugsy`, `addCollector`, `attachStore`, `exportTrace`, `parseTrace`, `snapshotValue`, `redactString`, `computeChangeVerdict`, `exposeConsole`. No React, safe on a server |
-| `/react` | `useWhyRendered`, `useRenderTracker`, `useDebugsy`, `<DebugsyProfiler>`, `createReactErrorHandlers`, `captureBoundaryError`, `captureReactWarnings`, `highlightRenders`, `inspectFiberComponent`, `discoverReactRoots`, `installEarlyReactHook` |
-| `/collectors` | `breadcrumbsCollector`, `longTasksCollector`, `resourceTimingCollector`, `wrapFetch`, `zustandAdapter`, `tanStackQueryAdapter` |
+| `/react` | `useWhyRendered`, `useRenderTracker`, `useDebugsy`, `<DebugsyProfiler>`, `createReactErrorHandlers`, `captureBoundaryError`, `captureReactWarnings`, `highlightRenders`, `isHighlightOn`, `subscribeHighlight`, `inspectFiberComponent`, `discoverReactRoots`, `installEarlyReactHook`, `configureDeps`, `getDepsControl`, `resetDepsControl`, `subscribeDepsControl`, `explainRender`, `diffDebugValues`, `analyzeChangeDelta` |
+| `/collectors` | `breadcrumbsCollector`, `longTasksCollector`, `resourceTimingCollector`, `wrapFetch`, `zustandAdapter`, `tanStackQueryAdapter`, `captureHealthSnapshot`, `installDebugsyCli`, `createDebugsyCli` |
 | `/panel` | `<DebugsyPanel />` and `mountDebugsyPanel()`, development only |
 | `/panel/live` | The same two, in every build |
 | `/agent` | `enableAgent`, `disableAgent`, `getAgentKernel`, development and test only |
@@ -171,8 +171,10 @@ context beside the props to have them named.
 - **`useRenderTracker` options**: more than `maxRendersInWindow` (20) commits or
   `maxMountsInWindow` (4) mounts within `windowMs` (1000) log a warning and call
   `onExcessive(report)`. With `highlight: true`, the element that has
-  `highlightRef` flashes an outline at each commit. `highlightRenders(false)`
-  turns every flash off.
+  `highlightRef` flashes an outline at each commit. Its label counts the commits
+  and, with `useWhyRendered` under the same name, says what changed:
+  `Card ×7 · items (same value), onClick`. `highlightRenders(false)` turns every
+  flash off, also after a reload.
 - **`<DebugsyProfiler id="Table">`** logs how long React took to render what's
   inside it, in `perf:profiler`.
 - **`inspectFiberComponent(target)`** takes a component's name, a DOM element or
@@ -180,6 +182,41 @@ context beside the props to have them named.
 
 None of these stops a render, and in a production build none of them does
 anything. `<DebugsyProfiler>` is then just its children.
+
+### Less noise
+
+`configureDeps` sets what `useWhyRendered` logs, until the page reloads:
+
+```ts
+import { configureDeps } from "@n-uf/debugsy/react";
+
+configureDeps({ level: "quiet", filter: "loop-risks", excludedComponents: ["Clock"] });
+```
+
+- **`level`**: `silent`, `quiet` (warnings, and values that keep changing once the
+  page has started up), `normal` (the default) or `verbose` (each commit on its
+  own line).
+- **`filter`**: `all`, `functions-only`, `objects-only`, `unstable-only` (values
+  that keep changing) or `loop-risks` (those, and what was only made anew).
+- **`allowedComponents`, `excludedComponents`**: by the name given to the hook.
+
+Each change in the log has its `count`, whether it's `frequent`, and its `phase`.
+A value is frequent when three changes in a row came quickly after one another;
+`thresholds` has the limits by type and phase. The phase is `init` until no
+tracked component has mounted or changed for `initPhaseMs` (5000), and `runtime`
+from then on.
+
+### Reading a change
+
+These three work on events from the log, redacted already:
+
+- `explainRender(event)` puts a render event in a sentence: `Card rendered with 1
+  passed value changed: items (new array, equal by value). Avoidable unless own
+  state or context changed: every changed value is equal by value.`
+- `diffDebugValues(change.from, change.to)` lists the entries that differ, one
+  level deep, with a `summary` such as `+2 -1 ~3`.
+- `analyzeChangeDelta(change)` gives a short `delta` (`+3 keys`, `fn recreated`)
+  and an `impact`: `low`, `medium` or `high`.
 
 ## Errors and warnings
 
@@ -214,6 +251,23 @@ breadcrumbsCollector();
 attachStore(zustandAdapter(useCart, { name: "cart" })); // logs which fields changed
 export const loggedFetch = wrapFetch(fetch); // the global one stays as it is
 ```
+
+## In the console
+
+```ts
+import { installDebugsyCli } from "@n-uf/debugsy/collectors";
+import { configureDeps, getDepsControl } from "@n-uf/debugsy/react";
+
+installDebugsyCli(window, { deps: { configureDeps, getDepsControl } });
+```
+
+Then `debugsy.help()` lists the commands: `debugsy.status.summary()`,
+`debugsy.deps.quiet()`, `debugsy.health()`, `debugsy.stop()` and more, next to the
+methods of `dsy`. Without the first argument they go on `window` in development
+and test only; name it and they are there in production too.
+
+`captureHealthSnapshot()` returns memory, viewport, DOM size and the state of the
+log as plain JSON, and logs it in `system:health`.
 
 ## The panel
 
@@ -422,7 +476,8 @@ a rewrite, and no v1 log, setting or point name carries over.
 | `useWhyDidYouUpdate`, which returned change counts | `useWhyRendered` from `/react`. It returns `void`; use `onChurn` to react to it |
 | `useRenderTracker` with `renderThreshold`, `onExcessiveRenders` | From `/react`, with `maxRendersInWindow`, `onExcessive` |
 | `@n-uf/debugsy/core` | Removed: the package root is the core, and the hooks are in `/react` |
-| `captureHealthSnapshot()` | `dsy.getSnapshot()` for the log and settings, `exportTrace()` for a file |
+| `captureHealthSnapshot()` | The same name from `/collectors`, with other fields. `dsy.getSnapshot()` for the log and settings, `exportTrace()` for a file |
+| `debugsy.deps`, `debugsy.status` in the console | After `installDebugsyCli()` from `/collectors`. `emergency.activate()` is `stop()` |
 | The `UnifiedSurfaceDebug` type | `DebugsyGlobal`, the type of `dsy` |
 | `registerModule` and bare point names, `"session"` | `defineModule`, and `module:point`, `"auth:session"` |
 | `dsy.warn("session", …)`, `getDebugsy()` | `auth.session.warn(…)`, or `dsy.log("auth:session", "warn", …)` |

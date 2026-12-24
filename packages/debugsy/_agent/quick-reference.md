@@ -8,11 +8,14 @@ import {
   dsy, exportTrace, exposeConsole, parseTrace, redactString, snapshotValue,
 } from "@n-uf/debugsy";
 import {
-  captureBoundaryError, captureReactWarnings, createReactErrorHandlers, DebugsyProfiler, discoverReactRoots,
-  highlightRenders, inspectFiberComponent, installEarlyReactHook, useDebugsy, useRenderTracker, useWhyRendered,
+  analyzeChangeDelta, captureBoundaryError, captureReactWarnings, configureDeps, createReactErrorHandlers,
+  DebugsyProfiler, diffDebugValues, discoverReactRoots, explainRender, getDepsControl, highlightRenders,
+  inspectFiberComponent, installEarlyReactHook, isHighlightOn, resetDepsControl, subscribeDepsControl,
+  subscribeHighlight, useDebugsy, useRenderTracker, useWhyRendered,
 } from "@n-uf/debugsy/react";
 import {
-  breadcrumbsCollector, longTasksCollector, resourceTimingCollector, tanStackQueryAdapter, wrapFetch, zustandAdapter,
+  breadcrumbsCollector, captureHealthSnapshot, createDebugsyCli, installDebugsyCli, longTasksCollector,
+  resourceTimingCollector, tanStackQueryAdapter, wrapFetch, zustandAdapter,
 } from "@n-uf/debugsy/collectors";
 import { DebugsyPanel, mountDebugsyPanel } from "@n-uf/debugsy/panel"; // or /panel/live, in every build
 import { disableAgent, enableAgent, getAgentKernel } from "@n-uf/debugsy/agent";
@@ -89,7 +92,16 @@ const { highlightRef } = useRenderTracker("Card", {
 });
 <DebugsyProfiler id="Table">…</DebugsyProfiler>
 inspectFiberComponent("Card"); // { name, key, parents, props, hooks, contexts } or null
+
+configureDeps({ level: "normal", filter: "all", allowedComponents: null, excludedComponents: [], initPhaseMs: 5000 });
+explainRender(event); // a sentence for a render event
+diffDebugValues(change.from, change.to); // { entries, summary: "+2 -1 ~3", truncated, unknown, hidden? }
+analyzeChangeDelta(change); // { kind, delta: "+3 keys", sizeDelta?, complexityDelta?, impact }
 ```
+
+Levels: `silent`, `quiet`, `normal`, `verbose`. Filters: `all`, `functions-only`,
+`objects-only`, `unstable-only`, `loop-risks`. An event from which they left changes
+out has the tag `filtered`: don't call such a render avoidable.
 
 The numbers are the defaults. `useWhyRendered` returns `void`.
 

@@ -24,8 +24,8 @@ The panel reads the agent's state from the store and never imports `/agent`.
 | Folder | Holds |
 | --- | --- |
 | `src/core` | the store and its ring, activation, redaction, snapshots, change verdicts, the API |
-| `src/react` | `useWhyRendered`, `useRenderTracker`, the profiler, error and warning capture, Fiber inspection, the render flash |
-| `src/collectors` | breadcrumbs, performance entries, `wrapFetch`, store adapters |
+| `src/react` | `useWhyRendered`, `useRenderTracker`, the profiler, error and warning capture, Fiber inspection, the render flash, diffs and explanations of a change |
+| `src/collectors` | breadcrumbs, performance entries, `wrapFetch`, store adapters, the health snapshot, the console commands |
 | `src/panel` | the host element, the model, the views, the filter, the picker, themes |
 | `src/agent` | the permission and kill latch, the nine tools, overrides, the badge, the line to the broker |
 | `src/bundler` | what the Vite, Next.js and webpack plugins share, and the development relay |
@@ -89,7 +89,15 @@ equal.
   2 ms.
 - `installEarlyReactHook` puts a `__REACT_DEVTOOLS_GLOBAL_HOOK__` in place, or
   listens to the one that's there. React looks for it once, as `react-dom` loads.
-- In production each export is a constant that does nothing, chosen by
+- `deps-control` keeps the settings and counts of `useWhyRendered` in the store. It
+  runs no timer: start-up ends when the clock says so, the next time someone asks.
+  A value's changes are counted by component and name, and rows that change together
+  count once.
+- `diff` and `explain` read stored `DebugValue`s only, never the app's values. What a
+  copy can't prove equal (a function, a cut or hidden value) counts as `unknown`.
+- `/collectors` can't import `/react`, so `installDebugsyCli` is handed
+  `configureDeps` and `getDepsControl`.
+- In production each hook and switch is a constant that does nothing, chosen by
   `process.env.NODE_ENV` so that a bundler can drop the rest.
 
 ## The panel
@@ -149,7 +157,7 @@ Production bundles in bytes, minified and gzipped without React, from
 | `panel-server` | 62 | must be `() => null` |
 | `agent` | 94 | 150 |
 | `react`: the two render hooks and the profiler | 234 | none |
-| `panel-live` | 25,997 | none |
+| `panel-live` | 26,015 | none |
 | each `noop*` entry, unused | 20 | 100 |
 
 The core has 13 bytes to spare, so a feature that isn't essential belongs in another
@@ -169,7 +177,8 @@ entry.
 
 ## Tests
 
-`test/r1` to `test/r12` each hold one requirement: `r3` value hiding, `r4` secrets,
+`test/r1` to `test/r13` each hold one requirement: `r3` value hiding, `r4` secrets,
 `r7` the agent RPC and relay, `r8` the panel's isolation, `r9` what production
-bundles leave out, `r12` the panel and agent together. Run `pnpm --filter @n-uf/debugsy test`, `lint`, `check-types` and
+bundles leave out, `r12` the panel and agent together, `r13` diffs, explanations,
+deps control, highlight labels, health and the console commands. Run `pnpm --filter @n-uf/debugsy test`, `lint`, `check-types` and
 `build`.
