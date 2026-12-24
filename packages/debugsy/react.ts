@@ -22,6 +22,7 @@ export {
   type DiffOptions,
   type DiffResult,
 } from "./src/react/diff";
+export { type EffectTrackerOptions, useEffectTracker } from "./src/react/effect-tracker";
 export { captureBoundaryError, createReactErrorHandlers, type ReactErrorHandlers } from "./src/react/errors";
 export { explainRender } from "./src/react/explain";
 export {
