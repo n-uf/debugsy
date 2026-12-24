@@ -122,7 +122,8 @@ export function Word(props: WordProps): ReactElement {
       onPointerLeave={onPointerEnd}
       onMouseEnter={() => tell(true)}
       onMouseLeave={() => tell(false)}
-      onFocus={() => tell(true)}
+      // By the keyboard: after a press the pointer says it, and a focus put here by the panel has nothing to say
+      onFocus={(event) => event.currentTarget.matches(":focus-visible") && tell(true)}
       onBlur={() => tell(false)}
     >
       {lamp ? <Lamp state={lamp} /> : null}
