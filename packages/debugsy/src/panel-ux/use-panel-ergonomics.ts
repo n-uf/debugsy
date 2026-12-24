@@ -1,0 +1,56 @@
+/**
+ * What a panel in a shadow root has to do by itself. Both listen on the window on the way down, ahead of any handler of
+ * the app's, and go by `composedPath`: outside the shadow root an event's `target` is only the host.
+ */
+import { type RefObject, useEffect } from "react";
+import { isEditable } from "../panel/shortcuts";
+
+/** By the letter, or by the key's place where the layout has no Latin letters */
+const isSelectAll = ({ key, code, ctrlKey, metaKey, altKey, shiftKey }: KeyboardEvent): boolean =>
+  (ctrlKey || metaKey) && !altKey && !shiftKey && (/^[a-z]$/i.test(key) ? key.toLowerCase() === "a" : code === "KeyA");
+
+/** `ShadowRoot.getSelection` is Chromium's; elsewhere the window's selection reaches into a shadow root */
+function selectionIn(root: Node): Selection | null {
+  const own = (root as Partial<Pick<Document, "getSelection">>).getSelection;
+  return typeof own === "function" ? own.call(root as Document) : window.getSelection();
+}
+
+/**
+ * Cmd/Ctrl+A anywhere in the panel selects what the container holds, and nothing of the page. In a text field it stays
+ * the field's. Outside a shadow root only keys pressed inside the container count.
+ */
+export function useLogsSelection(containerRef: RefObject<HTMLElement | null>, enabled = true): void {
+  useEffect(() => {
+    if (!enabled) return;
+    const onKeyDown = (event: KeyboardEvent): void => {
+      const container = containerRef.current;
+      if (!container || !isSelectAll(event)) return;
+      const root = container.getRootNode();
+      const path = event.composedPath();
+      if (!path.includes(root === document ? container : root) || isEditable(path[0])) return;
+      event.preventDefault();
+      event.stopPropagation();
+      // Not `addRange`: Chromium ignores a range inside a shadow root there
+      selectionIn(root)?.setBaseAndExtent(container, 0, container, container.childNodes.length);
+    };
+    window.addEventListener("keydown", onKeyDown, true);
+    return () => window.removeEventListener("keydown", onKeyDown, true);
+  }, [containerRef, enabled]);
+}
+
+/** Calls `onClose` for a press anywhere but in the host, its shadow root included */
+export function useClickOutside(
+  hostRef: RefObject<Element | null>,
+  onClose: (event: PointerEvent) => void,
+  enabled = true,
+): void {
+  useEffect(() => {
+    if (!enabled) return;
+    const onPointerDown = (event: PointerEvent): void => {
+      const host = hostRef.current;
+      if (host && !event.composedPath().includes(host)) onClose(event);
+    };
+    window.addEventListener("pointerdown", onPointerDown, true);
+    return () => window.removeEventListener("pointerdown", onPointerDown, true);
+  }, [hostRef, onClose, enabled]);
+}
