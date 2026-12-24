@@ -448,9 +448,15 @@ function Popover({ group, leaving }: PaneProps): ReactElement {
   };
   // Before every paint: a module may have come or gone beside it
   useLayoutEffect(place);
+  // And where its word moves under it: the window resized, or the tray's rail scrolled
   useEffect(() => {
+    const row = shelf.current?.parentElement?.querySelector(".dbg-tray-row");
     window.addEventListener("resize", place);
-    return () => window.removeEventListener("resize", place);
+    row?.addEventListener("scroll", place, true);
+    return () => {
+      window.removeEventListener("resize", place);
+      row?.removeEventListener("scroll", place, true);
+    };
   });
 
   // A press anywhere else closes it; a module's word is the pane's own
