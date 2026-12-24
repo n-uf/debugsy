@@ -8,7 +8,11 @@
  *
  * The window is the `dbg-panel` query container: the narrow layout follows the panel's width, not the viewport's. Below
  * 560px the sidebar moves under the logs, at most 40% of the body and scrolling, so the log list keeps a readable
- * width; the action rail keeps the body's full height beside both.
+ * width; the action rail keeps the body's full height beside both. The sidebar's View has List and Timeline as well,
+ * so there the strip above the log leaves them out and stays one line.
+ *
+ * At a fractional pixel ratio the page would show in a hairline where two parts meet: the log's own colour reaches 1px
+ * under the tray, and the tray has one behind its strip.
  *
  * The window never grows past the viewport. The panel caps its height by the edge and the tray it measures; until it has
  * measured a tray that grew, the body gives up the difference here, so the resize edge stays on screen.
@@ -23,9 +27,9 @@ export const WINDOW_CSS = `
 .dbg-chassis[data-dock="hidden"][data-leaving="true"]{animation-name:dbg-k-strip-out}
 .dbg-chassis[data-dock="hidden"]>.dbg-control{box-shadow:none}
 .dbg-extended{position:relative;display:flex;flex-direction:column;flex:0 1 auto;min-height:0;background:var(--c-bg);
-  box-shadow:0 -1px 0 var(--c-line),var(--c-shadow);animation:dbg-k-rise .18s ease-out}
+  box-shadow:0 1px 0 var(--c-bg),0 -1px 0 var(--c-line),var(--c-shadow);animation:dbg-k-rise .18s ease-out}
 .dbg-extended[data-folding="true"]{animation:dbg-k-sink .18s ease-in forwards}
-.dbg-control{position:relative;z-index:1;flex:none;box-shadow:0 -1px 0 var(--c-line),var(--c-shadow-compact)}
+.dbg-control{position:relative;z-index:1;flex:none;background:var(--c-bg);border-radius:inherit;box-shadow:0 -1px 0 var(--c-line),var(--c-shadow-compact)}
 .dbg-extended+.dbg-control{box-shadow:none}
 .dbg-edge{position:relative;display:block;width:100%;height:9px;flex:none;cursor:ns-resize;touch-action:none;outline:none;
   background:var(--c-bg);border-bottom:1px solid var(--c-line)}
@@ -73,6 +77,7 @@ export const WINDOW_CSS = `
 
 @container dbg-panel (width < 560px){
   .dbg-body{display:grid;grid-template-columns:minmax(0,1fr) auto;grid-template-rows:minmax(0,1fr) fit-content(40%)}
+  .dbg-views>.dbg-divider,.dbg-views>.dbg-divider~.dbg-word{display:none}
   .dbg-rail{grid-column:2;grid-row:1 / -1}
   .dbg-sidebar{grid-column:1;grid-row:2;width:auto;height:auto;border-left:0;border-top:1px solid var(--c-line)}
 }

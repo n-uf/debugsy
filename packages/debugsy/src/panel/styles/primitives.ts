@@ -27,7 +27,7 @@ export const PRIMITIVES_CSS = `
 .dbg-word[data-tone="warn"]{color:var(--c-warn)}
 .dbg-word[data-pill="true"][data-active="true"]{color:var(--c-caution);-webkit-text-stroke-width:.2px;background:transparent;
   box-shadow:inset 0 0 0 1px var(--c-caution)}
-.dbg-word-label{position:relative;min-width:0;overflow:hidden;text-overflow:ellipsis}
+.dbg-word-label{position:relative;min-width:0;text-align:left;overflow:hidden;text-overflow:ellipsis}
 .dbg-mark{position:absolute;left:50%;top:-1px;width:10px;height:3px;margin-left:-5px;border-radius:1.5px;
   background:var(--c-accent);box-shadow:0 0 5px color-mix(in srgb,var(--c-accent) 85%,transparent);animation:dbg-k-fade .14s ease-out}
 .dbg-fill{position:absolute;left:0;bottom:0;height:2px;background:var(--c-accent);box-shadow:0 0 5px color-mix(in srgb,var(--c-accent) 80%,transparent);

@@ -34,7 +34,7 @@ export const TRAY_CSS = `
 .dbg-readout [data-tone="caution"] .dbg-readout-msg{color:var(--c-caution)}
 .dbg-readout-empty{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--c-muted)}
 .dbg-readout-actions{display:flex;align-items:stretch;gap:2px;flex:none;max-width:70%;padding:0 4px;overflow-x:auto;scrollbar-width:none;border-left:1px solid var(--c-line)}
-.dbg-readout-group{display:grid;grid-template-rows:repeat(2,auto);grid-auto-flow:column;grid-auto-columns:max-content;align-content:center;justify-items:stretch;column-gap:2px;
+.dbg-readout-group{display:grid;grid-template-rows:repeat(2,18px);grid-auto-flow:column;grid-auto-columns:max-content;align-content:center;justify-items:stretch;column-gap:2px;
   animation:dbg-k-tray-in .16s ease-out}
 .dbg-strip{display:flex;align-items:center;gap:6px;height:30px;padding:0 8px}
 

@@ -1,5 +1,5 @@
 /** What `useWhyRendered` logs, by hand: the words in the tray, and the strip that says what each choice does. */
-import { type ReactElement, type ReactNode, useMemo, useSyncExternalStore } from "react";
+import { Fragment, type ReactElement, type ReactNode, useMemo, useSyncExternalStore } from "react";
 import { api } from "../core/global";
 import type { DebugEvent } from "../core/types";
 import { configureDeps, type DepsControlState, type DepsFilter, type DepsLevel, getDepsControl, subscribeDepsControl } from "../react/deps-control";
@@ -170,10 +170,13 @@ function Logged({ events }: { readonly events: readonly DebugEvent[] }): ReactEl
         </span>
         {TALLIES.map(([one, many], i) =>
           counts[i]! > 0 ? (
-            <span key={one}>
-              {" · "}
-              {counts[i]} {counts[i] === 1 ? one : many}
-            </span>
+            // The line breaks between two of them, never inside one
+            <Fragment key={one}>
+              {" "}
+              <span>
+                · {counts[i]} {counts[i] === 1 ? one : many}
+              </span>
+            </Fragment>
           ) : null,
         )}
       </span>

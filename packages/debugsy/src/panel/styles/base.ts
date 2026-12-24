@@ -15,7 +15,7 @@ export const BASE_CSS = `
 .dbg-chassis :where(ol,ul){list-style:none}
 .dbg-chassis :where(h2,h3){font:inherit}
 .dbg-chassis :where(svg){display:block}
-.dbg-chassis :where(pre,kbd){font-family:var(--mono);font-size:1em;background:transparent}
+.dbg-chassis :where(pre,kbd,code){font-family:var(--mono);font-size:1em;background:transparent}
 .dbg-chassis :where(b){font-weight:bolder}
 .dbg-chassis ::placeholder{color:var(--c-muted);opacity:1}
 `;
