@@ -756,6 +756,22 @@ describe("useLogsSelection", () => {
     expect(selectAll(log, { key: "ф" }).defaultPrevented, "a layout without an a").toBe(true);
   });
 
+  it("goes by the last press while nothing has the focus, as after a click on a button in Safari", () => {
+    const { shadow, log } = shadowPanel();
+    withOwnSelection(shadow);
+    const button = shadow.appendChild(document.createElement("button"));
+    const field = document.body.appendChild(document.createElement("textarea"));
+    const press = (target: EventTarget): void =>
+      act(() => void target.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, composed: true })));
+    render(<Select log={log} />);
+    press(button);
+    expect(selectAll(document.body).defaultPrevented).toBe(true);
+    expect(select).toHaveBeenCalledExactlyOnceWith(log, 0, log, 2);
+    expect(selectAll(field).defaultPrevented, "the app's own field has the focus").toBe(false);
+    press(document.body);
+    expect(selectAll(document.body).defaultPrevented).toBe(false);
+  });
+
   it("outside a shadow root counts keys inside the container only, and really selects it", () => {
     const log = document.body.appendChild(Object.assign(document.createElement("div"), { innerHTML: "<p>one</p><p>two</p>" }));
     const beside = document.body.appendChild(document.createElement("p"));

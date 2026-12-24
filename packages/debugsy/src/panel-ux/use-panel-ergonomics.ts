@@ -17,24 +17,36 @@ function selectionIn(root: Node): Selection | null {
 
 /**
  * Cmd/Ctrl+A anywhere in the panel selects what the container holds, and nothing of the page. In a text field it stays
- * the field's. Outside a shadow root only keys pressed inside the container count.
+ * the field's. Outside a shadow root only the container itself counts. A press that focuses nothing (any button, in
+ * Safari) leaves the key to the body: then it goes by where that press was.
  */
 export function useLogsSelection(containerRef: RefObject<HTMLElement | null>, enabled = true): void {
   useEffect(() => {
     if (!enabled) return;
+    let pressedHere = false;
+    const isHere = (container: HTMLElement, event: Event): boolean => {
+      const root = container.getRootNode();
+      return event.composedPath().includes(root === document ? container : root);
+    };
+    const onPointerDown = (event: PointerEvent): void => {
+      pressedHere = !!containerRef.current && isHere(containerRef.current, event);
+    };
     const onKeyDown = (event: KeyboardEvent): void => {
       const container = containerRef.current;
       if (!container || !isSelectAll(event)) return;
-      const root = container.getRootNode();
-      const path = event.composedPath();
-      if (!path.includes(root === document ? container : root) || isEditable(path[0])) return;
+      const target = event.composedPath()[0];
+      const unfocused = target === document.body || target === document.documentElement;
+      if (!(isHere(container, event) || (unfocused && pressedHere)) || isEditable(target)) return;
       event.preventDefault();
       event.stopPropagation();
-      // Not `addRange`: Chromium ignores a range inside a shadow root there
-      selectionIn(root)?.setBaseAndExtent(container, 0, container, container.childNodes.length);
+      selectionIn(container.getRootNode())?.setBaseAndExtent(container, 0, container, container.childNodes.length);
     };
+    window.addEventListener("pointerdown", onPointerDown, true);
     window.addEventListener("keydown", onKeyDown, true);
-    return () => window.removeEventListener("keydown", onKeyDown, true);
+    return () => {
+      window.removeEventListener("pointerdown", onPointerDown, true);
+      window.removeEventListener("keydown", onKeyDown, true);
+    };
   }, [containerRef, enabled]);
 }
 
