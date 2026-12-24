@@ -76,7 +76,7 @@ export function useLog(): LogControls {
   const scroll = useScrollFollowing({
     containerRef: scrollerRef, live, newestFirst: true, isPaused, itemHeight: ROW_HEIGHT, thresholdPx: SCROLL_AWAY_PX,
   });
-  const { returnToFollowing, freeze } = scroll;
+  const { returnToFollowing } = scroll;
   const shown = frozen ?? scroll.snapshot ?? live;
 
   const tags = useDiscoveredTags(live.events);
@@ -156,9 +156,10 @@ export function useLog(): LogControls {
       captureHealthSnapshot();
       const now = api.getSnapshot();
       if (now.nextSeq === before) return model.note("Nothing logged: system:health is off", { tone: "warn" });
-      model.set({ live: now, ...(!isPaused && { tab: "stream" }) });
-      // Held there, so that a busy log doesn't push it away at once. Paused by hand, the view stays as it is.
-      if (!isPaused) freeze(now);
+      // Whoever reads what Health does stays there
+      model.set({ live: now, ...(!isPaused && model.get().tab !== "help" && { tab: "stream" }) });
+      // At the newest line, where the snapshot is, and going on from there. Paused by hand, the view stays as it is.
+      if (!isPaused) returnToFollowing();
       model.note(isPaused ? "Health snapshot logged. Resume to see it." : "Health snapshot logged", { tone: "ok" });
     },
   };

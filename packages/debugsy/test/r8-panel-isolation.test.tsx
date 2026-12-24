@@ -375,6 +375,7 @@ describe("R8: themes", () => {
     expect(["dark", "light"]).toContain(chassis()?.dataset.theme);
     await render(<DebugsyPanel defaultVisible theme="paper" />);
     expect(chassis()?.dataset.theme).toBe("paper");
+    await click(button("Settings"));
     await click(button("contrast"));
     expect(chassis()?.dataset.theme).toBe("contrast");
   });
@@ -443,6 +444,7 @@ describe("R8: keys", () => {
     expect(chassis()).not.toBeNull();
 
     // The innermost first: the field's text, the drawer, the panel
+    await click(button("Settings"));
     await click(button("Agent details"));
     const input = shadow().querySelector<HTMLInputElement>("[data-dbg-query]")!;
     act(() => input.focus());
@@ -900,6 +902,9 @@ describe("R8: the views", () => {
     const list = (): string => shadow().querySelector("[role=treegrid]")!.textContent ?? "";
     expect(list()).toContain("before");
     expect(list()).not.toContain("one");
+    expect(readout()).toBe("Log rendering pausedLog rendering paused");
+    // Once the notice of the pause is over
+    await act(async () => void (await new Promise((done) => setTimeout(done, 3100))));
     expect(readout()).toContain("+2 queued");
     await click(button("Resume"));
     expect(list()).toContain("two");
@@ -913,13 +918,12 @@ describe("R8: the views", () => {
     await mount({ defaultVisible: true });
     const point = (name: string): HTMLButtonElement => shadow().querySelector(`.dbg-nav button[title^="${name}"]`)!;
     const { perf, system } = dsy.getSnapshot().modules;
-    await click(point(perf!.label));
+    await key(point(perf!.label), { key: "ArrowDown" });
     await click(point("perf:renders"));
     expect(dsy.isEnabled("perf:renders")).toBe(true);
     expect(point("perf:renders").getAttribute("aria-pressed")).toBe("true");
-    expect(button(`All ${perf!.label} points, some points on`).getAttribute("aria-pressed")).toBe("mixed");
-    await click(point("Back to modules"));
-    await click(point(system!.label));
+    expect(button(`${perf!.label}, some points on`).getAttribute("aria-pressed")).toBe("mixed");
+    await key(point(system!.label), { key: "ArrowDown" });
     await click(point("system:errors"), { altKey: true });
     expect([dsy.isEnabled("system:errors"), dsy.isEnabled("system:react"), dsy.isEnabled("perf:renders")]).toEqual([true, false, false]);
     await click(point("system:errors"), { altKey: true });
@@ -1058,7 +1062,7 @@ describe("R8: the agent's light and KILL", () => {
     await click(button("Kill"));
     expect(store().agent).toMatchObject({ killed: true, permission: "off" });
     expect(sessionStorage.getItem("debugsy:agent-killed")).toBeTruthy();
-    await click(button("Agent details"));
+    await click(button("Show agent details"));
     await click(button("Reconnect"));
     expect(store().agent?.killed).toBe(false);
     expect(sessionStorage.getItem("debugsy:agent-killed")).toBeNull();
@@ -1072,7 +1076,7 @@ describe("R8: the agent's light and KILL", () => {
       permission: "control", killed: false, connected: true, overridesActive: ["perf:renders"],
       watchedComponents: new Map([["Card", { expiresAt: Date.now() + 30_000 }]]), submitPairingCode, reconnect,
     });
-    await click(button("Agent details"));
+    await click(button("Show agent details"));
     const drawer = shadow().querySelector(".dbg-drawer")!;
     for (const text of ["connected", "control", "perf:renders", "Card"]) expect(drawer.textContent).toContain(text);
     expect(drawer.textContent).toMatch(/(29|30) s left/);

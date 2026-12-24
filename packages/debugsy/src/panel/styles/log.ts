@@ -5,11 +5,24 @@
  * `data-*` attributes.
  */
 export const LOG_CSS = `
-.dbg-views{display:flex;flex-wrap:wrap;align-items:center;gap:0 2px;flex:none;min-height:26px;padding:2px 6px;
+.dbg-views{display:flex;flex-wrap:wrap;align-items:center;gap:2px 10px;flex:none;min-height:26px;padding:2px 6px;
   background:var(--c-bg);border-bottom:1px solid var(--c-line)}
+.dbg-views-start{display:flex;flex-wrap:wrap;align-items:center;gap:0 2px;min-width:0}
+.dbg-views-end{display:flex;flex:1 1 300px;flex-wrap:wrap;justify-content:flex-end;align-items:center;gap:2px;min-width:0;margin-left:auto}
+.dbg-views-end>.dbg-find-row{flex:1 1 130px;max-width:260px;min-width:0;margin:0 4px 0 0}
+.dbg-views-end .dbg-field{width:100%}
+.dbg-view-slot{display:flex;flex:none;width:calc(12ch + 38px);font-family:var(--mono);font-size:var(--fs-chrome)}
 .dbg-view-modes{display:flex;align-items:center;gap:2px;animation:dbg-k-fade .14s ease-out}
 .dbg-view-modes[data-leaving]{animation:dbg-k-unfade .14s ease-in forwards}
-.dbg-view-all{flex:none;margin-left:auto}
+.dbg-view-all{flex:none}
+.dbg-fold{display:grid;grid-template-rows:1fr;flex:none}
+.dbg-fold>div{min-width:0;min-height:0}
+.dbg-fold[data-entering],.dbg-fold-own{animation:dbg-k-unfold .18s ease-out}
+.dbg-fold[data-entering]>div,.dbg-fold-own>div,.dbg-fold[data-leaving]>div{overflow:clip}
+.dbg-fold[data-leaving]{animation:dbg-k-fold .18s ease-in forwards}
+.dbg-filters{display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px;padding:3px 6px;background:var(--c-bg);border-bottom:1px solid var(--c-line)}
+.dbg-filters>.dbg-tag-bar{margin:0}
+.dbg-filters>.dbg-tags{flex:1 1 160px;min-width:0;max-height:40px}
 .dbg-log{position:relative;display:flex;flex-direction:column;flex:1;min-height:0;font-family:var(--mono);
   container:dbg-logs / inline-size;animation:dbg-k-fade .14s ease-out}
 .dbg-log[data-timeline="true"]{animation-name:dbg-k-swap}

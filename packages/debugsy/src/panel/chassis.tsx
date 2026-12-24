@@ -2,10 +2,10 @@
 import { type ReactElement, type RefObject, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { useClickOutside } from "../panel-ux";
 import { agentIsIn } from "./agent-view";
-import { Content, Rail, Sidebar } from "./content";
+import { Content } from "./content";
 import { DepsStrip } from "./deps-controls";
 import { useConcreteTheme, useModel, usePresence, useView } from "./hooks";
-import { pointGroups, pointsOn } from "./module-nav";
+import { ModulePopover, ModuleStrip, pointGroups, pointsOn } from "./module-nav";
 import { isEditable } from "./shortcuts";
 import { AgentStrip, Tray } from "./tray";
 import { countLabel, LogContext, useLog } from "./use-log";
@@ -60,7 +60,6 @@ export function Chassis({ hostRef, publishHeight }: ChassisProps): ReactElement 
   // The whole window leaves with its log as it is
   const folding = notFull && !leaving;
 
-  const frame = useRef<HTMLDivElement>(null);
   const body = useRef<HTMLDivElement>(null);
   const control = useRef<HTMLDivElement>(null);
   const find = useRef<HTMLInputElement>(null);
@@ -79,16 +78,17 @@ export function Chassis({ hostRef, publishHeight }: ChassisProps): ReactElement 
   // Its room is given back as it starts to leave, so the page moves along with it. The strip takes none.
   const takesRoom = shown === "panel" && !leaving;
   const isExtended = extended && !folding;
+  // The log stands above the tray, out of the panel's own box, so the two are measured apart
   useLayoutEffect(() => {
-    const element = frame.current;
-    if (!element || !takesRoom) return;
-    const nominal = TRAY_PX + (isExtended ? EDGE_PX : 0);
-    const stop = observe(element, () => {
-      const measured = element.offsetHeight - (isExtended ? 0 : (body.current?.offsetHeight ?? 0));
-      publishHeight(measured || nominal);
-    });
+    const tray = control.current;
+    if (!tray || !takesRoom) return;
+    const tell = (): void => {
+      const log = isExtended ? body.current : null;
+      publishHeight((tray.offsetHeight || TRAY_PX) + (log ? log.offsetHeight || EDGE_PX : 0));
+    };
+    const stops = [observe(tray, tell), ...(body.current ? [observe(body.current, tell)] : [])];
     return () => {
-      stop();
+      for (const stop of stops) stop();
       publishHeight(null);
     };
   }, [takesRoom, isExtended, publishHeight]);
@@ -119,7 +119,6 @@ export function Chassis({ hostRef, publishHeight }: ChassisProps): ReactElement 
   return (
     <LogContext value={log}>
       <div
-        ref={frame}
         // The strip is another element: the page counts no layout shift, and each has its own way in and out
         key={shown}
         className="dbg-chassis"
@@ -151,19 +150,22 @@ export function Chassis({ hostRef, publishHeight }: ChassisProps): ReactElement 
                   height={height}
                   maxHeight={maxHeight}
                   resizing={resizing}
-                  onResize={(next) => model.set({ height: next })}
+                  onResize={(next) => {
+                    model.touchControl("height");
+                    model.set({ height: next });
+                  }}
                   onResizing={setResizing}
                 />
                 <div className="dbg-body" style={{ height }}>
-                  <Content onFind={() => find.current?.focus()} />
-                  <Rail />
-                  <Sidebar points={points} height={height} maxHeight={maxHeight} findRef={find} />
+                  <Content points={points} height={height} maxHeight={maxHeight} findRef={find} />
                 </div>
               </div>
             ) : null}
             <div ref={control} className="dbg-control">
               {strip ? <DepsStrip events={live.events} leaving={stripLeaving} /> : null}
+              <ModuleStrip groups={groups} />
               <Tray groups={groups} status={isFull ? status.join(" · ") : null} />
+              <ModulePopover groups={groups} />
             </div>
           </>
         )}

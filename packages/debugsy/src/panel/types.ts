@@ -6,6 +6,15 @@ export type DebugsyPanelMode = "full" | "tray" | "none";
 /** Where the panel starts, before `defaultMode`: `pill` is its tray, the others are the full panel along the bottom */
 export type DebugsyDock = "bottom" | "right" | "pill";
 
+/**
+ * How a module's points open from the tray. `capsule`: in place, beside the other modules. `popover`: a shelf above
+ * the module. `strip`: a row across the panel, above the tray.
+ */
+export type DebugsyModuleNavStyle = "capsule" | "popover" | "strip";
+
+/** Where the full panel keeps its views and settings: `top`, a bar above the log, or `side`, a sidebar */
+export type DebugsyPanelLayout = "top" | "side";
+
 /** A key by its place on the keyboard (`KeyD`) and exactly these modifiers */
 export interface ShortcutSpec {
   readonly code: string;
@@ -35,13 +44,17 @@ export interface DebugsyPanelProps {
   readonly defaultMode?: DebugsyPanelMode;
   /** Called with the mode the reader asks for, by a key or a word of the panel */
   readonly onModeChange?: (mode: DebugsyPanelMode) => void;
-  /** Default `dark`. The reader can choose another in the sidebar; a new value here wins over that. */
+  /** Default `dark`. The reader can choose another in the panel; a new value here wins over that. */
   readonly theme?: DebugsyTheme;
-  /** Called with the theme the reader chooses in the sidebar */
+  /** Called with the theme the reader chooses in the panel */
   readonly onThemeChange?: (theme: DebugsyTheme) => void;
   /** Height of the log in px, without the resize edge and the tray. Default 400 */
   readonly defaultHeight?: number;
-  /** A press on the page closes the full panel. The reader can switch it in the sidebar. Default false */
+  /** How a module's points open. Default `capsule`. The reader's own choice, kept in development, wins over it. */
+  readonly defaultModuleNav?: DebugsyModuleNavStyle;
+  /** Where the views and settings are. Default `top`. The reader's own choice, kept in development, wins over it. */
+  readonly defaultLayout?: DebugsyPanelLayout;
+  /** A press on the page closes the full panel. The reader can switch it in the panel. Default false */
   readonly closeOnClickOutside?: boolean;
   /** More words at the right end of the tray */
   readonly extraActions?: readonly DebugsyExtraAction[];

@@ -4,7 +4,7 @@ import { type ReadoutTone, useReadout } from "../panel-ux";
 import { type AgentStatus, agentIsIn } from "./agent-view";
 import { Lamp, type LampState, Meter, Word } from "./controls";
 import { DepsControls } from "./deps-controls";
-import { AgentLight, KillKey } from "./drawer";
+import { AGENT_STATES, AgentLight, KillKey } from "./drawer";
 import { clockOf } from "./format";
 import { useModel, useView } from "./hooks";
 import { ModuleNav, type PointGroup } from "./module-nav";
@@ -80,7 +80,7 @@ function Screen({ status }: { readonly status: string | null }): ReactElement {
 /** Each group is columns of its own, so that the words to the right stay where they are when one comes or goes */
 function Actions(): ReactElement {
   const model = useModel();
-  const { mode, agent, extraActions, live } = useView();
+  const { mode, agent, extraActions, live, drawer } = useView();
   const { liveEvents, isFiltered, confirming, clear, clearFilters } = useLogControls();
   const expand = useRef<HTMLButtonElement>(null);
   const isFull = mode === "full";
@@ -89,7 +89,21 @@ function Actions(): ReactElement {
     <div className="dbg-readout-actions" role="group" aria-label="Panel">
       {agent.state === "off" ? null : (
         <div className="dbg-readout-group">
-          <AgentLight agent={agent} />
+          {/* The light stays a status of its own, under a key that covers it */}
+          <span className="dbg-agent-slot">
+            <AgentLight agent={agent} />
+            <button
+              type="button"
+              className="dbg-agent-open"
+              aria-label="Show agent details"
+              aria-expanded={drawer === "agent" && isFull}
+              title={AGENT_STATES[agent.state]}
+              onClick={() => {
+                model.touchControl("agentDrawer");
+                model.toggleAgentDetails();
+              }}
+            />
+          </span>
           {agentIsIn(agent) ? <KillKey agent={agent} /> : null}
         </div>
       )}
@@ -126,6 +140,7 @@ function Actions(): ReactElement {
           tone="led"
           swaps={7}
           hint={isFull ? "Fold to the tray" : "Open the full log"}
+          topic="mode"
           onClick={() => model.setMode(isFull ? "tray" : "full")}
         >
           {isFull ? "Compact" : "Expand"}
@@ -136,11 +151,12 @@ function Actions(): ReactElement {
           tone={confirming ? "warn" : undefined}
           swaps={7}
           hint={confirming ? "Drop the snapshot and follow the log" : "Empty the log"}
+          topic="clear"
           onClick={clear}
         >
           {confirming ? "Clear 2" : "Clear"}
         </Word>
-        <Word size="sm" block tone="caution" hint="Close the panel" onClick={() => model.setMode("none")}>
+        <Word size="sm" block tone="caution" hint="Close the panel" topic="mode" onClick={() => model.setMode("none")}>
           Close
         </Word>
       </div>
@@ -155,9 +171,12 @@ interface TrayProps {
 }
 
 export function Tray({ groups, status }: TrayProps): ReactElement {
+  const { openModule, moduleNav } = useView();
+  // An open capsule takes its width from the readout, and never pushes it to a row of its own
+  const hasCapsule = moduleNav === "capsule" && groups.some(({ id }) => id === openModule);
   return (
     <div className="dbg-tray" data-dbg-tray="">
-      <div className="dbg-tray-row">
+      <div className="dbg-tray-row" data-capsule={hasCapsule || undefined}>
         <div className="dbg-tray-section">
           <ModuleNav groups={groups} />
         </div>

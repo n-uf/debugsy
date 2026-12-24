@@ -106,7 +106,11 @@ export function captureHealthSnapshot({ log = true }: { readonly log?: boolean }
   const plain = JSON.parse(JSON.stringify(health)) as HealthSnapshot;
   const point = "system:health";
   if (log && isEnabled(s, point)) {
-    emit(s, { kind: "log", point, level: "info", message: "Health snapshot", tags: ["health"], data: snapshot(plain, s.config) });
+    // The counts are in the message too: in production the data shows as its type only
+    const { eventCount, errorCount: errors, renderCount, activePoints } = plain.debugsy;
+    const heap = plain.memory ? `, ${Math.round(plain.memory.usedBytes / 1048576)} MB heap` : "";
+    const message = `Health snapshot · ${eventCount} events, ${errors} errors, ${renderCount} renders, ${activePoints} points${heap}`;
+    emit(s, { kind: "log", point, level: "info", message, tags: ["health"], data: snapshot(plain, s.config) });
   }
   return plain;
 }

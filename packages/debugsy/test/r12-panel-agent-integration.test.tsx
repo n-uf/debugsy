@@ -144,7 +144,7 @@ describe("R12: the panel's KILL and Reconnect", () => {
     expect(getAgentKernel()).toBeNull();
 
     const reconnect = vi.spyOn(slice(), "reconnect");
-    await click(button("Agent details"));
+    await click(button("Show agent details"));
     await click(button("Reconnect"));
     expect(reconnect).toHaveBeenCalledOnce();
     expect(sessionStorage.getItem(KILLED_KEY)).toBeNull();
@@ -186,7 +186,7 @@ describe("R12: the panel's KILL and Reconnect", () => {
 describe("R12: what the agent changes, the human sees", () => {
   it("watches with the time they have left, until it's over", async () => {
     await start({ mode: "control" });
-    await click(button("Agent details"));
+    await click(button("Show agent details"));
     expect(drawer()).toContain("None");
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval", "Date"] });
     const pass = (ms: number): Promise<void> => act(async () => void (await vi.advanceTimersByTimeAsync(ms)));
