@@ -249,6 +249,20 @@ describe("R15: above a dialog opened since", () => {
     expect([dock(), document.activeElement]).toEqual(["hidden", field]);
   });
 
+  it("remembers where the reader came from, though the browser hands the focus to another element in between", async () => {
+    const [field, other] = [0, 1].map(() => document.body.appendChild(document.createElement("input"))) as [HTMLInputElement, HTMLInputElement];
+    await show({ defaultMode: "tray" });
+    // As `hidePopover()` does, to what had the focus when the panel was last shown
+    Object.defineProperty(HTMLElement.prototype, "showPopover", { configurable: true, value: () => other.focus() });
+    field.focus();
+    await act(async () => word("Expand").focus());
+    await click(word("Expand"));
+    await click(word("Compact"));
+    expect(shadow().activeElement).toBe(word("Expand"));
+    await click(word("Close", ".dbg-tray"));
+    expect(document.activeElement).toBe(field);
+  });
+
   it("comes with an agent's light and KILL while the panel is closed, and takes no focus", async () => {
     const field = document.body.appendChild(document.createElement("input"));
     await show();
@@ -800,9 +814,9 @@ describe("R15: dependencies, health and highlight", () => {
       expect(isOpen()).toBe(true);
     });
 
-    it.each(["pointerout", "pointercancel"])("is over with a %s: the next activation counts, by the keyboard or not", async (type) => {
+    it.each(["pointerout", "pointercancel"])("is over with a %s: the next press counts", async (type) => {
       await point(type);
-      await click(module(), { detail: type === "pointerout" ? 0 : 1 });
+      await click(module(), { detail: 1 });
       expect(isOpen()).toBe(true);
     });
 
@@ -851,6 +865,157 @@ describe("R15: what changed, and whether it matters", () => {
     rendered(equal);
     rendered(equal, [FILTERED_TAG]);
     expect(renderGroups(dsy.getSnapshot().events)).toMatchObject([{ component: "Card", commits: 2, avoidable: 1 }]);
+  });
+});
+
+describe("R15: opening rows", () => {
+  const heads = (): HTMLElement[] => all(".dbg-group-head");
+  const opened = (): (string | null)[] => heads().map((head) => head.getAttribute("aria-expanded"));
+  const headOf = (name: string): HTMLElement => heads().find((head) => head.querySelector(".dbg-group-name")!.textContent === name)!;
+  /** What a line says, part by part */
+  const parts = (name: string): string[] => [...headOf(name).children].slice(1).map((el) => el.textContent!);
+  const detailsOf = (name: string): Element => headOf(name).closest(".dbg-group")!.querySelector(".dbg-details")!;
+  const paragraphs = (name: string): string[] => [...detailsOf(name).querySelectorAll(":scope > p")].map((el) => el.textContent!);
+  const view = (name: string): Promise<void> => click(word(name, ".dbg-views"));
+  const allWord = (): HTMLButtonElement => find(".dbg-view-all button") as HTMLButtonElement;
+  const rendered = (component: string, more: Partial<Extract<DebugEvent, { kind: "render" }>> = {}): void =>
+    void emit(currentStore(), { kind: "render", point: "perf:renders", level: "debug", message: `${component} rendered`, component, ...more });
+
+  it("opens each problem and each component on its own", async () => {
+    await log("first", undefined, "error");
+    await log("second", undefined, "warn");
+    rendered("Card");
+    rendered("Row");
+    await show({ defaultMode: "full" });
+    for (const name of ["Errors", "Renders"]) {
+      await view(name);
+      expect(opened(), name).toEqual(["false", "false"]);
+      await click(heads()[0]!);
+      await click(heads()[1]!);
+      expect(opened(), name).toEqual(["true", "true"]);
+      expect(all(".dbg-details")).toHaveLength(2);
+      await click(heads()[0]!);
+      expect(opened(), name).toEqual(["false", "true"]);
+    }
+    await view("Errors");
+    expect(opened(), "kept while another view was on screen").toEqual(["false", "true"]);
+  });
+
+  it("opens and closes all of a view at once, each view by itself", async () => {
+    await show({ defaultMode: "full" });
+    for (const name of ["Stream", "Renders", "Errors"]) {
+      await view(name);
+      expect([allWord().textContent, allWord().disabled], name).toEqual(["Expand all", true]);
+    }
+    await log("first", undefined, "error");
+    await log("second", undefined, "warn");
+    rendered("Card");
+    rendered("Row");
+    await frame();
+    const isOpen = { Stream: () => all(".dbg-row").map((row) => row.getAttribute("aria-expanded")), Renders: opened, Errors: opened };
+    for (const [name, states] of Object.entries(isOpen)) {
+      await view(name);
+      const rows = states().length;
+      expect(rows, name).toBe(name === "Stream" ? 4 : 2);
+      expect(states(), "another view's rows are not this one's").toEqual(Array(rows).fill("false"));
+      // One open row is not all of them
+      await click(all(name === "Stream" ? ".dbg-row-head" : ".dbg-group-head")[0]!);
+      expect(allWord().textContent).toBe("Expand all");
+      await click(allWord());
+      expect([states(), allWord().textContent]).toEqual([Array(rows).fill("true"), "Collapse all"]);
+      await click(allWord());
+      expect([states(), allWord().textContent]).toEqual([Array(rows).fill("false"), "Expand all"]);
+    }
+  });
+
+  it("opens only the lines the filter leaves, and holds the stream for whoever reads them", async () => {
+    await logMany(6);
+    await log("odd one");
+    await show({ defaultMode: "full" });
+    await type("line");
+    await click(allWord());
+    expect(all(".dbg-log-expand")).toHaveLength(6);
+    await type("");
+    expect(allWord().textContent).toBe("Expand all");
+    expect(all(".dbg-log-expand")).toHaveLength(6);
+    for (let i = 0; i < 4; i++) await log(`more ${i}`);
+    expect(banners()).toContain("Viewing snapshot");
+  });
+
+  it("offers List and Timeline for the stream alone", async () => {
+    await show({ defaultMode: "full" });
+    const names = (): string[] => texts(".dbg-views button");
+    expect(names()).toEqual(["Stream", "Renders", "Errors", "List", "Timeline", "Expand all"]);
+    for (const name of ["Renders", "Errors"]) {
+      await view(name);
+      expect(names(), name).toEqual(["Stream", "Renders", "Errors", "Expand all"]);
+    }
+    await view("Stream");
+    await view("Timeline");
+    expect(find(".dbg-ruler")).not.toBeNull();
+    // As wide with either label
+    expect(allWord().querySelector<HTMLElement>(".dbg-word-label")!.style.minWidth).toBe("13.2ch");
+  });
+
+  it("says of a component only what there is to say", async () => {
+    const equal: ChangeRecord = { key: "items", verdict: "equal-recreated" };
+    rendered("Plain", { phase: "mount" });
+    rendered("Busy", { commits: 3, changes: [equal] });
+    rendered("Busy", { level: "warn", commits: 3, message: "Busy renders too often" });
+    rendered("Busy", { phase: "update", actualMs: 20, baseMs: 31 });
+    rendered("Once", { phase: "mount", actualMs: 4, baseMs: 4 });
+    rendered("Memo", { phase: "mount", actualMs: 4, baseMs: 9 });
+    await show({ defaultMode: "full" });
+    await view("Renders");
+    expect(parts("Plain")).toEqual(["Plain", "1 commit"]);
+    expect(parts("Busy")).toEqual(["Busy", "3 commits", "1 avoidable", "1 slow", "1 alert", "20 ms worst"]);
+    expect([...headOf("Busy").querySelectorAll<HTMLElement>(".dbg-count")].map((el) => el.dataset.tone)).toEqual([undefined, "warn", "error", "warn", undefined]);
+    expect(parts("Once")).toEqual(["Once", "1 commit", "4 ms"]);
+
+    await click(allWord());
+    expect(paragraphs("Plain")).toEqual(["Plain mounted."]);
+    expect(paragraphs("Once")).toEqual(["Once rendered (mount) in 4.0 ms."]);
+    expect(paragraphs("Memo")).toEqual(["Memo rendered (mount) in 4.0 ms.", "Slowest commit 4 ms, 9 ms without memoisation"]);
+    expect(paragraphs("Busy").slice(1)).toEqual([
+      "3 commits · 1 avoidable · 1 slow · 1 alert", "Busy rendered", "Slowest commit 20 ms, 31 ms without memoisation",
+    ]);
+  });
+
+  it("says a short problem once, and a long one in full", async () => {
+    const long = `${"long ".repeat(20)}end`;
+    await log("short one", undefined, "error");
+    await log("short one", undefined, "error");
+    await log(long, undefined, "warn");
+    await log("two\nlines", undefined, "warn");
+    await show({ defaultMode: "full" });
+    await view("Errors");
+    expect(parts("short one")).toEqual([expect.stringMatching(/^\d\d:\d\d:\d\d$/), "error", "auth:session", "short one", "×2"]);
+    expect(parts(long)).toHaveLength(4);
+    await click(allWord());
+    expect(paragraphs("short one")).toEqual([expect.stringMatching(/^auth:session · \d\d:\d\d:\d\d\.\d{3} · seq \d+ · 2 occurrences$/)]);
+    for (const message of [long, "two\nlines"]) {
+      expect(paragraphs(message)).toEqual([message, expect.stringMatching(/ · 1 occurrence$/)]);
+    }
+  });
+
+  it("numbers only the objects that a reference points back to", async () => {
+    const loop: Record<string, unknown> = { plain: { a: 1 } };
+    loop.self = loop;
+    await log("flat", undefined, "error", { ttl: 0 });
+    await log("round", undefined, "error", loop);
+    await log("in a map", undefined, "error", new Map([[loop, new Set([loop])]]));
+    await show({ defaultMode: "full" });
+    await view("Errors");
+    await click(allWord());
+    const tree = (name: string): Element => detailsOf(name).querySelector(".dbg-node")!;
+    const ids = (name: string): string[] => [...tree(name).querySelectorAll(".dbg-node-toggle > .dbg-faint")].map((el) => el.textContent!);
+    expect(tree("flat").querySelector(".dbg-node-toggle")!.textContent).toBe("Object(1)");
+    expect(ids("round")).toEqual(["#1"]);
+    expect(tree("round").textContent).toContain("[Circular #1]");
+    // One level in, the root's knowledge still counts
+    await click(tree("round").querySelector(".dbg-children .dbg-node-toggle")!);
+    expect(ids("round")).toEqual(["#1"]);
+    expect(ids("in a map")).toEqual([]);
   });
 });
 

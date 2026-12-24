@@ -1,5 +1,5 @@
 /** The full panel's body: the views, the action rail and the sidebar. */
-import { type ReactElement, type Ref, useMemo, useSyncExternalStore } from "react";
+import { type ReactElement, type Ref, useMemo, useState, useSyncExternalStore } from "react";
 import { revealsValues } from "../core/env";
 import { api } from "../core/global";
 import type { DebugsyTheme, ShortcutSpec } from "./types";
@@ -9,8 +9,8 @@ import { agentSummary } from "./agent-summary";
 import { Word, WordDivider } from "./controls";
 import { downloadTrace } from "./copy";
 import { Drawer } from "./drawer";
-import { ErrorsView, RendersView } from "./group-views";
-import { isProblem } from "./groups";
+import { ErrorsView, MAX_GROUPS, RendersView } from "./group-views";
+import { errorGroups, isProblem, renderGroups } from "./groups";
 import { useModel, usePresence, useView } from "./hooks";
 import type { PanelModel, PanelView } from "./model";
 import { freeTextOf, LEVEL_TERMS, levelTermOf, withLevelTerm } from "./query-terms";
@@ -21,6 +21,11 @@ import { ShortcutList, SidebarSection, StatList } from "./window";
 
 /** As long as the drawer's animation */
 const DRAWER_MS = 160;
+/** As long as `dbg-k-unfade` */
+const MODES_MS = 140;
+
+/** The longer of the two labels of one word */
+const COLLAPSE_ALL = "Collapse all";
 
 const VIEWS = [
   ["stream", "Stream"],
@@ -41,10 +46,47 @@ const HEIGHTS = [200, 400, 600] as const;
 // The views
 // =============================================================================
 
-/** The views as tabs, above the log */
-function ViewStrip({ hasErrors }: { readonly hasErrors: boolean }): ReactElement {
+interface Expansion<K> {
+  readonly expanded: ReadonlySet<K>;
+  readonly isEmpty: boolean;
+  /** Every row there is now is open */
+  readonly isAllOpen: boolean;
+  onExpand(key: K, open: boolean): void;
+  toggleAll(): void;
+}
+
+/** Which rows of a view are open. Each opens on its own, and stays open while another view is on screen. */
+function useExpansion<K>(keys: readonly K[]): Expansion<K> {
+  const [expanded, setExpanded] = useState<ReadonlySet<K>>(() => new Set());
+  const isAllOpen = useMemo(() => keys.length > 0 && keys.every((key) => expanded.has(key)), [keys, expanded]);
+  return {
+    expanded,
+    isEmpty: keys.length === 0,
+    isAllOpen,
+    onExpand: (key, open) =>
+      setExpanded((old) => {
+        const next = new Set(old);
+        if (open) next.add(key);
+        else next.delete(key);
+        return next;
+      }),
+    toggleAll: () => setExpanded(new Set(isAllOpen ? [] : keys)),
+  };
+}
+
+interface ViewStripProps {
+  readonly hasErrors: boolean;
+  /** Of the view on screen */
+  readonly isEmpty: boolean;
+  readonly isAllOpen: boolean;
+  onToggleAll(): void;
+}
+
+/** The views as tabs, above the log; how the stream is shown; and every row of the view at once */
+function ViewStrip({ hasErrors, isEmpty, isAllOpen, onToggleAll }: ViewStripProps): ReactElement {
   const model = useModel();
   const { tab, timeline } = useView();
+  const [hasModes, leaving] = usePresence(tab === "stream", false, MODES_MS);
   return (
     <div className="dbg-views" role="group" aria-label="View">
       <Word active={tab === "stream"} pressed={tab === "stream"} onClick={() => model.set({ tab: "stream" })}>
@@ -61,29 +103,64 @@ function ViewStrip({ hasErrors }: { readonly hasErrors: boolean }): ReactElement
       >
         Errors
       </Word>
-      <WordDivider />
-      <Word size="sm" pill disabled={tab !== "stream"} active={!timeline} pressed={!timeline} onClick={() => showView(model, "stream")}>
-        List
-      </Word>
-      <Word size="sm" pill disabled={tab !== "stream"} active={timeline} pressed={timeline} onClick={() => showView(model, "timeline")}>
-        Timeline
-      </Word>
+      {hasModes ? (
+        <div className="dbg-view-modes" role="group" aria-label="Stream as" data-leaving={leaving || undefined} inert={leaving}>
+          <WordDivider />
+          <Word size="sm" pill active={!timeline} pressed={!timeline} onClick={() => showView(model, "stream")}>
+            List
+          </Word>
+          <Word size="sm" pill active={timeline} pressed={timeline} onClick={() => showView(model, "timeline")}>
+            Timeline
+          </Word>
+        </div>
+      ) : null}
+      <div className="dbg-view-all">
+        <Word
+          size="sm"
+          disabled={isEmpty}
+          swaps={COLLAPSE_ALL.length}
+          hint={isAllOpen ? "Close every row of this view" : "Open every row of this view"}
+          onClick={onToggleAll}
+        >
+          {isAllOpen ? COLLAPSE_ALL : "Expand all"}
+        </Word>
+      </div>
     </div>
   );
 }
 
+const NONE: readonly never[] = [];
+
 export function Content({ onFind }: { onFind(): void }): ReactElement {
   const { tab, drawer, agent, picked } = useView();
-  const { shown } = useLogControls();
+  const { shown, events, scroll } = useLogControls();
   const hasErrors = useMemo(() => shown.events.some(isProblem), [shown]);
   const [drawn, leaving] = usePresence(drawer, null, DRAWER_MS);
+
+  // Only the view on screen is worked out
+  const renders = useMemo(() => (tab === "renders" ? renderGroups(shown.events) : NONE), [tab, shown]);
+  const errors = useMemo(() => (tab === "errors" ? errorGroups(shown.events) : NONE), [tab, shown]);
+  const streamRows = useExpansion(useMemo(() => (tab === "stream" ? events.map(({ seq }) => seq) : NONE), [tab, events]));
+  const renderRows = useExpansion(useMemo(() => renders.slice(0, MAX_GROUPS).map(({ component }) => component), [renders]));
+  const errorRows = useExpansion(useMemo(() => errors.slice(0, MAX_GROUPS).map(({ key }) => key), [errors]));
+  const rows = { stream: streamRows, renders: renderRows, errors: errorRows }[tab];
+
   return (
     <div className="dbg-content">
       <main className="dbg-main">
-        <ViewStrip hasErrors={hasErrors} />
-        {tab === "stream" ? <StreamView onFind={onFind} /> : null}
-        {tab === "renders" ? <RendersView events={shown.events} /> : null}
-        {tab === "errors" ? <ErrorsView events={shown.events} /> : null}
+        <ViewStrip
+          hasErrors={hasErrors}
+          isEmpty={rows.isEmpty}
+          isAllOpen={rows.isAllOpen}
+          onToggleAll={() => {
+            // Whoever opens rows reads them, as by a click on one
+            if (tab === "stream" && !rows.isAllOpen) scroll.unpin();
+            rows.toggleAll();
+          }}
+        />
+        {tab === "stream" ? <StreamView onFind={onFind} expanded={streamRows.expanded} onExpand={streamRows.onExpand} /> : null}
+        {tab === "renders" ? <RendersView groups={renders} expanded={renderRows.expanded} onExpand={renderRows.onExpand} /> : null}
+        {tab === "errors" ? <ErrorsView groups={errors} expanded={errorRows.expanded} onExpand={errorRows.onExpand} /> : null}
       </main>
       {drawn ? <Drawer content={drawn} leaving={leaving} agent={agent} picked={picked} /> : null}
     </div>

@@ -7,6 +7,9 @@
 export const LOG_CSS = `
 .dbg-views{display:flex;flex-wrap:wrap;align-items:center;gap:0 2px;flex:none;min-height:26px;padding:2px 6px;
   background:var(--c-bg);border-bottom:1px solid var(--c-line)}
+.dbg-view-modes{display:flex;align-items:center;gap:2px;animation:dbg-k-fade .14s ease-out}
+.dbg-view-modes[data-leaving]{animation:dbg-k-unfade .14s ease-in forwards}
+.dbg-view-all{flex:none;margin-left:auto}
 .dbg-log{position:relative;display:flex;flex-direction:column;flex:1;min-height:0;font-family:var(--mono);
   container:dbg-logs / inline-size;animation:dbg-k-fade .14s ease-out}
 .dbg-log[data-timeline="true"]{animation-name:dbg-k-swap}
@@ -104,6 +107,7 @@ export const LOG_CSS = `
 
 .dbg-trunc{border-bottom:0;border-top:1px solid var(--c-line);animation-name:dbg-k-fade}
 @keyframes dbg-k-swap{from{opacity:0}}
+@keyframes dbg-k-unfade{to{opacity:0}}
 @keyframes dbg-k-copied{0%{opacity:0}8%,85%{opacity:1}100%{opacity:0}}
 
 @container dbg-logs (width < 440px){

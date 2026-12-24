@@ -303,8 +303,6 @@ function useSteadyRows(
 // The view
 // =============================================================================
 
-const NONE_OPEN: ReadonlySet<number> = new Set();
-
 /** The row last copied, until its badge has faded */
 function useCopied(): readonly [seq: number | null, flash: (seq: number) => void] {
   // A new object each time: the same row copied again flashes anew
@@ -320,13 +318,15 @@ function useCopied(): readonly [seq: number | null, flash: (seq: number) => void
 interface StreamViewProps {
   /** Puts the focus into the find field */
   onFind(): void;
+  /** The open rows, by `seq` */
+  readonly expanded: ReadonlySet<number>;
+  onExpand(seq: number, open: boolean): void;
 }
 
-export function StreamView({ onFind }: StreamViewProps): ReactElement {
+export function StreamView({ onFind, expanded, onExpand }: StreamViewProps): ReactElement {
   const log = useLogControls();
   const { shown, events, isPaused, isFiltered, tags, scroll, scrollerRef, clearFilters, copyEvent } = log;
   const { timeline } = useView();
-  const [expanded, setExpanded] = useState(NONE_OPEN);
   const [copied, flash] = useCopied();
   const range = useMemo(() => rangeOf(events), [events]);
   const bannersRef = useRef<HTMLDivElement>(null);
@@ -365,10 +365,7 @@ export function StreamView({ onFind }: StreamViewProps): ReactElement {
         expanded={expanded}
         label="Log"
         onExpand={(seq, open) => {
-          const next = new Set(expanded);
-          if (open) next.add(seq);
-          else next.delete(seq);
-          setExpanded(next);
+          onExpand(seq, open);
           if (open) scroll.unpin();
         }}
         onCopy={onCopy}
