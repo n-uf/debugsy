@@ -223,7 +223,7 @@ function Highlight(): ReactElement {
 export function Rail(): ReactElement {
   const model = useModel();
   const { picking, depth } = useView();
-  const { shown, events, isPaused, progression, confirming, pause, resume, clear, copyNext, captureHealth } = useLogControls();
+  const { shown, events, isPaused, progression, pause, resume, copyNext, captureHealth } = useLogControls();
   return (
     <div className="dbg-rail">
       <div className="dbg-actions" role="group" aria-label="Log">
@@ -281,14 +281,6 @@ export function Rail(): ReactElement {
         ) : null}
         <Word {...SHARED} hint="Log the page's memory, size and what debugsy holds" onClick={captureHealth}>
           Health
-        </Word>
-        <Word
-          {...SHARED}
-          tone={confirming ? "warn" : undefined}
-          hint={confirming ? "Drop the snapshot and follow the log" : "Empty the log"}
-          onClick={clear}
-        >
-          {confirming ? "Clear 2" : "Clear"}
         </Word>
       </div>
     </div>
