@@ -1,5 +1,6 @@
 /** What the log says, summed up. Reads stored events only, so everything here is redacted already. */
 import type { ChangeRecord, ChangeVerdict, DebugEvent, DebugsyStore, ErrorEvent, RenderEvent } from "../core/types";
+import { FILTERED_TAG } from "../react/state";
 import { plain } from "./json";
 
 /** On render events that a watch recorded, to tell them from a hook's own in the same component */
@@ -132,7 +133,9 @@ export function rendersIn(s: DebugsyStore, events: readonly DebugEvent[], all = 
     else it.hooks += commits;
     if (event.phase === "mount") it.mounts += commits;
     if (event.actualMs !== undefined) it.maxMs = Math.max(it.maxMs ?? 0, round(event.actualMs));
-    if (event.phase !== "mount" && event.changes?.every(isRecreated)) it.avoidable += commits;
+    // With changes left out by a filter, those that are there don't prove it
+    const isWhole = event.phase !== "mount" && !event.tags?.includes(FILTERED_TAG);
+    if (isWhole && event.changes?.every(isRecreated)) it.avoidable += commits;
     for (const { key, verdict } of event.changes ?? []) {
       const verdicts = it.verdicts.get(key) ?? new Map<ChangeVerdict, number>();
       it.verdicts.set(key, verdicts.set(verdict, (verdicts.get(verdict) ?? 0) + 1));

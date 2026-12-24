@@ -51,6 +51,25 @@ export const createReactErrorHandlers: typeof real.createReactErrorHandlers = (d
 export const captureBoundaryError: typeof real.captureBoundaryError = nothing;
 export const captureReactWarnings: typeof real.captureReactWarnings = nothing;
 export const highlightRenders: typeof real.highlightRenders = nothing;
+export const isHighlightOn: typeof real.isHighlightOn = () => false;
+export const subscribeHighlight: typeof real.subscribeHighlight = () => nothing;
+export const configureDeps: typeof real.configureDeps = nothing;
+export const resetDepsControl: typeof real.resetDepsControl = nothing;
+export const subscribeDepsControl: typeof real.subscribeDepsControl = () => nothing;
+const never = { function: 0, object: 0, primitive: 0 };
+const deps: real.DepsControlState = {
+  level: "silent",
+  filter: "all",
+  allowedComponents: null,
+  excludedComponents: [],
+  initPhaseMs: 0,
+  thresholds: { init: never, runtime: never },
+  phase: "runtime",
+};
+export const getDepsControl: typeof real.getDepsControl = () => deps;
+export const diffDebugValues: typeof real.diffDebugValues = () => ({ entries: [], summary: "no changes", truncated: 0, unknown: 0 });
+export const analyzeChangeDelta: typeof real.analyzeChangeDelta = () => ({ kind: "hidden", delta: "hidden", impact: "low" });
+export const explainRender: typeof real.explainRender = () => "";
 export const installEarlyReactHook: typeof real.installEarlyReactHook = () => false;
 export const inspectFiberComponent: typeof real.inspectFiberComponent = nil;
 export const discoverReactRoots: typeof real.discoverReactRoots = () => [];
