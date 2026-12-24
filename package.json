@@ -11,6 +11,7 @@
     "check-types": "turbo check-types",
     "test": "turbo test",
     "test:browser": "node scripts/browser-smoke.mjs",
+    "test:agent-e2e": "node scripts/agent-e2e.mjs",
     "release:next-version": "pnpm --filter @n-uf/debugsy release:next-version",
     "version:bump": "pnpm --filter @n-uf/debugsy version:bump"
   },
