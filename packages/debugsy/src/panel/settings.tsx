@@ -1,10 +1,11 @@
 /** The settings' blocks, in the drawer that the views' bar opens. */
-import type { ReactElement, ReactNode } from "react";
+import { type ReactElement, type ReactNode, useRef } from "react";
 import { api } from "../core/global";
 import { Word } from "./controls";
 import { useModel, useView } from "./hooks";
 import { isVertical } from "./model";
 import { MODULE_NAV_STYLES, PANEL_EDGES } from "./prefs";
+import { importTrace } from "./replay";
 import { shortcutLabel } from "./shortcuts";
 import type { HelpTopicId } from "./topics";
 import type { DebugsyTheme, ShortcutSpec } from "./types";
@@ -52,6 +53,32 @@ interface SettingsProps {
   /** The log's height or width now, and the most it may have */
   readonly size: number;
   readonly maxSize: number;
+}
+
+/** The way to open a trace file without dragging it: the keyboard's, and a screen reader's */
+function ImportTrace(): ReactElement {
+  const model = useModel();
+  const input = useRef<HTMLInputElement>(null);
+  return (
+    <>
+      <Word size="sm" pill hint="Open a .debugsy.json file to read it here" topic="trace" onClick={() => input.current?.click()}>
+        Import trace
+      </Word>
+      <input
+        ref={input}
+        type="file"
+        hidden
+        accept=".json,application/json"
+        aria-label="Trace file"
+        onChange={(event) => {
+          const file = event.target.files?.[0];
+          // So that the same file can be picked again
+          event.target.value = "";
+          if (file) void importTrace(model, file);
+        }}
+      />
+    </>
+  );
 }
 
 export function SettingsSections({ points, size, maxSize }: SettingsProps): ReactElement {
@@ -163,6 +190,7 @@ export function SettingsSections({ points, size, maxSize }: SettingsProps): Reac
           >
             Agent details
           </Switch>
+          <ImportTrace />
           <div className="dbg-presets" role="group" aria-label="Copy as">
             <span className="dbg-label" style={{ padding: "2px 4px" }}>
               Copy as

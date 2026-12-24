@@ -2,7 +2,7 @@
  * The log as the panel shows it: live, paused by hand, or frozen where the reader scrolled away from the newest line;
  * what the filters leave of it; and what is done with it. The rail, the sidebar, the tray and the list share one.
  */
-import { createContext, type RefObject, useCallback, useContext, useMemo, useRef } from "react";
+import { createContext, type RefObject, useCallback, useContext, useEffect, useMemo, useRef } from "react";
 import { captureHealthSnapshot } from "../collectors/health";
 import { api } from "../core/global";
 import type { DebugEvent, RuntimeSnapshot } from "../core/types";
@@ -70,17 +70,27 @@ const evictedIn = ({ evictedCount, oldestSeq, clearedBeforeSeq }: RuntimeSnapsho
 
 export function useLog(): LogControls {
   const model = useModel();
-  const { live, frozen, query, regex, copyFormat, depth } = useView();
+  const { live, frozen, replay, query, regex, copyFormat, depth } = useView();
   const isPaused = frozen !== null;
   const scrollerRef = useRef<HTMLDivElement>(null);
   const scroll = useScrollFollowing({
-    containerRef: scrollerRef, live, newestFirst: true, isPaused, itemHeight: ROW_HEIGHT, thresholdPx: SCROLL_AWAY_PX,
+    // A trace file holds still by itself: scrolling it takes no snapshot of the app's log
+    containerRef: scrollerRef, live, newestFirst: true, isPaused: isPaused || replay !== null, itemHeight: ROW_HEIGHT,
+    thresholdPx: SCROLL_AWAY_PX,
   });
   const { returnToFollowing } = scroll;
-  const shown = frozen ?? scroll.snapshot ?? live;
+  const shown = replay?.trace ?? frozen ?? scroll.snapshot ?? live;
 
-  const tags = useDiscoveredTags(live.events);
-  const { matchesTags, activeTags } = tags;
+  const tags = useDiscoveredTags(replay?.trace.events ?? live.events);
+  const { matchesTags, activeTags, refresh: refreshTags } = tags;
+  // Into a trace file, or back out of it: from the newest line, with the tags of what is shown now
+  const source = useRef(replay);
+  useEffect(() => {
+    if (source.current === replay) return;
+    source.current = replay;
+    returnToFollowing();
+    refreshTags();
+  }, [replay, returnToFollowing, refreshTags]);
   const filter = useCallback(
     (events: readonly DebugEvent[]) => {
       // Marks say what came before and after, so they stay, as in the query's own filter
@@ -110,9 +120,10 @@ export function useLog(): LogControls {
   };
 
   return {
-    shown, events, liveEvents, error, isPaused, tags, scroll, scrollerRef, progression, confirming, resume,
+    shown, events, liveEvents, error, isPaused, tags, scroll, scrollerRef, progression, resume,
+    confirming: confirming && !replay,
     evicted: evictedIn(shown),
-    queued: Math.max(0, live.nextSeq - Math.max(shown.nextSeq, live.clearedBeforeSeq)),
+    queued: replay ? 0 : Math.max(0, live.nextSeq - Math.max(shown.nextSeq, live.clearedBeforeSeq)),
     isFiltered: query.trim() !== "" || activeTags.size > 0,
     pause() {
       const now = api.getSnapshot();
@@ -120,6 +131,8 @@ export function useLog(): LogControls {
       model.set({ frozen: scroll.snapshot ?? now, live: now });
     },
     clear() {
+      // What is on screen is a file: the app's log is not to be emptied from here
+      if (replay) return model.note("Exit replay to clear the log", { tone: "warn" });
       const step = handleClear();
       if (step === "cleared") model.note("Log cleared", { tone: "ok" });
       else if (step === "resumed") model.note("Snapshot cleared, following the log", { tone: "ok" });

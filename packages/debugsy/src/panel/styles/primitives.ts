@@ -70,7 +70,7 @@ export const PRIMITIVES_CSS = `
 .dbg-notice[data-tone="caution"]{background:color-mix(in srgb,var(--c-caution) 8%,var(--c-canvas));box-shadow:inset 3px 0 0 var(--c-caution)}
 button.dbg-notice:hover{background-image:linear-gradient(var(--c-hover),var(--c-hover))}
 button.dbg-notice:focus-visible{outline:2px solid var(--c-accent);outline-offset:-2px}
-.dbg-notice-body{flex:1;min-width:0;font-variant-numeric:tabular-nums}
+.dbg-notice-body{flex:1;min-width:0;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
 .dbg-notice-actions{display:inline-flex;align-items:center;gap:2px;flex:none}
 @keyframes dbg-k-fade{from{opacity:0}}
 @keyframes dbg-k-signal{50%{opacity:.35}}
