@@ -450,7 +450,7 @@ Bytes your production bundle gets, minified and gzipped without React, as
 | `/panel` | about 80 bytes |
 | `/panel` from a Server Component | about 62 bytes |
 | `/agent` | about 94 bytes |
-| `/panel/live` | about 46 KB |
+| `/panel/live` | about 56 KB |
 
 To leave out the core too, let a plugin put `/noop` in its place in production
 builds. Your own code still runs: `trace` calls its function, and a wrapped
