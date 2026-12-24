@@ -7,7 +7,7 @@ import { createRoot } from "react-dom/client";
 import { own } from "../core/read";
 import { reactStore } from "../react/state";
 import { captureReactWarnings } from "../react/warnings";
-import { agentStatus, reconnectAgent } from "./agent-view";
+import { agentIsIn, agentStatus, reconnectAgent } from "./agent-view";
 import { Chassis } from "./chassis";
 import { ModelContext } from "./hooks";
 import { createHost } from "./host";
@@ -76,24 +76,33 @@ function createPanel(first: DebugsyPanelProps): MountedPanel {
   };
 
   let stopPicker: (() => void) | null = null;
-  let wasShown = model.get().mode !== "none";
+  let prevMode = model.get().mode;
+  let wasAgentIn = agentIsIn(model.get().agent);
   let cameFrom: Element | null = null;
+  /** Above whatever the app has opened since. The panel leaves the top layer for a moment, which may cost it the focus. */
+  const raise = (): void => {
+    const focused = shadow.activeElement instanceof HTMLElement ? shadow.activeElement : null;
+    host.raise();
+    if (focused?.isConnected && shadow.activeElement !== focused) focused.focus({ preventScroll: true });
+  };
   const onChange = (): void => {
-    const { mode, picking } = model.get();
+    const { mode, picking, agent } = model.get();
+    const shown = mode !== "none";
+    const agentIn = agentIsIn(agent);
     if (element.dataset.dock !== DOCKS[mode]) element.dataset.dock = DOCKS[mode];
-    // A crash of an app that renders the whole document takes every element with it
-    if (!element.isConnected) host.raise();
+    // A crash of an app that renders the whole document takes every element with it. A dialog the app has opened is
+    // above the panel until the reader asks for another mode, or an agent's light and KILL come on beside a closed one
+    if (!element.isConnected || (shown && mode !== prevMode) || (!shown && agentIn && !wasAgentIn)) raise();
     if (picking !== (stopPicker !== null)) {
       stopPicker?.();
       stopPicker = picking ? startPicker({ host: element, shadow, onPick: model.pick }) : null;
     }
-    const shown = mode !== "none";
-    if (shown && !wasShown) host.raise();
-    if (!shown && wasShown && shadow.activeElement) {
+    if (!shown && prevMode !== "none" && shadow.activeElement) {
       (shadow.activeElement as HTMLElement).blur();
       if (cameFrom instanceof HTMLElement) cameFrom.focus({ preventScroll: true });
     }
-    wasShown = shown;
+    prevMode = mode;
+    wasAgentIn = agentIn;
   };
   onChange();
   const unsubscribe = model.subscribe(onChange);

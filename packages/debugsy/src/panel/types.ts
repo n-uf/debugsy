@@ -58,8 +58,11 @@ export interface DebugsyPanelProps {
    * bring them. Never past a KILL. Default false
    */
   readonly enableAgent?: boolean;
-  /** Short for `defaultMode="full"`, or `"tray"` with `defaultDock="pill"`. Counts where neither mode prop is given. */
+  /**
+   * Short for `defaultMode="full"`, or `"tray"` with `defaultDock="pill"`. Counts where neither mode prop is given.
+   * Default false, and true with `defaultDock="pill"`
+   */
   readonly defaultVisible?: boolean;
-  /** Only with `defaultVisible` */
+  /** `pill` starts in the tray unless `defaultVisible` is false. The others count only with `defaultVisible`. */
   readonly defaultDock?: DebugsyDock;
 }

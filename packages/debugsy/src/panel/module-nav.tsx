@@ -75,7 +75,7 @@ function Frame({ children }: { readonly children: ReactNode }): ReactElement {
 export function ModuleNav({ groups }: { readonly groups: readonly PointGroup[] }): ReactElement | null {
   const model = useModel();
   const [selected, setSelected] = useState<string | null>(null);
-  const hold = useRef<{ timer?: ReturnType<typeof setTimeout>; fired: boolean }>({ fired: false });
+  const hold = useRef<{ timer?: ReturnType<typeof setTimeout>; down: boolean; fired: boolean }>({ down: false, fired: false });
   useEffect(() => {
     const { current } = hold;
     return () => clearTimeout(current.timer);
@@ -154,16 +154,22 @@ export function ModuleNav({ groups }: { readonly groups: readonly PointGroup[] }
         onPointerDown={(event) => {
           clearTimeout(hold.current.timer);
           hold.current.fired = false;
-          if (event.button !== 0) return;
+          hold.current.down = event.button === 0;
+          if (!hold.current.down) return;
           hold.current.timer = setTimeout(() => {
             hold.current.fired = true;
             toggleAll(`${id}:*`, label, led);
           }, HOLD_MS);
         }}
-        onPointerEnd={() => clearTimeout(hold.current.timer)}
+        onPointerEnd={({ type }) => {
+          clearTimeout(hold.current.timer);
+          // Left or cancelled while down, the press ends in no click. A finger leaves after it is up, before its click.
+          if (hold.current.down && type !== "pointerup") hold.current.fired = false;
+          hold.current.down = false;
+        }}
         onClick={(event) => {
-          // The click that ends a hold
-          const held = hold.current.fired;
+          // The click that ends a hold. The keyboard's has no detail, and is always meant.
+          const held = hold.current.fired && event.detail !== 0;
           hold.current.fired = false;
           if (held) return;
           if (event.altKey) model.solo(`${id}:*`);

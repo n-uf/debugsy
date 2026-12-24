@@ -8,7 +8,7 @@ import { clockOf, msOf, previewOf } from "./format";
 import { useView } from "./hooks";
 import { countLabel, useLogControls } from "./use-log";
 import { ChangePills, DebugValueTree } from "./value-tree";
-import { VirtualList } from "./virtual-list";
+import { VirtualList, type VirtualListHandle } from "./virtual-list";
 
 /** As long as the stylesheet's `dbg-log-copied` and `dbg-k-drop` */
 const COPIED_MS = 1500;
@@ -262,7 +262,7 @@ function TruncationPanel(): ReactElement | null {
       className="dbg-trunc"
       actions={
         <>
-          <Word size="sm" tone="led" hint="Copy every line shown" onClick={copyAll}>
+          <Word size="sm" tone="led" hint="Copy every line shown" disabled={events.length === 0} onClick={copyAll}>
             Copy all
           </Word>
           <Word size="sm" tone="caution" hint="Empty the log and follow it again" onClick={clearAll}>
@@ -278,9 +278,13 @@ function TruncationPanel(): ReactElement | null {
 
 /**
  * A notice that comes or goes takes its height from the list. Scrolled away, the list gives way by as much, so that
- * every row stays where it was; at the top the rows glide to their new place.
+ * every row stays where it was, which is no scroll of the reader's; at the top the rows glide to their new place.
  */
-function useSteadyRows(bannersRef: RefObject<HTMLElement | null>, scrollerRef: RefObject<HTMLElement | null>): void {
+function useSteadyRows(
+  bannersRef: RefObject<HTMLElement | null>,
+  scrollerRef: RefObject<HTMLElement | null>,
+  listRef: RefObject<VirtualListHandle | null>,
+): void {
   const height = useRef<number | null>(null);
   useLayoutEffect(() => {
     const next = bannersRef.current?.offsetHeight ?? 0;
@@ -288,7 +292,7 @@ function useSteadyRows(bannersRef: RefObject<HTMLElement | null>, scrollerRef: R
     height.current = next;
     const list = scrollerRef.current;
     if (!list || delta === 0) return;
-    if (list.scrollTop > 0) list.scrollTop += delta;
+    if (list.scrollTop > 0) listRef.current?.shift(delta);
     else if (typeof list.animate === "function" && !window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
       list.animate([{ transform: `translateY(${-delta}px)` }, { transform: "none" }], { duration: DROP_MS, easing: "ease-out" });
     }
@@ -326,7 +330,8 @@ export function StreamView({ onFind }: StreamViewProps): ReactElement {
   const [copied, flash] = useCopied();
   const range = useMemo(() => rangeOf(events), [events]);
   const bannersRef = useRef<HTMLDivElement>(null);
-  useSteadyRows(bannersRef, scrollerRef);
+  const listRef = useRef<VirtualListHandle>(null);
+  useSteadyRows(bannersRef, scrollerRef, listRef);
   useLogsSelection(scrollerRef);
 
   // Out of sight nothing is being read: the next look starts at the newest line
@@ -355,6 +360,7 @@ export function StreamView({ onFind }: StreamViewProps): ReactElement {
         // The notice above the rows is the way back then
         hideLatestButton={isPaused || !scroll.isFollowing}
         scrollerRef={scrollerRef}
+        handleRef={listRef}
         onScrollEvent={scroll.onScroll}
         expanded={expanded}
         label="Log"

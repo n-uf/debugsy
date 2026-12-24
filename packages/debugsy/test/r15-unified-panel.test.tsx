@@ -160,7 +160,11 @@ describe("R15: three modes", () => {
     [{ defaultVisible: true, defaultDock: "bottom" }, "bottom"],
     [{ defaultVisible: true, defaultDock: "right" }, "bottom"],
     [{ defaultVisible: true, defaultDock: "pill" }, "tray"],
-    [{ defaultDock: "pill" }, "hidden"],
+    // On screen alone, as in 26.12.1
+    [{ defaultDock: "pill" }, "tray"],
+    [{ defaultDock: "pill", defaultVisible: false }, "hidden"],
+    [{ defaultDock: "bottom" }, "hidden"],
+    [{ defaultMode: "none", defaultDock: "pill" }, "hidden"],
     [{ defaultMode: "none", defaultVisible: true }, "hidden"],
     [{ defaultMode: "tray", defaultVisible: true }, "tray"],
     [{ mode: "full", defaultMode: "none" }, "bottom"],
@@ -203,6 +207,64 @@ describe("R15: three modes", () => {
 
   it("is one panel under every entry", () => {
     for (const module of [entry, noop]) expect(Object.keys(module).sort()).toEqual(["DebugsyPanel", "mountDebugsyPanel"]);
+  });
+});
+
+describe("R15: above a dialog opened since", () => {
+  /** The top layer, which happy-dom has none of: the last one is on top */
+  let layer: string[];
+  const openDialog = (): void => {
+    layer = [...layer.filter((name) => name !== "dialog"), "dialog"];
+  };
+  beforeEach(() => {
+    layer = [];
+    Object.defineProperty(HTMLElement.prototype, "showPopover", {
+      configurable: true,
+      value(this: HTMLElement) {
+        layer = [...layer.filter((name) => name !== "panel"), "panel"];
+        // Hidden for a moment, it may lose the focus
+        (this.shadowRoot?.activeElement as HTMLElement | null)?.blur();
+      },
+    });
+  });
+  afterEach(() => void Reflect.deleteProperty(HTMLElement.prototype, "showPopover"));
+
+  it("comes with every mode, and keeps the focus where it was", async () => {
+    const field = document.body.appendChild(document.createElement("input"));
+    await show({ defaultMode: "tray" });
+    field.focus();
+    const swap = word("Expand");
+    await act(async () => swap.focus());
+    for (const mode of ["bottom", "tray"]) {
+      openDialog();
+      await click(swap);
+      expect([dock(), layer.at(-1)]).toEqual([mode, "panel"]);
+      expect(shadow().activeElement, mode).toBe(swap);
+    }
+    // Nothing the panel shows on its own puts it above the dialog again
+    openDialog();
+    await log("x");
+    expect(layer.at(-1)).toBe("dialog");
+    await click(word("Close", ".dbg-tray"));
+    expect([dock(), document.activeElement]).toEqual(["hidden", field]);
+  });
+
+  it("comes with an agent's light and KILL while the panel is closed, and takes no focus", async () => {
+    const field = document.body.appendChild(document.createElement("input"));
+    await show();
+    field.focus();
+    openDialog();
+    await log("nobody yet");
+    expect(layer.at(-1)).toBe("dialog");
+    store().agent = { permission: "read", killed: false };
+    await log("an agent");
+    expect([dock(), layer.at(-1)]).toEqual(["hidden", "panel"]);
+    expect(word("Kill").disabled).toBe(false);
+    expect(document.activeElement).toBe(field);
+    // Once, as it connects
+    openDialog();
+    await log("still there");
+    expect(layer.at(-1)).toBe("dialog");
   });
 });
 
@@ -295,6 +357,54 @@ describe("R15: the log held still", () => {
     expect(banners()).toContain("Viewing snapshot at 2 of 40 logs");
   });
 
+  it("takes no notice's coming or going for a scroll of the reader's", async () => {
+    const NOTICE_PX = 26;
+    vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockImplementation(function (this: HTMLElement) {
+      return this.className === "dbg-log-banners" ? this.childElementCount * NOTICE_PX : 0;
+    });
+    /** The browser tells of the list's own scroll a frame later */
+    const told = (): Promise<void> => scroll(scroller().scrollTop);
+    await log("old", ["x"]);
+    await logMany(501);
+    await show({ defaultMode: "full" });
+
+    // Three rows are 72px: from 60 the notice pushes the list beyond them
+    await scroll(60);
+    await type("-tag:x");
+    await told();
+    expect(scroller().scrollTop).toBe(60 + NOTICE_PX);
+    expect(banners()).toBe("Showing 501 of 502 logs (filters on)Copy all");
+
+    // And from 90 its going pulls the list back within them
+    await scroll(200);
+    await scroll(90);
+    expect(banners()).toContain("Viewing snapshot");
+    await type("");
+    await told();
+    expect(scroller().scrollTop).toBe(90 - NOTICE_PX);
+    expect(banners()).toContain("Viewing snapshot");
+
+    // The reader's own scroll still counts
+    await scroll(50);
+    expect([banners(), scroller().scrollTop]).toEqual(["", 0]);
+  });
+
+  it("offers Latest only once there is somewhere to go back to", async () => {
+    // An opened row grows, which happy-dom doesn't work out
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+      return { height: this.dataset.seq ? (this.getAttribute("aria-expanded") === "true" ? 200 : 24) : 0, width: 0, top: 0, left: 0 } as DOMRect;
+    });
+    await logMany(5);
+    await show({ defaultMode: "full" });
+    const latest = (): unknown[] => [word("Latest").disabled, word("Latest").classList.contains("dbg-shown")];
+    await click(find(".dbg-row-head")!);
+    expect([scroller().scrollTop, latest()]).toEqual([0, [true, false]]);
+    await log("newer");
+    expect([scroller().scrollTop, latest(), banners()]).toEqual([24, [false, true], ""]);
+    await click(word("Latest"));
+    expect([scroller().scrollTop, latest()]).toEqual([0, [true, false]]);
+  });
+
   it("stops following for whoever opens a row, once the log has grown past them", async () => {
     await logMany(5);
     await show({ defaultMode: "full" });
@@ -365,6 +475,23 @@ describe("R15: clearing", () => {
     await log("afresh");
     expect(messages()).toEqual(["afresh"]);
   });
+
+  it("counts as new only what came after the storage was cleared", async () => {
+    await logMany(20);
+    await show({ defaultMode: "full" });
+    await scroll(300);
+    await log("cleared unseen");
+    expect(banners()).toContain("(+1 new)");
+    await click(word("Clear", ".dbg-tray"));
+    expect(banners()).toContain("Viewing snapshot at 20 logs (+0 new)");
+    // The second press is no longer waited for, and the snapshot still shows
+    await wait(3100);
+    expect(banners()).not.toContain("Storage cleared");
+    expect(banners()).toContain("Viewing snapshot at 20 logs (+0 new)");
+    expect(text(".dbg-readout-msg")).toContain("snapshot, +0 queued");
+    await log("seen later");
+    expect(banners()).toContain("(+1 new)");
+  }, 10_000);
 });
 
 describe("R15: lines the log has no room for", () => {
@@ -375,6 +502,11 @@ describe("R15: lines the log has no room for", () => {
     configureDebugsy({ maxEvents: 5, persistKey: false });
     await logMany(3, "more");
     expect(text(".dbg-trunc .dbg-notice-body")).toBe("Showing latest 5 logs (2 older evicted)");
+    await type("nothing like it");
+    expect(text(".dbg-trunc .dbg-notice-body")).toContain("Showing latest 0 logs");
+    for (const copy of [word("Copy all", ".dbg-trunc"), word("Copy", ".dbg-rail")]) expect(copy.disabled).toBe(true);
+    expect(word("Clear all", ".dbg-trunc").disabled).toBe(false);
+    await type("");
     await click(word("Copy all", ".dbg-trunc"));
     expect(copied[0]!.split("\n")).toHaveLength(5);
     await click(word("Clear all", ".dbg-trunc"));
@@ -646,6 +778,40 @@ describe("R15: dependencies, health and highlight", () => {
     const cart = pointGroups(dsy.getSnapshot()).find(({ id }) => id === "cart");
     expect(cart!.points).toEqual([{ id: "cart:total", label: "total" }]);
   });
+
+  describe("holding a module down", () => {
+    const module = (): HTMLButtonElement => word(/^Auth, /, ".dbg-nav");
+    const point = (type: string): Promise<void> =>
+      act(async () => void module().dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true, composed: true, button: 0 })));
+    const isOpen = (): boolean => find('.dbg-nav[aria-label="Auth points"]') !== null;
+    beforeEach(async () => {
+      await show({ defaultMode: "tray" });
+      await point("pointerdown");
+      await wait(440);
+      expect(nameOf(module())).toBe("Auth, all points off");
+    });
+
+    // React makes its `pointerleave` of a `pointerout`. A finger leaves the word before its click comes.
+    it.each([["a mouse", ["pointerup"]], ["a finger", ["pointerup", "pointerout"]]])("ends in no click by %s, and the next one counts", async (_by, ends) => {
+      for (const type of ends) await point(type);
+      await click(module());
+      expect(isOpen()).toBe(false);
+      await click(module());
+      expect(isOpen()).toBe(true);
+    });
+
+    it.each(["pointerout", "pointercancel"])("is over with a %s: the next activation counts, by the keyboard or not", async (type) => {
+      await point(type);
+      await click(module(), { detail: type === "pointerout" ? 0 : 1 });
+      expect(isOpen()).toBe(true);
+    });
+
+    it("never swallows the keyboard's click", async () => {
+      await point("pointerup");
+      await click(module(), { detail: 0 });
+      expect(isOpen()).toBe(true);
+    });
+  });
 });
 
 describe("R15: what changed, and whether it matters", () => {
@@ -706,6 +872,20 @@ describe("R15: the look", () => {
       for (const ink of inks) if (contrastRatio(theme[ink], surface) < 4.5) low.push(`${ink} on ${tint}`);
     }
     expect(low).toEqual([]);
+  });
+
+  it("gives a tag a ground of its own, so that no row's tint takes from its 4.5:1", () => {
+    const ground = (selector: string): string | undefined => {
+      const at = PANEL_CSS.indexOf(`${selector}{`);
+      return /[;{]background:([^;}]+)/.exec(PANEL_CSS.slice(at, PANEL_CSS.indexOf("}", at)))?.[1];
+    };
+    expect(ground(".dbg-log-tag,.dbg-chip,.dbg-badge")).toBe("var(--c-canvas)");
+    expect(ground('.dbg-log-tag[aria-pressed="true"]')).toBe("color-mix(in srgb,var(--c-accent) 10%,var(--c-canvas))");
+    for (const [name, { muted, accent, warn, canvas }] of Object.entries(THEMES)) {
+      // `warn` is a badge's; the accent is also a tag's under the pointer
+      for (const ink of [muted, accent, warn]) expect(contrastRatio(ink, canvas), `${name} ${ink}`).toBeGreaterThanOrEqual(4.5);
+      expect(contrastRatio(accent, mix(accent, canvas, 0.1)), `${name} pressed`).toBeGreaterThanOrEqual(4.5);
+    }
   });
 
   it("moves as designed, brings nothing from elsewhere, and stands still where asked", () => {
