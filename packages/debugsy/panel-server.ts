@@ -5,7 +5,14 @@
 import type { FC } from "react";
 import type { DebugsyPanelProps } from "./src/panel/types";
 
-export type { DebugsyDock, DebugsyPanelProps, DebugsyTheme, ShortcutSpec } from "./src/panel/types";
+export type {
+  DebugsyDock,
+  DebugsyExtraAction,
+  DebugsyPanelMode,
+  DebugsyPanelProps,
+  DebugsyTheme,
+  ShortcutSpec,
+} from "./src/panel/types";
 
 /**
  * The development half is written out inside the branch. As a constant of its own webpack would still follow its

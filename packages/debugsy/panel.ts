@@ -8,9 +8,16 @@ import type { FC } from "react";
 import { LivePanel, mountPanel } from "./src/panel/mount";
 import type { DebugsyPanelProps } from "./src/panel/types";
 
-export type { DebugsyDock, DebugsyPanelProps, DebugsyTheme, ShortcutSpec } from "./src/panel/types";
+export type {
+  DebugsyDock,
+  DebugsyExtraAction,
+  DebugsyPanelMode,
+  DebugsyPanelProps,
+  DebugsyTheme,
+  ShortcutSpec,
+} from "./src/panel/types";
 
-/** Shows the panel for as long as it's mounted, and past a crash of the app around it. Alt+Shift+D opens it. */
+/** Shows the panel for as long as it's mounted, and past a crash of the app around it. Alt+Shift+D opens its tray. */
 export const DebugsyPanel: FC<DebugsyPanelProps> = process.env.NODE_ENV === "production" ? () => null : LivePanel;
 
 /** Mounts the panel in a React root of its own. Returns the call that takes it down. */
