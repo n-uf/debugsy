@@ -1,7 +1,27 @@
 import { currentStore } from "../core/store";
 import type { DebugsyStore, ReactFields } from "../core/types";
+import type { DepsRuntime } from "./deps-control";
+import type { HighlightRuntime } from "./highlight";
 
-export type ReactStore = DebugsyStore & ReactFields;
+/** On a render event from which the level or the filter of `configureDeps` left changes out */
+export const FILTERED_TAG = "filtered";
+
+/** The last two are each made by their own module, when it first needs them */
+export type ReactStore = DebugsyStore & ReactFields & { deps?: DepsRuntime; labels?: HighlightRuntime };
+
+export const HIGHLIGHT_KEY = "debugsy:highlight";
+
+/** Whether the store may use the page's storage, for a setting of its own */
+export const usesStorage = (s: DebugsyStore): boolean => typeof window !== "undefined" && s.config.persistKey !== false;
+
+/** On, unless it was turned off on an earlier visit */
+function savedHighlight(s: DebugsyStore): boolean {
+  try {
+    return process.env.NODE_ENV === "production" || !usesStorage(s) || localStorage.getItem(HIGHLIGHT_KEY) !== "0";
+  } catch {
+    return true; // storage blocked
+  }
+}
 
 /** The current store, with the fields `/react` keeps in it */
 export function reactStore(): ReactStore {
@@ -13,7 +33,7 @@ export function reactStore(): ReactStore {
       internalRoots: new WeakSet(),
       mountTimes: new Map(),
       nextInstance: 1,
-      highlight: true,
+      highlight: savedHighlight(s),
       flashes: new Map(),
       seenErrors: new WeakSet(),
       commitObservers: new Set(),

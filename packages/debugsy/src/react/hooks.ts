@@ -6,8 +6,9 @@ import { snapshot } from "../core/snapshot";
 import { emit, isEnabled } from "../core/store";
 import type { ChangeRecord, ChangeVerdict, DebugsyGlobal } from "../core/types";
 import { computeChangeVerdict } from "../core/verdict";
-import { flash } from "./highlight";
-import { MAX_TRACKERS, noteInWindow, putBounded, ratePerSecond, reactStore, type ReactStore } from "./state";
+import { type ChangeCount, countChange, isLogged, levelFor, logsUnchanged, noteActivity, typeOfChange } from "./deps-control";
+import { flash, noteReasons, trackLabel } from "./highlight";
+import { FILTERED_TAG, MAX_TRACKERS, noteInWindow, putBounded, ratePerSecond, reactStore, type ReactStore } from "./state";
 
 const RENDERS = "perf:renders";
 
@@ -41,6 +42,8 @@ interface Change {
   /** Raw, for as long as the line waits for its turn */
   from: PropertyDescriptor | undefined;
   to: PropertyDescriptor | undefined;
+  /** Counted only for a change that may be logged */
+  seen?: ChangeCount;
 }
 
 interface WhyInstance {
@@ -50,6 +53,8 @@ interface WhyInstance {
   readonly churn: number[];
   /** Changes and commits not logged yet */
   readonly pending: Map<string, Change>;
+  /** Whether the level or the filter left out other changes of those commits */
+  filtered?: boolean;
   waiting: number;
   loggedAt: number;
   timer?: ReturnType<typeof setTimeout>;
@@ -93,16 +98,20 @@ function logRender(it: WhyInstance, component: string): void {
   const s = reactStore();
   const commits = it.waiting;
   const pending = [...it.pending];
+  const { filtered } = it;
   it.waiting = 0;
+  it.filtered = false;
   it.pending.clear();
-  if (commits === 0 || !isEnabled(s, RENDERS)) return;
+  // Asked again: it may have been turned off while the line waited
+  if (commits === 0 || !isEnabled(s, RENDERS) || levelFor(s, component) === "silent") return;
   it.loggedAt = now();
   const changes = pending.map(
-    ([key, { verdict, from, to }]): ChangeRecord => ({
+    ([key, { verdict, from, to, seen }]): ChangeRecord => ({
       key,
       verdict,
       ...(from && { from: snapshot(valueOf(from), s.config, key) }),
       ...(to && { to: snapshot(valueOf(to), s.config, key) }),
+      ...seen,
     }),
   );
   const what = changes.map(({ key, verdict }) => `${key} ${verdict}`).join(", ");
@@ -111,6 +120,7 @@ function logRender(it: WhyInstance, component: string): void {
     point: RENDERS,
     level: "debug",
     message: `${component}: ${what || "no passed value changed (own state, context or parent)"}`,
+    ...(filtered && { tags: [FILTERED_TAG] }),
     component,
     commits,
     changes,
@@ -124,14 +134,22 @@ function onWhyCommit(it: WhyInstance, component: string, commit: Commit, options
   if (prev !== commit) it.commits++;
   it.last = commit;
   track(s, it, component, "useWhyRendered");
+  if (prev === commit) return;
   // The first commit is the baseline
-  if (!prev || prev === commit) return;
+  if (!prev) {
+    noteActivity(s);
+    return;
+  }
 
   const changes = changesBetween(prev, commit);
+  if (changes.size > 0) noteActivity(s);
+  noteReasons(s, component, changes);
+  const level = levelFor(s, component);
+  const logs = level !== "silent" && isEnabled(s, RENDERS);
   const at = now();
   const churned = changes.size > 0 ? noteInWindow(it.churn, at, windowMs, churnThreshold) : 0;
   if (churned > 0) {
-    if (isEnabled(s, RENDERS)) {
+    if (logs) {
       emit(s, {
         kind: "render",
         point: RENDERS,
@@ -153,16 +171,24 @@ function onWhyCommit(it: WhyInstance, component: string, commit: Commit, options
   }
 
   // Nothing to log: no raw values are held and no timer is set
-  if (!isEnabled(s, RENDERS)) return;
+  if (!logs) return;
+  const logged = [...changes].filter(([key, change]) => {
+    const type = typeOfChange(valueOf(change.from), valueOf(change.to));
+    change.seen = countChange(s, it, component, key, type);
+    return isLogged(s, level, type, change.verdict, change.seen);
+  });
+  if (changes.size > 0 ? logged.length === 0 : !logsUnchanged(s, level)) return;
   it.waiting++;
-  for (const [key, change] of changes) {
+  it.filtered ||= logged.length < changes.size;
+  for (const [key, change] of logged) {
     const earlier = it.pending.get(key);
     if (earlier) {
       earlier.to = change.to;
+      earlier.seen = { ...change.seen!, frequent: change.seen!.frequent || !!earlier.seen?.frequent };
       if (WEIGHT.indexOf(change.verdict) > WEIGHT.indexOf(earlier.verdict)) earlier.verdict = change.verdict;
     } else it.pending.set(key, change);
   }
-  const wait = it.loggedAt + throttleMs - at;
+  const wait = level === "verbose" ? 0 : it.loggedAt + throttleMs - at;
   if (wait <= 0) logRender(it, component);
   else it.timer ??= setTimeout(() => logRender(it, component), wait);
 }
@@ -243,7 +269,9 @@ function onTrackedCommit(
   it.last = commit;
   track(s, it, component, "useRenderTracker");
   if (again) return;
-  if (highlight && node) flash(s, node, `${component} ×${it.commits}`);
+  if (mounted) noteActivity(s);
+  // What changed in a frame can't be about an instance that has just mounted
+  if (highlight && node) flash(s, node, `${component} ×${it.commits}`, mounted ? undefined : component);
 
   const at = now();
   const report = (kind: RenderAlertReport["kind"], count: number): void => {
@@ -265,11 +293,13 @@ function onTrackedCommit(
 function useRenderTrackerInDev(name: string, options: RenderTrackerOptions = {}): RenderTracker {
   const instance = useRef<TrackerInstance>(null);
   const node = useRef<Element>(null);
+  const { highlight } = options;
   const commit = {};
   useEffect(() => {
     instance.current ??= { commits: 0, renders: [] };
     onTrackedCommit(instance.current, name, commit, node.current, options);
   });
+  useEffect(() => (highlight ? trackLabel(reactStore(), name) : undefined), [name, highlight]);
   useEffect(
     () => () => {
       const id = instance.current?.id;

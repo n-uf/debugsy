@@ -8,7 +8,7 @@ import { emit, saveSettings, setEnabled } from "../core/store";
 import type { ChangeRecord, ChangeVerdict, DebugsyStore } from "../core/types";
 import { computeChangeVerdict, diffRecords } from "../core/verdict";
 import { installEarlyReactHook } from "../react/fiber";
-import { flash, highlightRenders } from "../react/highlight";
+import { flash, showHighlight } from "../react/highlight";
 import { reactStore } from "../react/state";
 import { WATCH_TAG } from "./analysis";
 import { elementOf, renderedIn } from "./fibers";
@@ -172,7 +172,7 @@ export function createOverrides(s: DebugsyStore, onChange: () => void): Override
 
   const setHighlight = (on: boolean): void => {
     highlightBefore ??= reactStore().highlight;
-    highlightRenders(on);
+    showHighlight(on);
   };
 
   return {
@@ -187,7 +187,7 @@ export function createOverrides(s: DebugsyStore, onChange: () => void): Override
       restorePoints();
       points.clear();
       for (const name of [...watches.keys()]) unwatch(name);
-      if (highlightBefore !== undefined) highlightRenders(highlightBefore);
+      if (highlightBefore !== undefined) showHighlight(highlightBefore);
       highlightBefore = undefined;
       onChange();
     },
