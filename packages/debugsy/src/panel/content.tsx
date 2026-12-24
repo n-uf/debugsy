@@ -67,8 +67,14 @@ function useExpansion<K>(keys: readonly K[]): Expansion<K> {
         else next.delete(key);
         return next;
       }),
-    // Opening all keeps what a filter hides open as it was
-    toggleAll: () => setExpanded((old) => (isAllOpen ? new Set() : new Set([...old, ...keys]))),
+    // Opening or closing all keeps what a filter hides as it was
+    toggleAll: () =>
+      setExpanded((old) => {
+        if (!isAllOpen) return new Set([...old, ...keys]);
+        const next = new Set(old);
+        for (const key of keys) next.delete(key);
+        return next;
+      }),
   };
 }
 
@@ -484,6 +490,7 @@ function Rail(): ReactElement {
 // =============================================================================
 
 interface SidebarProps extends ExpandAllProps, FindProps {
+  readonly hasErrors: boolean;
   readonly points: number;
   readonly height: number;
   readonly maxHeight: number;
@@ -491,7 +498,7 @@ interface SidebarProps extends ExpandAllProps, FindProps {
 }
 
 /** The raised column on the right */
-function Sidebar({ points, height, maxHeight, findRef, entering, leaving, ...expand }: SidebarProps): ReactElement {
+function Sidebar({ hasErrors, points, height, maxHeight, findRef, entering, leaving, ...expand }: SidebarProps): ReactElement {
   const model = useModel();
   const view = useView();
   const { tags } = useLogControls();
@@ -520,6 +527,7 @@ function Sidebar({ points, height, maxHeight, findRef, entering, leaving, ...exp
               pill
               active={viewOf(view) === id}
               pressed={viewOf(view) === id}
+              endLamp={id === "errors" ? (hasErrors ? "error" : "off") : undefined}
               topic={id === "help" ? undefined : id}
               onClick={() => showView(model, id)}
             >
@@ -615,6 +623,7 @@ export function Content({ points, height, maxHeight, findRef }: ContentProps): R
       {hasSide ? (
         <Sidebar
           {...expand}
+          hasErrors={hasErrors}
           points={points}
           height={height}
           maxHeight={maxHeight}

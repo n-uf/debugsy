@@ -140,8 +140,7 @@ lines are always the live log's.
 - More than 72 px from the top the log freezes, and within it goes on again. The list
   doesn't report scrolls it makes itself, or a filter that shortens it would count
   as scrolling back.
-- *Health* and an opened row hold it without a scroll: `freeze` and `unpin` in
-  `use-scroll-following.ts`.
+- An opened row holds it without a scroll: `unpin` in `use-scroll-following.ts`.
 - A notice above the rows takes its height from the list. Scrolled away the list
   gives way by as much, so no row moves.
 - The readout shows what the word under the pointer does, else the last notice, else
