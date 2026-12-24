@@ -3,9 +3,10 @@ import { type ReactElement, type Ref, type RefObject, useMemo, useState, useSync
 import { revealsValues } from "../core/env";
 import { api } from "../core/global";
 import { DEPTH_SETTINGS, getDepthDescription, getDepthSegments } from "../panel-ux";
+import { type Fanout, fanoutsIn } from "../react/fanout";
 import { highlightRenders, isHighlightOn, subscribeHighlight } from "../react/highlight";
 import { agentSummary } from "./agent-summary";
-import { Word, WordDivider } from "./controls";
+import { Notice, Word, WordDivider } from "./controls";
 import { downloadTrace } from "./copy";
 import { Drawer } from "./drawer";
 import { ErrorsView, MAX_GROUPS, RendersView } from "./group-views";
@@ -41,9 +42,17 @@ interface Expansion<K> {
   toggleAll(): void;
 }
 
-/** Which rows of a view are open. Each opens on its own, and stays open while another view is on screen. */
-function useExpansion<K>(keys: readonly K[]): Expansion<K> {
+/**
+ * Which rows of a view are open. Each opens on its own, and stays open while another view is on screen. Another log,
+ * a trace file or the app's own again, starts with all closed: its rows only share their numbers with these.
+ */
+function useExpansion<K>(keys: readonly K[], source: unknown): Expansion<K> {
   const [expanded, setExpanded] = useState<ReadonlySet<K>>(() => new Set());
+  const [of, setOf] = useState(source);
+  if (of !== source) {
+    setOf(source);
+    setExpanded(new Set());
+  }
   const isAllOpen = useMemo(() => keys.length > 0 && keys.every((key) => expanded.has(key)), [keys, expanded]);
   return {
     expanded,
@@ -367,7 +376,9 @@ function Highlight(): ReactElement {
 /** The narrow column of actions beside the log. Each says in the tray's readout what it does. */
 function Rail(): ReactElement {
   const model = useModel();
-  const { picking, depth, live } = useView();
+  const { picking, depth, live, replay } = useView();
+  // Pause, Mark and Health work on the app's log, which a trace file on screen keeps out of sight
+  const isReplay = replay !== null;
   const { shown, events, isPaused, progression, pause, resume, copyNext, captureHealth } = useLogControls();
   return (
     <div className="dbg-rail">
@@ -405,6 +416,7 @@ function Rail(): ReactElement {
         <Word
           {...SHARED}
           tone={isPaused ? "warn" : undefined}
+          disabled={isReplay}
           hint={isPaused ? "Go on with the live log" : "Hold the view still; logging goes on"}
           topic="pause"
           onClick={() => {
@@ -418,7 +430,7 @@ function Rail(): ReactElement {
         >
           {isPaused ? "Resume" : "Pause"}
         </Word>
-        <Word {...SHARED} hint="Put a line into the log here" topic="mark" onClick={model.mark}>
+        <Word {...SHARED} disabled={isReplay} hint="Put a line into the log here" topic="mark" onClick={model.mark}>
           Mark
         </Word>
         {revealsValues() ? (
@@ -437,11 +449,74 @@ function Rail(): ReactElement {
             <Highlight />
           </>
         ) : null}
-        <Word {...SHARED} hint="Log the page's memory, size and what debugsy holds" topic="health" onClick={captureHealth}>
+        <Word
+          {...SHARED}
+          disabled={isReplay}
+          hint="Log the page's memory, size and what debugsy holds"
+          topic="health"
+          onClick={captureHealth}
+        >
           Health
         </Word>
       </div>
     </div>
+  );
+}
+
+// =============================================================================
+// Notices over the views
+// =============================================================================
+
+/** Says that what is below is a file, not the app's log, on every view, and is the way back */
+function ReplayBanner(): ReactElement | null {
+  const model = useModel();
+  const { replay } = useView();
+  const [last] = usePresence(replay, null, FOLD_MS);
+  // One file after another changes the words in place; only the way out folds
+  const held = replay ?? last;
+  const leaving = replay === null;
+  if (!held) return null;
+  const count = held.trace.events.length;
+  return (
+    <div className="dbg-fold dbg-fold-own" data-leaving={leaving || undefined} inert={leaving}>
+      <div>
+        <Notice
+          tone="info"
+          className="dbg-replay"
+          actions={
+            <Word
+              size="sm"
+              tone="led"
+              hint="Back to the app's own log"
+              onClick={(event) => {
+                // This word goes away: the panel keeps the focus, and with it its keys
+                event.currentTarget.closest<HTMLElement>(".dbg-chassis")?.focus({ preventScroll: true });
+                model.set({ replay: null, live: api.getSnapshot() });
+              }}
+            >
+              Exit replay
+            </Word>
+          }
+        >
+          Viewing trace ({held.name}, {count} {count === 1 ? "event" : "events"})
+        </Notice>
+      </div>
+    </div>
+  );
+}
+
+/** The latest tick in which many components rendered together */
+function FanoutNotice({ fanouts }: { readonly fanouts: readonly Fanout[] }): ReactElement | null {
+  const last = fanouts[fanouts.length - 1];
+  if (!last) return null;
+  const { components, sharedKeys } = last;
+  return (
+    <Notice tone="warn" className="dbg-fanout">
+      <b>Fan-out: {components.length} components in 1 tick</b>
+      {sharedKeys.length > 0 ? ` · shared: ${sharedKeys.join(", ")}` : null} · {components.slice(0, 6).join(", ")}
+      {components.length > 6 ? " …" : null}
+      {fanouts.length > 1 ? ` (+${fanouts.length - 1} earlier)` : null}
+    </Notice>
   );
 }
 
@@ -460,7 +535,7 @@ interface ContentProps {
 }
 
 export function Content({ points, size, maxSize, findRef }: ContentProps): ReactElement {
-  const { tab, drawer, agent, picked } = useView();
+  const { tab, drawer, agent, picked, replay } = useView();
   const { shown, events, scroll } = useLogControls();
   const hasErrors = useMemo(() => shown.events.some(isProblem), [shown]);
   const [drawn, drawerLeaving] = usePresence(drawer, null, DRAWER_MS);
@@ -468,9 +543,10 @@ export function Content({ points, size, maxSize, findRef }: ContentProps): React
   // Only the view on screen is worked out
   const renders = useMemo(() => (tab === "renders" ? renderGroups(shown.events) : NONE), [tab, shown]);
   const errors = useMemo(() => (tab === "errors" ? errorGroups(shown.events) : NONE), [tab, shown]);
-  const streamRows = useExpansion(useMemo(() => (tab === "stream" ? events.map(({ seq }) => seq) : NONE), [tab, events]));
-  const renderRows = useExpansion(useMemo(() => renders.slice(0, MAX_GROUPS).map(({ component }) => component), [renders]));
-  const errorRows = useExpansion(useMemo(() => errors.slice(0, MAX_GROUPS).map(({ key }) => key), [errors]));
+  const fanouts = useMemo(() => (tab === "renders" ? fanoutsIn(shown.events) : NONE), [tab, shown]);
+  const streamRows = useExpansion(useMemo(() => (tab === "stream" ? events.map(({ seq }) => seq) : NONE), [tab, events]), replay);
+  const renderRows = useExpansion(useMemo(() => renders.slice(0, MAX_GROUPS).map(({ component }) => component), [renders]), replay);
+  const errorRows = useExpansion(useMemo(() => errors.slice(0, MAX_GROUPS).map(({ key }) => key), [errors]), replay);
   const rowsOf: Readonly<Record<PanelTab, Pick<Expansion<never>, "isEmpty" | "isAllOpen" | "toggleAll"> | null>> = {
     stream: streamRows,
     renders: renderRows,
@@ -493,6 +569,8 @@ export function Content({ points, size, maxSize, findRef }: ContentProps): React
       <div className="dbg-content">
         <main className="dbg-main">
           <TopBar {...expand} hasErrors={hasErrors} findRef={findRef} />
+          <ReplayBanner />
+          <FanoutNotice fanouts={fanouts} />
           {tab === "stream" ? (
             <StreamView onFind={() => findRef.current?.focus()} expanded={streamRows.expanded} onExpand={streamRows.onExpand} />
           ) : null}

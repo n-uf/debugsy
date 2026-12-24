@@ -10,6 +10,7 @@ import { DepsStrip } from "./deps-controls";
 import { useConcreteTheme, useModel, usePresence, useView } from "./hooks";
 import { isVertical } from "./model";
 import { ModulePopover, ModuleStrip, pointGroups, pointsOn } from "./module-nav";
+import { importTrace } from "./replay";
 import { isEditable } from "./shortcuts";
 import { RAIL_PX } from "./styles/window";
 import { AgentStrip, Tray } from "./tray";
@@ -56,7 +57,7 @@ export function Chassis({ hostRef, publishRoom }: ChassisProps): ReactElement | 
   const model = useModel();
   const view = useView();
   const log = useLog();
-  const { live, agent, mode, picking, closesOutside, advanced, edge } = view;
+  const { live, agent, mode, picking, closesOutside, advanced, edge, replay } = view;
   const vertical = isVertical(edge);
   const theme = useConcreteTheme(view.theme);
   const isFull = mode === "full";
@@ -125,7 +126,7 @@ export function Chassis({ hostRef, publishRoom }: ChassisProps): ReactElement | 
     "debugsy",
     `${points} points`,
     `${countLabel(log.events.length, log.shown.events.length)} logs`,
-    log.isPaused ? `paused, +${log.queued} queued` : !log.scroll.isFollowing && `snapshot, +${log.queued} queued`,
+    replay ? "replay" : log.isPaused ? `paused, +${log.queued} queued` : !log.scroll.isFollowing && `snapshot, +${log.queued} queued`,
     log.evicted > 0 && `${log.evicted} older evicted`,
     live.stopped && "logging is stopped",
   ].filter(Boolean);
@@ -156,6 +157,19 @@ export function Chassis({ hostRef, publishRoom }: ChassisProps): ReactElement | 
           wantsFind.current = true;
           model.set({ tab: "stream" });
           model.setMode("full");
+        }}
+        // A trace file dropped on the panel is read here. It goes no further, so the app's own drop takes none of it.
+        onDragOver={(event) => {
+          if (shown !== "panel" || !event.dataTransfer.types.includes("Files")) return;
+          event.preventDefault();
+          event.stopPropagation();
+        }}
+        onDrop={(event) => {
+          const file = shown === "panel" ? event.dataTransfer.files[0] : undefined;
+          if (!file) return;
+          event.preventDefault();
+          event.stopPropagation();
+          void importTrace(model, file);
         }}
       >
         {shown === "strip" ? (

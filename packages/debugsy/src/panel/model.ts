@@ -7,6 +7,7 @@ import { type AgentStatus, agentStatus, handToAgent } from "./agent-view";
 import { copyText, type CopyFormat } from "./copy";
 import { inspectElement, type PickedElement } from "./picker";
 import { readPrefs, writePrefs } from "./prefs";
+import type { Replay } from "./replay";
 import { DEFAULT_SHORTCUT } from "./shortcuts";
 import type { HelpTopicId } from "./topics";
 import type {
@@ -44,6 +45,8 @@ export interface PanelView {
   readonly live: RuntimeSnapshot;
   /** The log as it was when Pause was pressed */
   readonly frozen: RuntimeSnapshot | null;
+  /** A trace file the views show in place of the app's log, which goes on unseen and untouched */
+  readonly replay: Replay | null;
   readonly agent: AgentStatus;
   readonly drawer: "agent" | "picked" | "settings" | null;
   readonly moduleNav: DebugsyModuleNavStyle;
@@ -139,6 +142,7 @@ export function createModel(first: DebugsyPanelProps): PanelModel {
     regex: false,
     live: api.getSnapshot(),
     frozen: null,
+    replay: null,
     agent: agentStatus(),
     drawer: null,
     advanced: false,

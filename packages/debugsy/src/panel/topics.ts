@@ -75,7 +75,7 @@ export const HELP_TOPICS: Readonly<Record<HelpTopicId, HelpTopic>> = {
   trace: {
     name: "Trace",
     surface: "Action Rail",
-    does: "Saves the whole log as a .debugsy.json file.",
+    does: "Saves the whole log as a .debugsy.json file. Import trace in Settings, or a drop on the panel, reads one back.",
     note: "Disabled while there is nothing to save. The filters don't apply: the file has every line, redacted.",
     related: ["copy", "health"],
   },
