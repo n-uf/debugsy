@@ -227,6 +227,8 @@ export function createModel(first: DebugsyPanelProps): PanelModel {
       if (view.picking) set({ picking: false });
       else if (inFind && view.query) set({ query: "" });
       else if (view.openModule !== null) set({ openModule: null });
+      // The dependency settings float over the log beside a rail, so they go before what is under them
+      else if (view.advanced) set({ advanced: false });
       else if (view.drawer && view.mode === "full") set({ drawer: null });
       else setMode("none");
     },

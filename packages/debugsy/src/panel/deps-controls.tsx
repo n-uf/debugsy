@@ -1,5 +1,5 @@
 /** What `useWhyRendered` logs, by hand: the words in the tray, and the strip that says what each choice does. */
-import { Fragment, type ReactElement, type ReactNode, useMemo, useSyncExternalStore } from "react";
+import { Fragment, type ReactElement, type ReactNode, useLayoutEffect, useMemo, useRef, useSyncExternalStore } from "react";
 import { api } from "../core/global";
 import type { DebugEvent } from "../core/types";
 import { configureDeps, type DepsControlState, type DepsFilter, type DepsLevel, getDepsControl, subscribeDepsControl } from "../react/deps-control";
@@ -205,8 +205,16 @@ export function DepsStrip({ events, leaving }: { readonly events: readonly Debug
     ...LEVELS.filter(({ value }) => value === level).map(({ command }) => command),
     ...FILTERS.filter(({ value }) => value === filter).map(({ command }) => command),
   ].map((command) => `debugsy.deps.${command}()`);
+  const strip = useRef<HTMLElement>(null);
+  // Closed with the focus in it, by Esc say, it gives the focus back to its word: else the panel hears no more keys
+  useLayoutEffect(() => {
+    const element = strip.current;
+    if (!leaving || !element) return;
+    const root = element.getRootNode() as Document | ShadowRoot;
+    if (element.contains(root.activeElement)) root.querySelector<HTMLElement>('[aria-label^="Adv:"]')?.focus();
+  }, [leaving]);
   return (
-    <section className="dbg-advanced" aria-label="Dependency settings" data-leaving={leaving || undefined} inert={leaving}>
+    <section ref={strip} className="dbg-advanced" aria-label="Dependency settings" data-leaving={leaving || undefined} inert={leaving}>
       <div>
         <div className="dbg-advanced-grid">
           <Group title="Level">
