@@ -1,5 +1,5 @@
 /** kavun's controls: lamps, engraved words, meters and notices. Commands are words, so each reads as what it does. */
-import { type MouseEvent, type ReactElement, type ReactNode, type Ref, useEffect, useRef } from "react";
+import { type MouseEvent, type PointerEvent, type ReactElement, type ReactNode, type Ref, useEffect, useRef } from "react";
 import { useModel } from "./hooks";
 
 /** off: unlit. on: lit. partial: half lit, some of a group on. busy: pulsing. warn: amber. error: red. alert: caution. */
@@ -65,7 +65,7 @@ interface WordProps {
   /** What it does, for the tray's readout while the pointer or the focus is on it */
   readonly hint?: string;
   readonly ref?: Ref<HTMLButtonElement>;
-  onPointerDown?(): void;
+  onPointerDown?(event: PointerEvent<HTMLButtonElement>): void;
   /** The press ended, or left the word */
   onPointerEnd?(): void;
 }
