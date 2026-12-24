@@ -8,6 +8,8 @@ const adapter = { name: "", subscribe: stop, getSnapshot: nothing };
 export const breadcrumbsCollector: typeof real.breadcrumbsCollector = stop;
 export const longTasksCollector: typeof real.longTasksCollector = stop;
 export const resourceTimingCollector: typeof real.resourceTimingCollector = stop;
+export const hydrationCollector: typeof real.hydrationCollector = stop;
+export const createBatchSink: typeof real.createBatchSink = () => ({ flush: () => Promise.resolve(), dispose: nothing });
 /** The app's own `fetch`, as it came */
 export const wrapFetch: typeof real.wrapFetch = (fetchFn) => fetchFn;
 export const captureHealthSnapshot: typeof real.captureHealthSnapshot = () => ({
