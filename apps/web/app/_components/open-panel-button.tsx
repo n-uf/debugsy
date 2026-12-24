@@ -5,7 +5,7 @@ import type React from "react";
 /** The event DebugsyPanelMounted listens for: show the full live panel, whatever state it is in. */
 export const OPEN_PANEL_EVENT = "debugsy-site:open-panel";
 
-/** Whether the full panel shows. `data-dock` is `pill` when it's folded and `hidden` when it's closed. */
+/** Whether the full panel shows. `data-dock` is `tray` when it's folded and `hidden` when it's closed. */
 export function isPanelOpen(): boolean {
   const dock = document.querySelector<HTMLElement>("debugsy-host")?.dataset.dock;
   return dock === "bottom" || dock === "right";

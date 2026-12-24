@@ -531,6 +531,7 @@
   .g-demo-bars,
   .g-demo-kv,
   .g-demo-kv thead th,
+  .g-code.g-demo-json, /* two classes: over `.g-code`'s 13px in site-chrome.css, whichever sheet loads last */
   .g-run,
   .g-run button {
     font-size: 14px;

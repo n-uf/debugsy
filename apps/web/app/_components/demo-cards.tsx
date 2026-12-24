@@ -344,6 +344,7 @@ export function RedactCard(): React.ReactElement {
           ))}
         </tbody>
       </table>
+      {runs > 0 && !stored ? <DemoStatus tone="calm">Nothing recorded: Reset log turns the points back on</DemoStatus> : null}
     </DemoCard>
   );
 }
@@ -359,18 +360,21 @@ const PLANS = [
   { name: "Scale", price: 120 },
 ];
 
-let burnedRun = 0;
-
-/** Keeps the main thread busy, once per run: Strict Mode renders twice in development. */
-function burnOnce(run: number): void {
-  if (run === burnedRun) return;
-  burnedRun = run;
+/** Keeps the main thread busy */
+function burn(): void {
   const until = performance.now() + SLOW_MS;
   while (performance.now() < until);
 }
 
 const PricingTable = memo(function PricingTable({ run }: { readonly run: number }): React.ReactElement {
-  if (run > 0) burnOnce(run);
+  // Once per run: Strict Mode renders twice in development. Per mount, as `run` starts over with the card.
+  const burnedRun = useRef(0);
+  /* eslint-disable react-hooks/refs -- the time has to go by while rendering, which is what the profiler times */
+  if (run > 0 && burnedRun.current !== run) {
+    burnedRun.current = run;
+    burn();
+  }
+  /* eslint-enable react-hooks/refs */
   return (
     <div className="g-demo-widget">
       <code>{"<PricingTable />"}</code>
@@ -480,8 +484,8 @@ export function SlowCard(): React.ReactElement {
         {bars === null
           ? "Not run yet"
           : commit
-            ? `React took ${ms(commit.took)}: longer than one 16 ms frame`
-            : IS_PROD
+            ? `React took ${ms(commit.took)}${commit.took > 16 ? ": longer than one 16 ms frame" : ""}`
+            : IS_PROD && bars.length > 0
               ? "The profiler folds to its children in production; spans still run"
               : "Nothing recorded: Reset log turns the points back on"}
       </DemoStatus>
