@@ -25,7 +25,7 @@ export const VIEWS_CSS = `
 .dbg-empty{margin:auto;padding:20px;text-align:center;font-family:var(--mono);font-size:var(--fs-small);line-height:1.6;color:var(--c-muted);
   animation:dbg-k-fade .14s ease-out}
 .dbg-groups{flex:1;min-height:0;overflow:auto;scrollbar-width:thin;scrollbar-color:color-mix(in srgb,var(--c-muted) 35%,transparent) transparent;
-  font-family:var(--mono);font-size:11.5px;animation:dbg-k-fade .14s ease-out}
+  container:dbg-groups / inline-size;font-family:var(--mono);font-size:11.5px;animation:dbg-k-fade .14s ease-out}
 .dbg-group{border-bottom:1px solid var(--c-line)}
 .dbg-group-line{display:flex;align-items:flex-start;gap:8px;min-height:26px;padding:0 8px 0 0;transition:background-color .12s}
 .dbg-group-line:hover{background:var(--c-hover)}
@@ -104,6 +104,11 @@ button.dbg-change-line:focus-visible{outline:2px solid var(--c-accent);outline-o
   .dbg-drawer{position:absolute;z-index:2;inset:0 0 0 auto;width:min(300px,100%)}
 }
 @container dbg-panel (width < 560px){.dbg-group-head .dbg-chip{display:none}}
+/* Too narrow for one line: what doesn't fit goes to the next, so that no name is squeezed out by the numbers beside it */
+@container dbg-groups (width < 700px){
+  .dbg-group-head{position:relative;flex-wrap:wrap;gap:2px 10px;padding-left:24px}
+  .dbg-group-head>.dbg-caret{position:absolute;left:10px;top:9px}
+}
 
 .dbg-outline{position:absolute;left:0;top:0;box-sizing:border-box;border:1px solid #ffffff;outline:2px solid #0a6478;pointer-events:none}
 .dbg-outline[hidden]{display:none}
