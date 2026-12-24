@@ -156,6 +156,10 @@
   border: 1px solid var(--g-line);
   background: var(--g-bg);
 }
+/* an odd last card takes its whole row, so the grid ends without a hole */
+.g-demo-card:last-child:nth-child(odd) {
+  grid-column: 1 / -1;
+}
 .g-demo-h {
   display: flex;
   align-items: baseline;
@@ -394,10 +398,78 @@
 .g-demo-kv .is-msg {
   height: calc(3em + 9px);
 }
+/* a store's change: short field names, two equal value columns */
+.g-demo-kv.is-diff th:first-child {
+  width: 9ch;
+}
+.g-demo-kv.is-diff th:nth-child(2) {
+  width: auto;
+}
+.g-demo-kv.is-diff .is-changed .is-stored {
+  font-weight: 600;
+}
 
 .g-demo-json {
   height: 212px;
   overflow: auto;
+}
+/* room for a whole brief */
+.g-demo-brief {
+  height: 268px;
+}
+.g-demo-brief code {
+  display: block;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+/* as wide as "Remove SAVE10" */
+.g-demo-coupon {
+  min-width: 8.2em;
+}
+
+.g-demo-bars.is-waterfall li {
+  grid-template-columns: 18ch minmax(0, 1fr) 8ch;
+}
+.g-demo-bars .is-parent i {
+  background: var(--g-node);
+}
+
+/* as tall with the fallback's button as without, so a crash moves nothing */
+.g-demo-receipt {
+  min-height: 50px;
+}
+.g-demo-receipt .g-btn {
+  margin-left: auto;
+}
+
+/* why the Renders tab stays quiet on the public site */
+.g-sec .g-demo-badge {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 12px;
+  margin: 0;
+  padding: 8px 12px;
+  border: 1px dashed var(--g-node);
+  font: 12px/1.5 var(--g-mono);
+}
+.g-demo-badge b {
+  color: var(--g-ink);
+  font-weight: 600;
+}
+.g-demo-badge code {
+  font: inherit;
+  color: var(--g-ink);
+}
+
+/* a new readout fades in */
+.g-demo-in {
+  animation: g-demo-in 0.18s ease-out;
+}
+@keyframes g-demo-in {
+  from {
+    opacity: 0;
+  }
 }
 /* as wide as the longer of its two labels */
 .g-demo-copy {
@@ -537,8 +609,27 @@
     font-size: 14px;
   }
   .g-sec .g-demo-status,
-  .g-sec .g-demo-line {
+  .g-sec .g-demo-line,
+  .g-sec .g-demo-badge {
     font-size: 14px;
+  }
+  /* the fallback's button is 44 px here, and its sentence wraps beside it */
+  .g-demo-receipt {
+    min-height: 66px;
+  }
+  .g-demo-receipt.is-failed {
+    flex-wrap: nowrap;
+  }
+  .g-demo-receipt .g-btn {
+    flex: none;
+  }
+  /* the span's name on a line of its own, over its bar */
+  .g-demo-bars.is-waterfall li {
+    grid-template-columns: minmax(0, 1fr) 8ch;
+    row-gap: 2px;
+  }
+  .g-demo-bars.is-waterfall li > span:first-child {
+    grid-column: 1 / -1;
   }
   .g-demo-actions .g-btn {
     flex: 1 1 auto;
@@ -554,6 +645,9 @@
   .g-demo-widget,
   .g-demo-track i {
     transition: none;
+  }
+  .g-demo-in {
+    animation: none;
   }
   .g-btn:active {
     transform: none;

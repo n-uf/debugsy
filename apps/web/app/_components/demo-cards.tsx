@@ -9,7 +9,6 @@ import {
   exportTrace,
   type LogEvent,
   type RenderEvent,
-  type SpanEvent,
 } from "@n-uf/debugsy";
 import {
   captureBoundaryError,
@@ -21,13 +20,15 @@ import {
 import type React from "react";
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
+import { briefOf, diffSince } from "../_lib/agent-brief";
+import { cartStore, COUPON } from "../_lib/cart-store";
 import { checkout, demo, recordedBy, valueText } from "../_lib/register-demo-modules";
-import { DemoButton, DemoCard, DemoStatus, IS_PROD, useCommitCount, useDemo, useTimers } from "./demo-parts";
+import { type Bar, inTimeOrder, spanBars } from "../_lib/span-bars";
+import { DemoButton, DemoCard, DemoStatus, IS_PROD, ProdBadge, useCommitCount, useDemo, useTimers } from "./demo-parts";
 
 const ms = (n: number): string => `${n.toFixed(1)} ms`;
 
 const isRender = (e: DebugEvent): e is RenderEvent => e.kind === "render";
-const isSpan = (e: DebugEvent): e is SpanEvent => e.kind === "span";
 const isError = (e: DebugEvent): e is ErrorEvent => e.kind === "error";
 const isLog = (e: DebugEvent): e is LogEvent => e.kind === "log";
 
@@ -134,6 +135,9 @@ export function AvoidableCard(): React.ReactElement {
         </>
       }
     >
+      <ProdBadge>
+        Renders stays quiet in this production build. <code>computeChangeVerdict</code> still logs to Stream.
+      </ProdBadge>
       <OrderSummaryCard items={order.items} filters={order.filters} onCheckout={startCheckout} />
       <DemoStatus tone={last && isAvoidable(last) ? "warn" : "calm"}>
         {last
@@ -251,6 +255,7 @@ export function StormCard(): React.ReactElement {
         </DemoButton>
       }
     >
+      <ProdBadge>Renders stays quiet in this production build. The demo counts the commits and logs to Stream.</ProdBadge>
       <FilterBar tick={tick} onCommit={onCommit} onExcessive={onExcessive} />
       <div className={`g-demo-meter${rate > MAX_RENDERS ? " is-over" : ""}`}>
         <span className="g-demo-track" aria-hidden="true">
@@ -387,23 +392,14 @@ const PricingTable = memo(function PricingTable({ run }: { readonly run: number 
   );
 });
 
-interface Bar {
-  readonly name: string;
-  readonly from: number;
-  readonly took: number;
-}
-
 /** The recorded events as bars, on the time from the first one's start to the last one's end */
 function barsOf(events: readonly DebugEvent[], traceId: string): readonly Bar[] {
-  const spans = events
-    .filter(isSpan)
-    .filter((e) => e.traceId === traceId)
-    .map((e) => ({ name: e.message, from: e.monoMs - e.durationMs, took: e.durationMs }));
+  const spans = spanBars(events, traceId);
   const commit = events.filter(isRender).filter((e) => e.component === "PricingTable").at(-1);
   if (commit?.actualMs !== undefined) {
     spans.push({ name: "commit", from: commit.monoMs - commit.actualMs, took: commit.actualMs });
   }
-  return spans.sort((a, b) => a.from - b.from || b.took - a.took);
+  return spans.sort(inTimeOrder);
 }
 
 const IDLE_BARS: readonly string[] = IS_PROD ? ["recalculate", "tax-lookup"] : ["recalculate", "commit", "tax-lookup"];
@@ -618,9 +614,26 @@ function captureOverview(): Capture {
 
 type Copied = "overview" | "trace" | "refused";
 
+const MARK = "before-promo";
+
+/**
+ * Mark, act, diff: a mark in the log, then a real checkout step (two lines and a cart change), then what the log
+ * gained since the mark as a brief.
+ */
+function markActDiff(): string {
+  // Without the promo first, so that applying it changes something every time
+  cartStore.setCoupon(null);
+  const { seq } = dsy.mark(MARK);
+  checkout.cart.info("promo applied", { code: COUPON });
+  cartStore.setCoupon(COUPON);
+  checkout.quote.success("requoted", { total: cartStore.getState().total });
+  return briefOf(diffSince(MARK, dsy.getSnapshot(seq).events));
+}
+
 export function AgentCard(): React.ReactElement {
   const [taken, setTaken] = useState<Capture | null>(null);
   const [copied, setCopied] = useState<Copied | null>(null);
+  const [brief, setBrief] = useState<string | null>(null);
 
   useEffect(() => {
     if (!copied) return;
@@ -651,7 +664,7 @@ export function AgentCard(): React.ReactElement {
       about={
         <>
           The log summed up, much as a coding agent gets it from <code>@n-uf/debugsy-mcp</code> in development. Redacted
-          like the panel.
+          like the panel. <code>dsy.mark</code> before an action gives a brief of only what it changed.
         </>
       }
       actions={
@@ -665,11 +678,19 @@ export function AgentCard(): React.ReactElement {
           <DemoButton id="copy-trace" disabled={!taken} onClick={() => copy("trace")}>
             <span className="g-demo-copy is-long">{copied === "trace" ? "Copied" : "Copy .debugsy.json"}</span>
           </DemoButton>
+          <DemoButton id="mark-act-diff" onClick={() => start(() => setBrief(markActDiff()))}>
+            Mark → Act → Diff
+          </DemoButton>
         </>
       }
     >
       <pre className="g-code g-demo-json" tabIndex={0} role="region" aria-label="Agent overview">
         <code>{taken?.overview ?? "// Capture to read the log as it is now"}</code>
+      </pre>
+      <pre className="g-code g-demo-json g-demo-brief" tabIndex={0} role="region" aria-label="Agent brief since the mark">
+        <code key={brief} className={brief ? "g-demo-in" : undefined}>
+          {brief ?? "<!-- Mark → Act → Diff writes a Markdown brief here -->"}
+        </code>
       </pre>
       <span className="g-demo-sr" role="status">
         {copied === "refused" ? "The browser didn't allow copying" : copied ? "Copied" : ""}

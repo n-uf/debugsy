@@ -154,6 +154,20 @@ export function DemoCard({
   );
 }
 
+/**
+ * On a production build, such as the public site: says why the Renders tab stays quiet for a demo of a
+ * development-only hook, and what still logs. Nothing in development.
+ */
+export function ProdBadge({ children }: { readonly children: React.ReactNode }): React.ReactElement | null {
+  if (!IS_PROD) return null;
+  return (
+    <p className="g-demo-badge">
+      <b>Dev-only React hook · live verdict below</b>
+      <span>{children}</span>
+    </p>
+  );
+}
+
 /** One of a card's buttons. Its id is what the breadcrumbs of a later error call it. */
 export function DemoButton({
   id,

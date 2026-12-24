@@ -35,7 +35,7 @@ export function HeroTriggers(): React.ReactElement {
         </button>
       ))}
       <a className="g-try-all" href="#demo" onClick={glideToDemo}>
-        All 6 demos <span aria-hidden="true">↓</span>
+        All 9 demos <span aria-hidden="true">↓</span>
       </a>
     </div>
   );
