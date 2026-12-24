@@ -129,7 +129,9 @@ describe("R15: three modes", () => {
       expect(find(".dbg-extended") !== null).toBe(dock() === "bottom");
     }
     expect(seen).toEqual(["tray", "bottom", "tray", "bottom"]);
-    for (const part of [".dbg-edge", ".dbg-rail", ".dbg-sidebar", ".dbg-views"]) expect(find(part), part).not.toBeNull();
+    for (const part of [".dbg-edge", ".dbg-rail", ".dbg-views"]) expect(find(part), part).not.toBeNull();
+    // The sidebar is the `side` layout's
+    expect(find(".dbg-sidebar")).toBeNull();
     await click(word("Close", ".dbg-tray"));
     expect([dock(), panelHeight()]).toEqual(["hidden", ""]);
   });
@@ -175,7 +177,7 @@ describe("R15: three modes", () => {
 
   it("changes its height by the edge's keys and the presets, and tells of its theme", async () => {
     const themes: string[] = [];
-    await show({ defaultMode: "full", defaultHeight: 300, onThemeChange: (theme) => themes.push(theme) });
+    await show({ defaultMode: "full", defaultLayout: "side", defaultHeight: 300, onThemeChange: (theme) => themes.push(theme) });
     const height = (): string => find(".dbg-body")!.style.height;
     expect(height()).toBe("300px");
     await press({ key: "ArrowUp" }, find(".dbg-edge")!);
@@ -192,6 +194,7 @@ describe("R15: three modes", () => {
     await show({ defaultMode: "full" });
     await pressPage();
     expect(dock()).toBe("bottom");
+    await click(word("Settings"));
     await click(word("Click outside closes"));
     await act(async () => void scroller().dispatchEvent(new Event("pointerdown", { bubbles: true, composed: true })));
     expect(dock()).toBe("bottom");
@@ -322,7 +325,7 @@ describe("R15: the newest line is at the top", () => {
 describe("R15: the log held still", () => {
   it("freezes three rows away, filters what it holds, and goes on when scrolled back", async () => {
     await logMany(20);
-    await show({ defaultMode: "full" });
+    await show({ defaultMode: "full", defaultLayout: "side" });
     // Less is no wish to stop, though the rows stay where they are
     await scroll(40);
     await log("live 1");
@@ -550,7 +553,7 @@ describe("R15: the counts", () => {
   it("tell the log, what the filters leave, and what is on screen apart", async () => {
     await logMany(3);
     await log("odd one", undefined, "error");
-    await show({ defaultMode: "full" });
+    await show({ defaultMode: "full", defaultLayout: "side" });
     expect([stat("Total"), stat("Filtered"), stat("Active")]).toEqual([
       { value: "4", tone: undefined }, { value: "4", tone: undefined }, { value: "4", tone: undefined },
     ]);
@@ -573,7 +576,7 @@ describe("R15: tags", () => {
   });
 
   it("are chosen in the sidebar or on a row, and all or any of them have to match", async () => {
-    await show({ defaultMode: "full" });
+    await show({ defaultMode: "full", defaultLayout: "side" });
     const tags = (): string[] => texts(".dbg-tags .dbg-log-tag");
     expect(tags()).toEqual(["net", "slow"]);
     await click(word("net", ".dbg-tags"));
@@ -600,7 +603,7 @@ describe("R15: tags", () => {
   });
 
   it("have a way out where the filters leave nothing, in the full panel and in the tray", async () => {
-    await show({ defaultMode: "full" });
+    await show({ defaultMode: "full", defaultLayout: "side" });
     await click(word("slow", ".dbg-tags"));
     await type("level:error");
     expect(text(".dbg-log-empty")).toContain("No logs match the filters");
@@ -743,18 +746,15 @@ describe("R15: dependencies, health and highlight", () => {
     expect(find(".dbg-advanced")).toBeNull();
   });
 
-  it("logs a health snapshot and holds it on screen", async () => {
+  it("logs a health snapshot at the top of the live log, with its counts in the line", async () => {
     await logMany(10);
     await show({ defaultMode: "full" });
+    await scroll(300);
     await click(word("Health"));
-    expect(messages()[0]).toBe("Health snapshot");
+    expect(messages()[0]).toMatch(/^Health snapshot · 10 events, 0 errors, 0 renders, \d+ points/);
+    expect([banners(), scroller().scrollTop]).toEqual(["", 0]);
     for (let i = 0; i < 5; i++) await log(`busy ${i}`);
-    // A scroll event near the top is no wish to go on
-    await scroll(10);
-    expect(messages()[0]).toBe("Health snapshot");
-    expect(banners()).toContain("(+5 new)");
-    await click(word(/^Viewing snapshot/));
-    expect(messages()[0]).toBe("busy 4");
+    expect([messages()[0], banners()]).toEqual(["busy 4", ""]);
 
     await click(word("Pause", ".dbg-rail"));
     await click(word("Health"));
@@ -790,7 +790,7 @@ describe("R15: dependencies, health and highlight", () => {
     dsy.enable("cart");
     dsy.log("cart:total", "info", "42");
     await show({ defaultMode: "tray" });
-    await click(word(/^cart, all points on/));
+    await press({ key: "ArrowDown" }, word(/^cart, all points on/));
     await click(word("total", ".dbg-nav"));
     expect([dsy.isEnabled("cart:total"), dsy.isEnabled("auth:session")]).toEqual([false, true]);
     const cart = pointGroups(dsy.getSnapshot()).find(({ id }) => id === "cart");
@@ -801,33 +801,33 @@ describe("R15: dependencies, health and highlight", () => {
     const module = (): HTMLButtonElement => word(/^Auth, /, ".dbg-nav");
     const point = (type: string): Promise<void> =>
       act(async () => void module().dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true, composed: true, button: 0 })));
-    const isOpen = (): boolean => find('.dbg-nav[aria-label="Auth points"]') !== null;
+    const isOpen = (): boolean => find('.dbg-nav [aria-label="Auth points"]') !== null;
     beforeEach(async () => {
       await show({ defaultMode: "tray" });
       await point("pointerdown");
-      await wait(440);
-      expect(nameOf(module())).toBe("Auth, all points off");
+      await wait(400);
+      expect([isOpen(), nameOf(module())]).toEqual([true, "Auth, all points on"]);
     });
 
     // React makes its `pointerleave` of a `pointerout`. A finger leaves the word before its click comes.
     it.each([["a mouse", ["pointerup"]], ["a finger", ["pointerup", "pointerout"]]])("ends in no click by %s, and the next one counts", async (_by, ends) => {
       for (const type of ends) await point(type);
       await click(module());
-      expect(isOpen()).toBe(false);
+      expect(nameOf(module())).toBe("Auth, all points on");
       await click(module());
-      expect(isOpen()).toBe(true);
+      expect([isOpen(), nameOf(module())]).toEqual([true, "Auth, all points off"]);
     });
 
     it.each(["pointerout", "pointercancel"])("is over with a %s: the next press counts", async (type) => {
       await point(type);
       await click(module(), { detail: 1 });
-      expect(isOpen()).toBe(true);
+      expect(nameOf(module())).toBe("Auth, all points off");
     });
 
     it("never swallows the keyboard's click", async () => {
       await point("pointerup");
       await click(module(), { detail: 0 });
-      expect(isOpen()).toBe(true);
+      expect(nameOf(module())).toBe("Auth, all points off");
     });
   });
 });
@@ -948,7 +948,7 @@ describe("R15: opening rows", () => {
 
   it("offers List and Timeline for the stream alone", async () => {
     await show({ defaultMode: "full" });
-    const names = (): string[] => texts(".dbg-views button");
+    const names = (): string[] => texts(".dbg-views-start button");
     expect(names()).toEqual(["Stream", "Renders", "Errors", "List", "Timeline", "Expand all"]);
     for (const name of ["Renders", "Errors"]) {
       await view(name);

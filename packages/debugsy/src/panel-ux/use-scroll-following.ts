@@ -21,8 +21,6 @@ export interface ScrollFollowing {
   onScroll(event: Pick<UIEvent<HTMLElement>, "currentTarget">): void;
   /** Drops the snapshot and goes to the newest event */
   returnToFollowing(): void;
-  /** Holds the log as it is in `snapshot`, at its newest event, until the reader goes on or scrolls away and back */
-  freeze(snapshot: RuntimeSnapshot): void;
   /** The reader is reading here: the list isn't kept at its newest end, and freezes once the log has grown past them */
   unpin(): void;
 }
@@ -36,10 +34,6 @@ export function useScrollFollowing(options: ScrollFollowingOptions): ScrollFollo
   const { containerRef, live, newestFirst, isPaused = false, itemHeight, thresholdPx = itemHeight * 3 } = options;
   const [snapshot, setSnapshot] = useState<RuntimeSnapshot | null>(null);
   const pinned = useRef(true);
-  /** Frozen by `freeze`: being near the newest event is no wish to go on, until the reader has scrolled away */
-  const held = useRef(false);
-  /** Set by `freeze`, for once its snapshot is on screen */
-  const jumps = useRef(false);
 
   const distance = useCallback(
     (list: HTMLElement): number => (newestFirst ? list.scrollTop : list.scrollHeight - list.clientHeight - list.scrollTop),
@@ -59,10 +53,8 @@ export function useScrollFollowing(options: ScrollFollowingOptions): ScrollFollo
   useLayoutEffect(() => {
     const list = containerRef.current;
     if (!list || isPaused) return;
-    if (snapshot) {
-      if (jumps.current) toNewest();
-      jumps.current = false;
-    } else if (pinned.current) toNewest();
+    if (snapshot) return;
+    if (pinned.current) toNewest();
     // Not scrolled any further, but the log has grown away from here
     else if (distance(list) > thresholdPx) setSnapshot(live);
   }, [containerRef, live, isPaused, snapshot, toNewest, distance, thresholdPx]);
@@ -72,8 +64,6 @@ export function useScrollFollowing(options: ScrollFollowingOptions): ScrollFollo
       if (isPaused) return;
       const from = distance(currentTarget);
       const away = from > thresholdPx;
-      if (away) held.current = false;
-      else if (held.current) return;
       pinned.current = from <= 1 || (snapshot !== null && !away);
       setSnapshot((old) => (away ? (old ?? live) : null));
     },
@@ -82,18 +72,12 @@ export function useScrollFollowing(options: ScrollFollowingOptions): ScrollFollo
 
   const returnToFollowing = useCallback((): void => {
     pinned.current = true;
-    held.current = false;
     setSnapshot(null);
     toNewest();
   }, [toNewest]);
-  const freeze = useCallback((next: RuntimeSnapshot): void => {
-    held.current = true;
-    jumps.current = true;
-    setSnapshot(next);
-  }, []);
   const unpin = useCallback((): void => {
     pinned.current = false;
   }, []);
 
-  return { isFollowing: snapshot === null, snapshot, onScroll, returnToFollowing, freeze, unpin };
+  return { isFollowing: snapshot === null, snapshot, onScroll, returnToFollowing, unpin };
 }

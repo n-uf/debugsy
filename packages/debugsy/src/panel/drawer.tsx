@@ -1,4 +1,4 @@
-import { type ReactElement, useEffect, useState } from "react";
+import { type ReactElement, type ReactNode, useEffect, useState } from "react";
 import { type AgentStatus, agentIsIn, killAgent, pairAgent, reconnectAgent } from "./agent-view";
 import { CloseIcon, Key } from "./controls";
 import { inspectionPacket } from "./copy";
@@ -7,7 +7,7 @@ import type { PickedElement } from "./picker";
 import { Block } from "./stream-view";
 import { DebugValueTree } from "./value-tree";
 
-const STATES: Readonly<Record<AgentStatus["state"], string>> = {
+export const AGENT_STATES: Readonly<Record<AgentStatus["state"], string>> = {
   off: "Off. No agent can see this page.",
   read: "An agent may read the log and inspect components.",
   control: "An agent may read, and turn points and watches on and off.",
@@ -17,7 +17,7 @@ const STATES: Readonly<Record<AgentStatus["state"], string>> = {
 /** Cyan while an agent may read, amber while it may change what is logged. Always on screen when either holds. */
 export function AgentLight({ agent }: { readonly agent: AgentStatus }): ReactElement {
   return (
-    <span className="dbg-agent" data-agent={agent.state} role="status" title={STATES[agent.state]}>
+    <span className="dbg-agent" data-agent={agent.state} role="status" title={AGENT_STATES[agent.state]}>
       <span className="dbg-led" aria-hidden="true" />
       <span aria-hidden="true">Agent</span>
       <span className="dbg-hidden">
@@ -36,6 +36,7 @@ export function KillKey({ agent }: { readonly agent: AgentStatus }): ReactElemen
       title="Lock agents out of this tab at once"
       disabled={!agentIsIn(agent)}
       onClick={() => {
+        model.touchControl("agentDrawer");
         killAgent();
         model.refresh();
         model.note("Agents are locked out of this tab", { tone: "caution" });
@@ -96,7 +97,7 @@ function AgentDetails({ agent }: { readonly agent: AgentStatus }): ReactElement 
   const model = useModel();
   return (
     <>
-      <p className="dbg-full">{STATES[agent.state]}</p>
+      <p className="dbg-full">{AGENT_STATES[agent.state]}</p>
       <dl className="dbg-facts">
         <dt>Connection</dt>
         <dd>{agent.connected ? "connected" : "none"}</dd>
@@ -183,16 +184,20 @@ function Picked({ picked }: { readonly picked: PickedElement }): ReactElement {
   );
 }
 
+const TITLES = { agent: "Agent", picked: "Picked element", settings: "Settings" } as const;
+
 interface DrawerProps {
-  readonly content: "agent" | "picked";
+  readonly content: keyof typeof TITLES;
   readonly leaving: boolean;
   readonly agent: AgentStatus;
   readonly picked: PickedElement | null;
+  /** What `settings` shows */
+  readonly children?: ReactNode;
 }
 
-export function Drawer({ content, leaving, agent, picked }: DrawerProps): ReactElement {
+export function Drawer({ content, leaving, agent, picked, children }: DrawerProps): ReactElement {
   const model = useModel();
-  const title = content === "agent" ? "Agent" : "Picked element";
+  const title = TITLES[content];
   return (
     <aside className="dbg-drawer" aria-label={title} data-leaving={leaving || undefined} inert={leaving}>
       <header className="dbg-drawer-head">
@@ -201,8 +206,8 @@ export function Drawer({ content, leaving, agent, picked }: DrawerProps): ReactE
           <CloseIcon />
         </Key>
       </header>
-      <div className="dbg-drawer-body">
-        {content === "agent" ? <AgentDetails agent={agent} /> : picked ? <Picked picked={picked} /> : null}
+      <div className={content === "settings" ? "dbg-drawer-settings dbg-scroll" : "dbg-drawer-body"}>
+        {content === "settings" ? children : content === "agent" ? <AgentDetails agent={agent} /> : picked ? <Picked picked={picked} /> : null}
       </div>
     </aside>
   );

@@ -54,10 +54,24 @@ export function WindowEdge({ height, maxHeight, resizing, onResize, onResizing }
   );
 }
 
+interface SidebarSectionProps {
+  readonly title: string;
+  /** Words at the right end of the title's line */
+  readonly actions?: ReactNode;
+  readonly children: ReactNode;
+}
+
 /** A titled block of the sidebar, divided from the next by a hairline */
-export const SidebarSection = ({ title, children }: { readonly title: string; readonly children: ReactNode }): ReactElement => (
+export const SidebarSection = ({ title, actions, children }: SidebarSectionProps): ReactElement => (
   <section className="dbg-section" aria-label={title}>
-    <h2 className="dbg-section-title">{title}</h2>
+    {actions ? (
+      <header className="dbg-section-head">
+        <h2 className="dbg-section-title">{title}</h2>
+        {actions}
+      </header>
+    ) : (
+      <h2 className="dbg-section-title">{title}</h2>
+    )}
     {children}
   </section>
 );

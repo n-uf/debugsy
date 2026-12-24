@@ -103,6 +103,20 @@ button.dbg-change-line:focus-visible{outline:2px solid var(--c-accent);outline-o
 @container dbg-panel (width < 860px){
   .dbg-drawer{position:absolute;z-index:2;inset:0 0 0 auto;width:min(300px,100%)}
 }
+.dbg-drawer-settings{flex:1;min-height:0;font:400 12px/1.45 var(--sans)}
+
+.dbg-help{display:flex;flex:1;flex-direction:column;gap:12px;min-height:0;padding:10px;animation:dbg-k-fade .14s ease-out}
+.dbg-help-card{display:flex;flex:none;flex-direction:column;gap:5px;max-width:720px;padding:10px 12px 10px 14px;border-radius:var(--radius);
+  background:var(--c-raised);box-shadow:inset 3px 0 0 var(--c-accent),inset 0 0 0 1px var(--c-line);animation:dbg-k-fade .14s ease-out}
+.dbg-help-head{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;margin-bottom:3px}
+.dbg-help-name{font-weight:600;font-size:13px}
+.dbg-help-state{max-width:100%;margin-left:auto;padding:2px 8px;border-radius:9px;font-family:var(--mono);font-size:var(--fs-small);
+  overflow-wrap:anywhere;color:var(--c-accent);background:var(--c-canvas);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--c-accent) 40%,transparent)}
+.dbg-help-card>.dbg-label{margin-top:3px}
+.dbg-help-related{display:flex;flex-wrap:wrap;align-items:center;gap:2px 4px;margin-top:5px}
+.dbg-help-related>.dbg-label{margin-right:4px}
+.dbg-help-topics{display:grid;flex:none;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:12px}
+.dbg-help-group{display:flex;flex-direction:column;gap:4px;min-width:0}
 @container dbg-panel (width < 560px){.dbg-group-head .dbg-chip{display:none}}
 /* Too narrow for one line: what doesn't fit goes to the next, so that no name is squeezed out by the numbers beside it */
 @container dbg-groups (width < 700px){

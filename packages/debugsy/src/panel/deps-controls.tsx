@@ -61,6 +61,7 @@ export function DepsControls(): ReactElement {
         active={isOn}
         pressed={isOn}
         hint={`Log why components render (${RENDERS}, from useWhyRendered)`}
+        topic="deps"
         onClick={() => {
           model.toggleModule(RENDERS, !isOn);
           model.note(`Dependency tracking ${isOn ? "off" : "on"}`);
@@ -75,6 +76,7 @@ export function DepsControls(): ReactElement {
         expanded={advanced}
         label="Adv: dependency settings"
         hint="Level, changes to log, what's logged, console commands"
+        topic="deps"
         onClick={() => model.set({ advanced: !advanced })}
       >
         Adv
@@ -85,6 +87,7 @@ export function DepsControls(): ReactElement {
         swaps={7}
         label={`Level: ${LEVELS[at]?.label ?? level}`}
         hint={`Dependencies: ${LEVELS[at]?.hint ?? level} Click for ${next.label}`}
+        topic="deps"
         onClick={() => choose(model, { level: next.value }, `Dependencies: ${next.label}`)}
       >
         {LEVELS[at]?.label ?? level}
@@ -147,7 +150,7 @@ function Choices<T extends string>({ choices, value, note, onChoose }: ChoicesPr
     <>
       <div className="dbg-advanced-words">
         {choices.map((choice) => (
-          <Word key={choice.value} size="sm" pill active={choice === chosen} pressed={choice === chosen} onClick={() => onChoose(choice)}>
+          <Word key={choice.value} size="sm" pill active={choice === chosen} pressed={choice === chosen} topic="deps" onClick={() => onChoose(choice)}>
             {choice.label}
           </Word>
         ))}

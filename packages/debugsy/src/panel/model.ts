@@ -6,10 +6,20 @@ import type { ReadoutControls } from "../panel-ux/use-readout";
 import { type AgentStatus, agentStatus, handToAgent } from "./agent-view";
 import { copyText, type CopyFormat } from "./copy";
 import { inspectElement, type PickedElement } from "./picker";
+import { readPrefs, writePrefs } from "./prefs";
 import { DEFAULT_SHORTCUT } from "./shortcuts";
-import type { DebugsyExtraAction, DebugsyPanelMode, DebugsyPanelProps, DebugsyTheme, ShortcutSpec } from "./types";
+import type { HelpTopicId } from "./topics";
+import type {
+  DebugsyExtraAction,
+  DebugsyModuleNavStyle,
+  DebugsyPanelLayout,
+  DebugsyPanelMode,
+  DebugsyPanelProps,
+  DebugsyTheme,
+  ShortcutSpec,
+} from "./types";
 
-export type PanelTab = "stream" | "renders" | "errors";
+export type PanelTab = "stream" | "renders" | "errors" | "help";
 
 export const DEFAULT_HEIGHT = 400;
 
@@ -29,7 +39,13 @@ export interface PanelView {
   /** The log as it was when Pause was pressed */
   readonly frozen: RuntimeSnapshot | null;
   readonly agent: AgentStatus;
-  readonly drawer: "agent" | "picked" | null;
+  readonly drawer: "agent" | "picked" | "settings" | null;
+  readonly moduleNav: DebugsyModuleNavStyle;
+  readonly layout: DebugsyPanelLayout;
+  /** The module whose points are open in the tray */
+  readonly openModule: string | null;
+  /** The control last used, which the Help view tells of */
+  readonly lastControl: HelpTopicId;
   /** The strip of dependency settings above the tray */
   readonly advanced: boolean;
   readonly picking: boolean;
@@ -47,6 +63,14 @@ export interface PanelModel {
   /** Asks for a mode: at once, or through `onModeChange` where the app holds the mode */
   setMode(mode: DebugsyPanelMode): void;
   setTheme(theme: DebugsyTheme): void;
+  setModuleNav(style: DebugsyModuleNavStyle): void;
+  setLayout(layout: DebugsyPanelLayout): void;
+  /** Opens a module's points, or closes them where they are open */
+  toggleOpen(module: string): void;
+  /** The Help view tells of this control from now on */
+  touchControl(id: HelpTopicId): void;
+  /** Opens the agent's details, in the full panel, or closes them where they show */
+  toggleAgentDetails(): void;
   /** none, tray, full, tray, … */
   cycle(): void;
   /** Takes over what the app's props say now. `afresh`: someone else asks, so the mode starts over too */
@@ -90,7 +114,12 @@ export function createModel(first: DebugsyPanelProps): PanelModel {
   let waiting = false;
   let disposed = false;
   let soloed: { readonly pattern: string; readonly before: RuntimeSnapshot["activation"] } | null = null;
+  const prefs = readPrefs();
   let view: PanelView = {
+    moduleNav: prefs.moduleNav ?? first.defaultModuleNav ?? "capsule",
+    layout: prefs.layout ?? first.defaultLayout ?? "top",
+    openModule: null,
+    lastControl: "overview",
     mode: startMode(first),
     height: first.defaultHeight ?? DEFAULT_HEIGHT,
     theme: first.theme ?? "dark",
@@ -132,7 +161,8 @@ export function createModel(first: DebugsyPanelProps): PanelModel {
   const show = (mode: DebugsyPanelMode): void => {
     if (mode === view.mode) return;
     const stays = view.mode !== "none" && mode !== "none";
-    set({ mode, ...(mode !== "full" && { picking: false }) });
+    // A closed panel comes back with its modules closed
+    set({ mode, ...(mode !== "full" && { picking: false }), ...(mode === "none" && { openModule: null }) });
     if (stays) note(`Mode: ${MODE_NAMES[mode]}`);
   };
   const setMode = (mode: DebugsyPanelMode): void => {
@@ -154,6 +184,24 @@ export function createModel(first: DebugsyPanelProps): PanelModel {
       set({ theme });
       props.onThemeChange?.(theme);
     },
+    setModuleNav(moduleNav) {
+      writePrefs({ moduleNav });
+      set({ moduleNav, openModule: null });
+    },
+    setLayout(layout) {
+      writePrefs({ layout });
+      // In the sidebar the settings are on screen already
+      set({ layout, ...(layout === "side" && view.drawer === "settings" && { drawer: null }) });
+    },
+    toggleOpen: (module) => set({ openModule: view.openModule === module ? null : module }),
+    touchControl(lastControl) {
+      if (lastControl !== view.lastControl) set({ lastControl });
+    },
+    toggleAgentDetails() {
+      if (view.drawer === "agent" && view.mode === "full") return set({ drawer: null });
+      set({ drawer: "agent" });
+      setMode("full");
+    },
     cycle: () => setMode(view.mode === "tray" ? "full" : "tray"),
     follow(next, afresh = false) {
       const before = props;
@@ -171,11 +219,14 @@ export function createModel(first: DebugsyPanelProps): PanelModel {
     escape(inFind) {
       if (view.picking) set({ picking: false });
       else if (inFind && view.query) set({ query: "" });
+      else if (view.openModule !== null) set({ openModule: null });
       else if (view.drawer && view.mode === "full") set({ drawer: null });
       else setMode("none");
     },
     mark() {
+      const before = api.getSnapshot().nextSeq;
       const { markId } = api.mark(`Mark ${new Date().toLocaleTimeString()}`);
+      if (api.getSnapshot().nextSeq === before) return note("Nothing logged: logging is stopped", { tone: "warn" });
       note(`Added ${markId}`, { tone: "ok" });
     },
     note,

@@ -8,6 +8,8 @@ import type { DebugsyPanelProps } from "./src/panel/types";
 export type {
   DebugsyDock,
   DebugsyExtraAction,
+  DebugsyModuleNavStyle,
+  DebugsyPanelLayout,
   DebugsyPanelMode,
   DebugsyPanelProps,
   DebugsyTheme,

@@ -1,6 +1,7 @@
 /** kavun's controls: lamps, engraved words, meters and notices. Commands are words, so each reads as what it does. */
-import { type MouseEvent, type PointerEvent, type ReactElement, type ReactNode, type Ref, useEffect, useRef } from "react";
+import { type KeyboardEvent, type MouseEvent, type PointerEvent, type ReactElement, type ReactNode, type Ref, useEffect, useRef } from "react";
 import { useModel } from "./hooks";
+import type { HelpTopicId } from "./topics";
 
 /** off: unlit. on: lit. partial: half lit, some of a group on. busy: pulsing. warn: amber. error: red. alert: caution. */
 export type LampState = "off" | "on" | "partial" | "busy" | "warn" | "error" | "alert";
@@ -64,7 +65,15 @@ interface WordProps {
   readonly expanded?: boolean;
   /** What it does, for the tray's readout while the pointer or the focus is on it */
   readonly hint?: string;
+  /** What the Help view tells of once this is clicked */
+  readonly topic?: HelpTopicId;
+  /** The module it stands for */
+  readonly module?: string;
+  /** Given, it is a word to hold down: true while it is, which fills its bottom edge */
+  readonly holding?: boolean;
   readonly ref?: Ref<HTMLButtonElement>;
+  onKeyDown?(event: KeyboardEvent<HTMLButtonElement>): void;
+  onContextMenu?(event: MouseEvent<HTMLButtonElement>): void;
   onPointerDown?(event: PointerEvent<HTMLButtonElement>): void;
   /** The press ended (`pointerup`), was cancelled, or left the word. A finger leaves it after every press. */
   onPointerEnd?(event: PointerEvent<HTMLButtonElement>): void;
@@ -73,8 +82,8 @@ interface WordProps {
 /** A button of the panel. Its size never depends on its state. */
 export function Word(props: WordProps): ReactElement {
   const { children, onClick, active, pill, tone, size, block, align, disabled, swaps, lamp, endLamp, segments, progress, title, label } = props;
-  const { hint, pressed, expanded, ref, onPointerDown, onPointerEnd } = props;
-  const { hover } = useModel();
+  const { hint, pressed, expanded, ref, onPointerDown, onPointerEnd, topic, module, holding, onKeyDown, onContextMenu } = props;
+  const { hover, touchControl } = useModel();
   const hinting = useRef(false);
   const tell = (on: boolean): void => {
     if (!hint || hinting.current === on) return;
@@ -111,11 +120,15 @@ export function Word(props: WordProps): ReactElement {
       aria-label={label}
       aria-pressed={pressed}
       aria-expanded={expanded}
+      data-dbg-module={module}
       onClick={(event) => {
         // What it did is told next, in the same place
         tell(false);
+        if (topic) touchControl(topic);
         onClick(event);
       }}
+      onKeyDown={onKeyDown}
+      onContextMenu={onContextMenu}
       onPointerDown={onPointerDown}
       onPointerUp={onPointerEnd}
       onPointerCancel={onPointerEnd}
@@ -134,6 +147,7 @@ export function Word(props: WordProps): ReactElement {
       {endLamp ? <Lamp state={endLamp} /> : null}
       {active && !pill && !lamp ? <span className="dbg-mark" aria-hidden="true" /> : null}
       {progress === undefined ? null : <span className="dbg-fill" style={{ width: `${progress}%` }} aria-hidden="true" />}
+      {holding === undefined ? null : <span className="dbg-charge" data-on={holding || undefined} aria-hidden="true" />}
     </button>
   );
 }
