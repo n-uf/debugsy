@@ -34,6 +34,7 @@ const silent: DebugsyGlobal = {
 
 export const useWhyRendered: typeof real.useWhyRendered = nothing;
 export const useRenderTracker: typeof real.useRenderTracker = () => tracker;
+export const useEffectTracker: typeof real.useEffectTracker = nothing;
 export const useDebugsy: typeof real.useDebugsy = () => silent;
 /** Its children, which is all a component without an element of its own has to return */
 export const DebugsyProfiler = (({ children }) => children) as typeof real.DebugsyProfiler;
