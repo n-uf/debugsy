@@ -1,4 +1,7 @@
-/** The control tray: the points, the dependency words, and the readout with the panel's own words at its right end. */
+/**
+ * The control tray: the points, the dependency words, and the readout with the panel's own words at its end. A row on
+ * `bottom` and `top`; on `right` and `left` the stylesheet stands it up as a rail.
+ */
 import { type ReactElement, useEffect, useRef } from "react";
 import { type ReadoutTone, useReadout } from "../panel-ux";
 import { type AgentStatus, agentIsIn } from "./agent-view";
@@ -7,7 +10,7 @@ import { DepsControls } from "./deps-controls";
 import { AGENT_STATES, AgentLight, KillKey } from "./drawer";
 import { clockOf } from "./format";
 import { useModel, useView } from "./hooks";
-import { ModuleNav, type PointGroup } from "./module-nav";
+import { ModuleNav, paneStyle, type PointGroup } from "./module-nav";
 import { useLogControls } from "./use-log";
 
 const LAMPS: Readonly<Record<ReadoutTone, LampState>> = { info: "on", ok: "on", warn: "warn", caution: "alert" };
@@ -117,7 +120,8 @@ function Actions(): ReactElement {
         </div>
       ) : null}
       {hidesAll ? (
-        <div className="dbg-readout-group">
+        // In the rail it goes first, where its coming moves none of the other words
+        <div className="dbg-readout-group dbg-readout-unfilter">
           <Word
             size="sm"
             tone="caution"
@@ -171,9 +175,9 @@ interface TrayProps {
 }
 
 export function Tray({ groups, status }: TrayProps): ReactElement {
-  const { openModule, moduleNav } = useView();
+  const view = useView();
   // An open capsule takes its width from the readout, and never pushes it to a row of its own
-  const hasCapsule = moduleNav === "capsule" && groups.some(({ id }) => id === openModule);
+  const hasCapsule = paneStyle(view) === "capsule" && groups.some(({ id }) => id === view.openModule);
   return (
     <div className="dbg-tray" data-dbg-tray="">
       <div className="dbg-tray-row" data-capsule={hasCapsule || undefined}>

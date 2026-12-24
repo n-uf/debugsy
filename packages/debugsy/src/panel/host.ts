@@ -1,8 +1,11 @@
 /** `<debugsy-host>`: the one element debugsy adds to the page, and the shadow root the panel lives in. */
+import { isVertical } from "./model";
 import { PANEL_CSS } from "./styles";
+import type { DebugsyPanelEdge } from "./types";
 
 const HOST_TAG = "debugsy-host";
 const HEIGHT = "--debugsy-panel-h";
+const WIDTH = "--debugsy-panel-w";
 
 export interface PanelHost {
   readonly element: HTMLElement;
@@ -12,8 +15,11 @@ export interface PanelHost {
   /** Puts it (back) on the page, above everything there now */
   raise(): void;
   setStayInteractive(on: boolean): void;
-  /** The height a bottom panel takes from the page; null when it takes none */
-  publishHeight(px: number | null): void;
+  /**
+   * The room the panel takes from the page: its height on `bottom` and `top`, its width on `right` and `left`. Only
+   * one of the two properties is ever set. Null when it takes none.
+   */
+  publishRoom(px: number | null, edge: DebugsyPanelEdge): void;
   remove(): void;
 }
 
@@ -86,16 +92,19 @@ export function createHost(nonce?: string): PanelHost {
       strip();
       observer.observe(element, { attributes: true, attributeFilter: ["inert", "aria-hidden"] });
     },
-    publishHeight(px) {
-      // The panel's root is unmounted later, when the height may be the next panel's
+    publishRoom(px, edge) {
+      // The panel's root is unmounted later, when the room may be the next panel's
       if (removed) return;
-      if (px === null) root().removeProperty(HEIGHT);
-      else root().setProperty(HEIGHT, `${Math.round(px)}px`);
+      const [set, cleared] = isVertical(edge) ? [WIDTH, HEIGHT] : [HEIGHT, WIDTH];
+      root().removeProperty(cleared);
+      if (px === null) root().removeProperty(set);
+      else root().setProperty(set, `${Math.round(px)}px`);
     },
     remove() {
       removed = true;
       observer.disconnect();
       root().removeProperty(HEIGHT);
+      root().removeProperty(WIDTH);
       element.remove();
     },
   };

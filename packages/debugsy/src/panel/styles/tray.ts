@@ -1,15 +1,87 @@
 /**
- * Tray fragment: the control tray (the strip along the panel's bottom edge), its module words and its readout.
+ * Tray fragment: the control tray (the strip along the edge the panel is docked to), its module words and its readout.
  *
  * The readout is kavun's recessed window: canvas background, a hairline frame, monospace rows, and the action words at
- * its right end.
+ * its end.
  *
  * The row wraps: the readout keeps at least 240px and drops to a row of its own when less is left. On a narrow panel
  * (below 720px) the module words take the first row, with a hairline under them, and wrap.
  *
  * An open module never makes the tray higher: as a capsule it is as high as the two rows of words, takes its width from
- * the readout and, narrow, scrolls sideways; the popover floats over the log, and only the strip adds a row.
+ * the readout and, narrow, scrolls sideways; the popover floats over the log, and only the strip adds a row. On `top`
+ * the strips open under the tray and the popover below its word.
+ *
+ * On `right` and `left` the tray is a rail: the modules, the dependency words and the readout in one column, the panel's
+ * words at its foot. A module's popover and the dependency settings open beside it, into the page.
  */
+
+const VERTICAL = ".dbg-chassis[data-vertical]";
+const LEFT = `${VERTICAL}[data-edge="left"]`;
+const TOP = '.dbg-chassis[data-edge="top"]';
+const RING = "color-mix(in srgb,var(--c-accent) 55%,transparent)";
+const OPEN_WORD = '.dbg-nav[data-style="popover"] .dbg-word[aria-expanded="true"]';
+
+/** A pane comes out of the tray it belongs to */
+const pop = (edge: string, from: string): string => `
+@keyframes dbg-k-pop-${edge}{from{opacity:0;transform:${from}}}
+@keyframes dbg-k-unpop-${edge}{to{opacity:0;transform:${from}}}`;
+
+const EDGES_CSS = `
+${TOP} .dbg-tray{border-top:0;border-bottom:1px solid var(--c-line)}
+${TOP} .dbg-module-strip-row{border-top:0;border-bottom:1px solid var(--c-line)}
+${TOP} .dbg-advanced-grid{border-top:0;border-bottom:1px solid var(--c-line)}
+${TOP} .dbg-popover{animation-name:dbg-k-pop-top}
+${TOP} .dbg-popover[data-leaving]{animation-name:dbg-k-unpop-top}
+${TOP} .dbg-popover-neck{top:-1px;bottom:auto}
+${TOP} .dbg-nav:not([data-style="capsule"]) .dbg-word[aria-expanded="true"]::after{content:"▾"}
+${TOP} ${OPEN_WORD}{border-radius:var(--radius) var(--radius) 0 0;
+  box-shadow:inset 1px 0 0 ${RING},inset -1px 0 0 ${RING},inset 0 1px 0 ${RING}}
+
+${VERTICAL} .dbg-tray{display:flex;flex-direction:column;flex:1;min-height:0;border-top:0;border-left:1px solid var(--c-line)}
+${LEFT} .dbg-tray{border-left:0;border-right:1px solid var(--c-line)}
+${VERTICAL} .dbg-tray-row{flex:1;flex-direction:column;flex-wrap:nowrap;gap:6px;min-height:0;padding:6px;overflow:hidden auto;scrollbar-width:none}
+${VERTICAL} .dbg-tray-section{flex:none;flex-direction:column}
+${VERTICAL} .dbg-tray-section[data-separator="true"]{padding:6px 0 0;border-left:0;border-top:1px solid var(--c-line)}
+${VERTICAL} .dbg-tray-display{flex:1 0 auto}
+${VERTICAL} .dbg-word{min-width:0}
+${VERTICAL} .dbg-nav-frame{width:100%!important;overflow:visible;transition:none}
+${VERTICAL} .dbg-nav-frame>div{width:auto}
+${VERTICAL} .dbg-nav{flex-direction:column}
+${VERTICAL} .dbg-nav>.dbg-divider{width:auto;height:1px;min-height:0;margin:4px 0}
+${VERTICAL} .dbg-grid{display:flex;flex-direction:column;align-items:stretch;gap:1px;min-width:0}
+${VERTICAL} .dbg-module{flex-direction:column}
+${VERTICAL} .dbg-readout{flex:1 0 auto;flex-direction:column;height:auto}
+${VERTICAL} .dbg-readout-screen{flex:none;height:96px;padding:0 6px}
+${VERTICAL} .dbg-readout-row{flex-direction:column;align-items:stretch;justify-content:center;gap:0;max-height:none}
+${VERTICAL} .dbg-readout-row .dbg-readout-msg{flex:none}
+${VERTICAL} .dbg-readout-time{display:none}
+${VERTICAL} .dbg-readout-point{max-width:100%}
+${VERTICAL} :is(.dbg-readout-single .dbg-readout-msg,.dbg-readout-empty){display:-webkit-box;-webkit-box-orient:vertical;
+  -webkit-line-clamp:6;white-space:normal;overflow-wrap:anywhere;overflow:hidden}
+${VERTICAL} .dbg-readout-actions{flex:1 0 auto;flex-direction:column;justify-content:flex-end;max-width:none;padding:3px;overflow:visible;
+  border-left:0;border-top:1px solid var(--c-line)}
+${VERTICAL} .dbg-readout-group{grid-auto-flow:row;grid-template-rows:none;grid-template-columns:minmax(0,1fr);grid-auto-rows:18px;row-gap:1px}
+${VERTICAL} .dbg-readout-unfilter{order:-1}
+
+${VERTICAL} .dbg-nav:not([data-style="capsule"]) .dbg-word[aria-expanded="true"]::after{content:"◂"}
+${LEFT} .dbg-nav:not([data-style="capsule"]) .dbg-word[aria-expanded="true"]::after{content:"▸"}
+${VERTICAL} ${OPEN_WORD}{border-radius:var(--radius);box-shadow:inset 0 0 0 1px ${RING}}
+${VERTICAL} .dbg-popover{right:calc(100% + 4px);max-width:min(340px,calc(var(--dbg-room) - 8px));animation-name:dbg-k-pop-right}
+${VERTICAL} .dbg-popover[data-leaving]{animation-name:dbg-k-unpop-right}
+${LEFT} .dbg-popover{right:auto;left:calc(100% + 4px);animation-name:dbg-k-pop-left}
+${LEFT} .dbg-popover[data-leaving]{animation-name:dbg-k-unpop-left}
+${VERTICAL} .dbg-popover-neck{display:none}
+${VERTICAL} .dbg-advanced{position:absolute;z-index:4;top:8px;right:calc(100% + 4px);display:flex;flex-direction:column;
+  width:min(340px,calc(var(--dbg-room) - 8px));max-height:calc(100% - 16px);border:1px solid var(--c-line);border-radius:4px;
+  box-shadow:var(--c-shadow);animation-name:dbg-k-pop-right}
+${VERTICAL} .dbg-advanced[data-leaving]{animation-name:dbg-k-unpop-right}
+${LEFT} .dbg-advanced{right:auto;left:calc(100% + 4px);animation-name:dbg-k-pop-left}
+${LEFT} .dbg-advanced[data-leaving]{animation-name:dbg-k-unpop-left}
+${VERTICAL} .dbg-advanced>div{flex:0 1 auto;max-height:none}
+${VERTICAL} .dbg-advanced-grid{border-top:0}
+${pop("top", "translateY(-6px)")}${pop("right", "translateX(6px)")}${pop("left", "translateX(-6px)")}
+`;
+
 export const TRAY_CSS = `
 .dbg-tray{flex:none;min-width:0;background:var(--c-bg);border-top:1px solid var(--c-line)}
 .dbg-tray-row{display:flex;flex-wrap:wrap;align-items:stretch;gap:6px 10px;min-width:0;padding:6px 10px}
@@ -134,4 +206,4 @@ export const TRAY_CSS = `
   .dbg-module-points{max-width:none;overflow:visible}
 }
 @container dbg-panel (width < 420px){.dbg-readout-time{display:none}}
-`;
+${EDGES_CSS}`;

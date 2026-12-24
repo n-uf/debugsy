@@ -9,7 +9,7 @@ export type {
   DebugsyDock,
   DebugsyExtraAction,
   DebugsyModuleNavStyle,
-  DebugsyPanelLayout,
+  DebugsyPanelEdge,
   DebugsyPanelMode,
   DebugsyPanelProps,
   DebugsyTheme,

@@ -130,7 +130,7 @@ describe("R15: three modes", () => {
     }
     expect(seen).toEqual(["tray", "bottom", "tray", "bottom"]);
     for (const part of [".dbg-edge", ".dbg-rail", ".dbg-views"]) expect(find(part), part).not.toBeNull();
-    // The sidebar is the `side` layout's
+    // There is no sidebar: the settings are in the drawer
     expect(find(".dbg-sidebar")).toBeNull();
     await click(word("Close", ".dbg-tray"));
     expect([dock(), panelHeight()]).toEqual(["hidden", ""]);
@@ -160,7 +160,7 @@ describe("R15: three modes", () => {
     [{}, "hidden"],
     [{ defaultVisible: true }, "bottom"],
     [{ defaultVisible: true, defaultDock: "bottom" }, "bottom"],
-    [{ defaultVisible: true, defaultDock: "right" }, "bottom"],
+    [{ defaultVisible: true, defaultDock: "right" }, "right"],
     [{ defaultVisible: true, defaultDock: "pill" }, "tray"],
     // On screen alone, as in 26.12.1
     [{ defaultDock: "pill" }, "tray"],
@@ -177,12 +177,13 @@ describe("R15: three modes", () => {
 
   it("changes its height by the edge's keys and the presets, and tells of its theme", async () => {
     const themes: string[] = [];
-    await show({ defaultMode: "full", defaultLayout: "side", defaultHeight: 300, onThemeChange: (theme) => themes.push(theme) });
+    await show({ defaultMode: "full", defaultHeight: 300, onThemeChange: (theme) => themes.push(theme) });
     const height = (): string => find(".dbg-body")!.style.height;
     expect(height()).toBe("300px");
     await press({ key: "ArrowUp" }, find(".dbg-edge")!);
     await press({ key: "ArrowDown", shiftKey: true }, find(".dbg-edge")!);
     expect(height()).toBe("220px");
+    await click(word("Settings"));
     await click(word("400"));
     expect([height(), stat("Height").value]).toEqual(["400px", "400px"]);
     await click(word("paper"));
@@ -325,7 +326,9 @@ describe("R15: the newest line is at the top", () => {
 describe("R15: the log held still", () => {
   it("freezes three rows away, filters what it holds, and goes on when scrolled back", async () => {
     await logMany(20);
-    await show({ defaultMode: "full", defaultLayout: "side" });
+    await show({ defaultMode: "full" });
+    // The counts are in the settings' drawer
+    await click(word("Settings"));
     // Less is no wish to stop, though the rows stay where they are
     await scroll(40);
     await log("live 1");
@@ -553,12 +556,14 @@ describe("R15: the counts", () => {
   it("tell the log, what the filters leave, and what is on screen apart", async () => {
     await logMany(3);
     await log("odd one", undefined, "error");
-    await show({ defaultMode: "full", defaultLayout: "side" });
+    await show({ defaultMode: "full" });
+    await click(word("Settings"));
     expect([stat("Total"), stat("Filtered"), stat("Active")]).toEqual([
       { value: "4", tone: undefined }, { value: "4", tone: undefined }, { value: "4", tone: undefined },
     ]);
     expect(Number(stat("Points").value)).toBeGreaterThan(1);
-    await click(word("Errors", ".dbg-sidebar [aria-label='Log level']"));
+    await click(word("Filters"));
+    await click(word("Errors", ".dbg-filters [aria-label='Log level']"));
     expect([stat("Filtered"), stat("Active")]).toEqual([{ value: "1", tone: "led" }, { value: "1", tone: undefined }]);
     await click(word("Pause", ".dbg-rail"));
     await log("another", undefined, "error");
@@ -575,8 +580,9 @@ describe("R15: tags", () => {
     await log("none");
   });
 
-  it("are chosen in the sidebar or on a row, and all or any of them have to match", async () => {
-    await show({ defaultMode: "full", defaultLayout: "side" });
+  it("are chosen under Filters or on a row, and all or any of them have to match", async () => {
+    await show({ defaultMode: "full" });
+    await click(word("Filters"));
     const tags = (): string[] => texts(".dbg-tags .dbg-log-tag");
     expect(tags()).toEqual(["net", "slow"]);
     await click(word("net", ".dbg-tags"));
@@ -603,7 +609,8 @@ describe("R15: tags", () => {
   });
 
   it("have a way out where the filters leave nothing, in the full panel and in the tray", async () => {
-    await show({ defaultMode: "full", defaultLayout: "side" });
+    await show({ defaultMode: "full" });
+    await click(word("Filters"));
     await click(word("slow", ".dbg-tags"));
     await type("level:error");
     expect(text(".dbg-log-empty")).toContain("No logs match the filters");

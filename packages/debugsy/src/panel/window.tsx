@@ -1,19 +1,35 @@
-/** The panel's frame: the resize edge, and the sidebar's titled blocks. Styled by `styles/window.ts`. */
+/** The panel's frame: the resize edge, and the settings' titled blocks. Styled by `styles/window.ts`. */
 import { Fragment, type ReactElement, type ReactNode, useRef } from "react";
+import { isVertical } from "./model";
+import type { DebugsyPanelEdge } from "./types";
+
+/** The way into the page from each edge: where a drag or an arrow key makes the panel larger */
+const INWARD: Readonly<Record<DebugsyPanelEdge, { readonly x: number; readonly y: number; readonly more: string; readonly less: string }>> = {
+  bottom: { x: 0, y: -1, more: "ArrowUp", less: "ArrowDown" },
+  top: { x: 0, y: 1, more: "ArrowDown", less: "ArrowUp" },
+  right: { x: -1, y: 0, more: "ArrowLeft", less: "ArrowRight" },
+  left: { x: 1, y: 0, more: "ArrowRight", less: "ArrowLeft" },
+};
 
 interface WindowEdgeProps {
-  /** The log's height now, and the most it may have */
-  readonly height: number;
-  readonly maxHeight: number;
+  /** The edge of the window the panel is docked to */
+  readonly edge: DebugsyPanelEdge;
+  /** The log's height or width now, and the most it may have */
+  readonly size: number;
+  readonly maxSize: number;
   readonly resizing: boolean;
-  onResize(height: number): void;
+  onResize(size: number): void;
   onResizing(on: boolean): void;
 }
 
-/** The top edge: drag it, or focus it and use the arrow keys (±20px, ±100px with Shift), to resize the panel */
-export function WindowEdge({ height, maxHeight, resizing, onResize, onResizing }: WindowEdgeProps): ReactElement {
-  const start = useRef<{ readonly y: number; readonly height: number } | null>(null);
-  const resize = (next: number): void => onResize(Math.round(Math.max(0, Math.min(maxHeight, next))));
+/**
+ * The panel's inner edge: drag it, or focus it and use the arrow keys (±20px, ±100px with Shift), to resize the panel.
+ * Into the page is larger.
+ */
+export function WindowEdge({ edge, size, maxSize, resizing, onResize, onResizing }: WindowEdgeProps): ReactElement {
+  const start = useRef<{ readonly x: number; readonly y: number; readonly size: number } | null>(null);
+  const inward = INWARD[edge];
+  const resize = (next: number): void => onResize(Math.round(Math.max(0, Math.min(maxSize, next))));
   const stop = (): void => {
     if (!start.current) return;
     start.current = null;
@@ -23,11 +39,11 @@ export function WindowEdge({ height, maxHeight, resizing, onResize, onResizing }
     <div
       className="dbg-edge"
       role="separator"
-      aria-orientation="horizontal"
+      aria-orientation={isVertical(edge) ? "vertical" : "horizontal"}
       aria-label="Resize panel"
-      aria-valuenow={height}
+      aria-valuenow={size}
       aria-valuemin={0}
-      aria-valuemax={maxHeight}
+      aria-valuemax={maxSize}
       title="Drag to resize"
       tabIndex={0}
       data-active={resizing || undefined}
@@ -35,43 +51,35 @@ export function WindowEdge({ height, maxHeight, resizing, onResize, onResizing }
         if (event.button !== 0) return;
         // Every move until the release comes here, wherever the pointer goes: the app hears of none
         event.currentTarget.setPointerCapture(event.pointerId);
-        start.current = { y: event.clientY, height };
+        start.current = { x: event.clientX, y: event.clientY, size };
         onResizing(true);
       }}
       onPointerMove={(event) => {
-        if (start.current) resize(start.current.height + start.current.y - event.clientY);
+        const from = start.current;
+        if (from) resize(from.size + (event.clientX - from.x) * inward.x + (event.clientY - from.y) * inward.y);
       }}
       onPointerUp={stop}
       onLostPointerCapture={stop}
       onKeyDown={(event) => {
         const step = event.shiftKey ? 100 : 20;
-        const delta = event.key === "ArrowUp" ? step : event.key === "ArrowDown" ? -step : 0;
+        const delta = event.key === inward.more ? step : event.key === inward.less ? -step : 0;
         if (delta === 0) return;
         event.preventDefault();
-        resize(height + delta);
+        resize(size + delta);
       }}
     />
   );
 }
 
-interface SidebarSectionProps {
+interface SectionProps {
   readonly title: string;
-  /** Words at the right end of the title's line */
-  readonly actions?: ReactNode;
   readonly children: ReactNode;
 }
 
-/** A titled block of the sidebar, divided from the next by a hairline */
-export const SidebarSection = ({ title, actions, children }: SidebarSectionProps): ReactElement => (
+/** A titled block of the settings, divided from the next by a hairline */
+export const Section = ({ title, children }: SectionProps): ReactElement => (
   <section className="dbg-section" aria-label={title}>
-    {actions ? (
-      <header className="dbg-section-head">
-        <h2 className="dbg-section-title">{title}</h2>
-        {actions}
-      </header>
-    ) : (
-      <h2 className="dbg-section-title">{title}</h2>
-    )}
+    <h2 className="dbg-section-title">{title}</h2>
     {children}
   </section>
 );

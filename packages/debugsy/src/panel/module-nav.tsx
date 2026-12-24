@@ -1,13 +1,15 @@
 /**
- * The modules in the tray, and the three ways their points open: in place (`capsule`), on a shelf above the module
+ * The modules in the tray, and the three ways their points open: in place (`capsule`), on a shelf beside the module
  * (`popover`), or in a row across the panel (`strip`). The gestures are the same in all of them: a click on a module
  * switches all its points, holding it opens them, Alt+click leaves only it on, and the arrows up and down open it too.
+ * A vertical rail has room for neither a capsule nor a strip, so there they all open as a popover.
  */
 import { type ReactElement, type ReactNode, type RefObject, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { api } from "../core/global";
 import type { PointDef, PointId, RuntimeSnapshot } from "../core/types";
 import { CloseIcon, Key, type LampState, Word, WordDivider } from "./controls";
 import { useModel, usePresence, useView } from "./hooks";
+import { isVertical, type PanelView } from "./model";
 import type { DebugsyModuleNavStyle } from "./types";
 
 /** As long as the stylesheet's `.dbg-charge` */
@@ -52,6 +54,10 @@ export function pointGroups({ modules, events, activation }: RuntimeSnapshot): P
   }
   return [...groups.values()].filter(({ points }) => points.length > 0);
 }
+
+/** How a module's points open where the tray is now */
+export const paneStyle = ({ moduleNav, edge }: Pick<PanelView, "moduleNav" | "edge">): DebugsyModuleNavStyle =>
+  isVertical(edge) ? "popover" : moduleNav;
 
 export const pointsOn = (groups: readonly PointGroup[]): number =>
   groups.flatMap(({ points }) => points).filter(({ id }) => api.isEnabled(id)).length;
@@ -246,7 +252,9 @@ function useHold(onHold: (module: string) => void): {
 /** A word per module with a lamp, two rows high, and a word for every point there is */
 export function ModuleNav({ groups }: { readonly groups: readonly PointGroup[] }): ReactElement | null {
   const model = useModel();
-  const { openModule, moduleNav } = useView();
+  const view = useView();
+  const { openModule } = view;
+  const moduleNav = paneStyle(view);
   const toggleAll = useToggleAll();
   const openOrClose = (module: string): void => {
     model.touchControl("modules");
@@ -338,8 +346,8 @@ function usePane(
   style: DebugsyModuleNavStyle,
   groups: readonly PointGroup[],
 ): { readonly group: PointGroup; readonly leaving: boolean } | null {
-  const { openModule, moduleNav } = useView();
-  const id = moduleNav === style ? openModule : null;
+  const view = useView();
+  const id = paneStyle(view) === style ? view.openModule : null;
   const [held, leaving] = usePresence(id !== null, false, PANE_MS);
   const [last, setLast] = useState(id);
   if (id !== null && id !== last) setLast(id);
@@ -392,11 +400,13 @@ interface PaneProps {
 }
 
 /**
- * A shelf above the module's word, its lower edge open over it. It stands outside the tray's row, so that nothing there
- * moves or clips it, and is placed by what the word measures.
+ * A shelf above the module's word, or below it on `top`, its near edge open over the word. Beside a vertical rail it
+ * stands clear of it, level with the word. It stands outside the tray's row, so that nothing there moves or clips it,
+ * and is placed by what the word measures.
  */
 function Popover({ group, leaving }: PaneProps): ReactElement {
   const model = useModel();
+  const { edge } = useView();
   const shelf = useRef<HTMLDivElement>(null);
   const neck = useRef<HTMLSpanElement>(null);
   useReturnFocus(shelf, group.id, leaving);
@@ -408,12 +418,29 @@ function Popover({ group, leaving }: PaneProps): ReactElement {
     if (!element || !within || !chip) return;
     const box = within.getBoundingClientRect();
     const word = chip.getBoundingClientRect();
+    const height = (room: number): void => {
+      element.style.maxHeight = `${Math.max(96, Math.min(POPOVER_HEIGHT_PX, room))}px`;
+    };
+    // What an edge before this one has set
+    element.style.left = element.style.top = element.style.bottom = "";
+    if (isVertical(edge)) {
+      // The stylesheet puts it on the rail's inner side. Kept within the window from its head to its foot.
+      height(window.innerHeight - 2 * GAP_PX);
+      const top = Math.min(word.top - box.top, box.height - element.offsetHeight - GAP_PX);
+      element.style.top = `${Math.max(GAP_PX, top)}px`;
+      return;
+    }
     const at = word.left - box.left;
     const left = Math.max(GAP_PX, Math.min(at, box.width - element.offsetWidth - GAP_PX));
     element.style.left = `${left}px`;
-    // Over the word's top edge by a pixel, so the two are one outline
-    element.style.bottom = `${box.bottom - word.top - 1}px`;
-    element.style.maxHeight = `${Math.max(96, Math.min(POPOVER_HEIGHT_PX, word.top - GAP_PX))}px`;
+    // Over the word's near edge by a pixel, so the two are one outline
+    if (edge === "top") {
+      element.style.top = `${word.bottom - box.top - 1}px`;
+      height(window.innerHeight - word.bottom - GAP_PX);
+    } else {
+      element.style.bottom = `${box.bottom - word.top - 1}px`;
+      height(word.top - GAP_PX);
+    }
     if (neck.current) {
       neck.current.style.left = `${at - left}px`;
       neck.current.style.width = `${word.width}px`;
