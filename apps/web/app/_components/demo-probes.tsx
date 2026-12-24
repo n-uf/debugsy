@@ -3,11 +3,11 @@
 import { attachStore, type DebugSpan, dsy, type ErrorEvent, type StoreEvent } from "@n-uf/debugsy";
 import { zustandAdapter } from "@n-uf/debugsy/collectors";
 import { captureBoundaryError } from "@n-uf/debugsy/react";
-import React, { useEffect, useState, useSyncExternalStore } from "react";
+import React, { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { cartStore, COUPON, MAX_QTY, MIN_QTY } from "../_lib/cart-store";
 import { checkout, recordedBy, valueText } from "../_lib/register-demo-modules";
 import { type Bar, spanBars } from "../_lib/span-bars";
-import { DemoButton, DemoCard, DemoStatus, IS_PROD, useDemo, useTimers } from "./demo-parts";
+import { DemoButton, DemoCard, DemoStatus, IS_PROD, useDemo } from "./demo-parts";
 
 const ms = (n: number): string => `${n.toFixed(1)} ms`;
 
@@ -132,19 +132,51 @@ const WATERFALL_ROWS: readonly string[] = [PARENT_SPAN, ...STEPS.map((s) => s.na
 
 export function WaterfallCard(): React.ReactElement {
   const [bars, setBars] = useState<readonly Bar[] | null>(null);
-  const later = useTimers();
+  const runIdRef = useRef(0);
+  const timersRef = useRef(new Set<number>());
+  /** In the order they opened: the parent first */
+  const openSpansRef = useRef(new Set<DebugSpan>());
+
+  /** Stops the run in flight: its timers never fire, and no span is left open */
+  const cancelRun = useCallback((): void => {
+    runIdRef.current++;
+    for (const id of timersRef.current) window.clearTimeout(id);
+    timersRef.current.clear();
+    // Newest first, so the children end before their parent
+    for (const span of [...openSpansRef.current].reverse()) span.end();
+    openSpansRef.current.clear();
+  }, []);
+  useEffect(() => () => cancelRun(), [cancelRun]);
 
   const quoteOrder = (): void => {
+    cancelRun();
+    const runId = runIdRef.current;
+    const later = (run: () => void, delay: number): void => {
+      const id = window.setTimeout(() => {
+        timersRef.current.delete(id);
+        if (runId === runIdRef.current) run();
+      }, delay);
+      timersRef.current.add(id);
+    };
+    const opened = (span: DebugSpan): DebugSpan => {
+      openSpansRef.current.add(span);
+      return span;
+    };
+    const ended = (span: DebugSpan, result?: Parameters<DebugSpan["end"]>[0]): void => {
+      openSpansRef.current.delete(span);
+      span.end(result);
+    };
+
     const before = dsy.getSnapshot().nextSeq - 1;
-    const quote: DebugSpan = checkout.quote.span(PARENT_SPAN, { items: 3 });
+    const quote = opened(checkout.quote.span(PARENT_SPAN, { items: 3 }));
     let open: number = STEPS.length;
     for (const step of STEPS) {
       later(() => {
-        const child = quote.child(step.name);
+        const child = opened(quote.child(step.name));
         later(() => {
-          child.end();
+          ended(child);
           if (--open > 0) return;
-          quote.end({ data: { total: 144 } });
+          ended(quote, { data: { total: 144 } });
           setBars(spanBars(dsy.getSnapshot(before).events, quote.traceId));
         }, step.took);
       }, step.at);
@@ -209,9 +241,6 @@ export function WaterfallCard(): React.ReactElement {
 // 09 · Crash survival
 // =============================================================================
 
-/** Long enough for a panel that was closed to come in */
-const PANEL_CHECK_MS = 300;
-
 /** Throws while rendering when told to, as a component with a bad record would */
 function ReceiptWidget({ crash }: { readonly crash: boolean }): React.ReactElement {
   if (crash) {
@@ -256,15 +285,28 @@ export function CrashCard(): React.ReactElement {
   /** A new boundary after each reset */
   const [attempt, setAttempt] = useState(0);
   const [caught, setCaught] = useState<ErrorEvent | "unrecorded" | null>(null);
-  const [dock, setDock] = useState<string | null>(null);
-  const later = useTimers();
+  /** The panel's `data-dock`; false where it isn't on the page, null until looked at */
+  const [dock, setDock] = useState<string | false | null>(null);
+
+  // Read off the page, not assumed, and followed while the receipt is down: the panel is outside the boundary
+  useEffect(() => {
+    if (!crash) return;
+    const observer = new MutationObserver(() => read());
+    const read = (): void => {
+      const host = document.querySelector<HTMLElement>("debugsy-host");
+      if (host) observer.observe(host, { attributes: true, attributeFilter: ["data-dock"] });
+      setDock(host ? (host.dataset.dock ?? "") : false);
+    };
+    // A phone or tablet mounts the panel only now that a demo has asked for it
+    observer.observe(document.body, { childList: true });
+    read();
+    return () => observer.disconnect();
+  }, [crash]);
 
   const breakReceipt = (): void => setCrash(true);
   const onCaught = (error: unknown, info: React.ErrorInfo): void => {
     const events = recordedBy(() => captureBoundaryError(error, info));
     setCaught(events.filter((e): e is ErrorEvent => e.kind === "error").at(-1) ?? "unrecorded");
-    // Read off the page, not assumed: the panel is outside the boundary and should still be there
-    later(() => setDock(document.querySelector<HTMLElement>("debugsy-host")?.dataset.dock ?? "absent"), PANEL_CHECK_MS);
   };
   const reset = (): void => {
     checkout.payment.success("receipt widget reset");
@@ -275,7 +317,14 @@ export function CrashCard(): React.ReactElement {
   };
 
   const { cardRef, runs, start } = useDemo("crash", breakReceipt);
-  const panel = dock === null ? "" : dock === "absent" ? " The panel is not on the page." : ` Panel still mounted (${dock}).`;
+  const panel =
+    dock === null
+      ? ""
+      : dock === false
+        ? " The panel is not on the page."
+        : dock
+          ? ` Panel still mounted (${dock}).`
+          : " Panel still mounted.";
   return (
     <DemoCard
       id="crash"

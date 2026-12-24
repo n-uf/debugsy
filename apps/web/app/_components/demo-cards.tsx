@@ -1,6 +1,7 @@
 "use client";
 
 import {
+  attachStore,
   type ChangeVerdict,
   computeChangeVerdict,
   type DebugEvent,
@@ -10,6 +11,7 @@ import {
   type LogEvent,
   type RenderEvent,
 } from "@n-uf/debugsy";
+import { zustandAdapter } from "@n-uf/debugsy/collectors";
 import {
   captureBoundaryError,
   DebugsyProfiler,
@@ -21,7 +23,7 @@ import type React from "react";
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { briefOf, diffSince } from "../_lib/agent-brief";
-import { cartStore, COUPON } from "../_lib/cart-store";
+import { COUPON, promoStore } from "../_lib/cart-store";
 import { checkout, demo, recordedBy, valueText } from "../_lib/register-demo-modules";
 import { type Bar, inTimeOrder, spanBars } from "../_lib/span-bars";
 import { DemoButton, DemoCard, DemoStatus, IS_PROD, ProdBadge, useCommitCount, useDemo, useTimers } from "./demo-parts";
@@ -617,16 +619,15 @@ type Copied = "overview" | "trace" | "refused";
 const MARK = "before-promo";
 
 /**
- * Mark, act, diff: a mark in the log, then a real checkout step (two lines and a cart change), then what the log
- * gained since the mark as a brief.
+ * Mark, act, diff: a mark in the log, then a real checkout step (two lines and a store change), then what the log
+ * gained since the mark as a brief. The step applies the promo or takes it off, so each run changes something.
  */
 function markActDiff(): string {
-  // Without the promo first, so that applying it changes something every time
-  cartStore.setCoupon(null);
   const { seq } = dsy.mark(MARK);
-  checkout.cart.info("promo applied", { code: COUPON });
-  cartStore.setCoupon(COUPON);
-  checkout.quote.success("requoted", { total: cartStore.getState().total });
+  const apply = promoStore.getState().coupon === null;
+  checkout.cart.info(apply ? "promo applied" : "promo removed", { code: COUPON });
+  promoStore.setCoupon(apply ? COUPON : null);
+  checkout.quote.success("requoted", { total: promoStore.getState().total });
   return briefOf(diffSince(MARK, dsy.getSnapshot(seq).events));
 }
 
@@ -634,6 +635,10 @@ export function AgentCard(): React.ReactElement {
   const [taken, setTaken] = useState<Capture | null>(null);
   const [copied, setCopied] = useState<Copied | null>(null);
   const [brief, setBrief] = useState<string | null>(null);
+  /** Counts the briefs, so one with the same text as the last still fades in */
+  const [briefRun, setBriefRun] = useState(0);
+
+  useEffect(() => attachStore(zustandAdapter(promoStore, { name: "promo" })), []);
 
   useEffect(() => {
     if (!copied) return;
@@ -642,6 +647,10 @@ export function AgentCard(): React.ReactElement {
   }, [copied]);
 
   const capture = (): void => setTaken(captureOverview());
+  const takeBrief = (): void => {
+    setBrief(markActDiff());
+    setBriefRun((n) => n + 1);
+  };
   const copy = (what: "overview" | "trace"): void => {
     if (!taken) return;
     // No clipboard at all outside a secure page
@@ -678,7 +687,7 @@ export function AgentCard(): React.ReactElement {
           <DemoButton id="copy-trace" disabled={!taken} onClick={() => copy("trace")}>
             <span className="g-demo-copy is-long">{copied === "trace" ? "Copied" : "Copy .debugsy.json"}</span>
           </DemoButton>
-          <DemoButton id="mark-act-diff" onClick={() => start(() => setBrief(markActDiff()))}>
+          <DemoButton id="mark-act-diff" onClick={() => start(takeBrief)}>
             Mark → Act → Diff
           </DemoButton>
         </>
@@ -688,7 +697,7 @@ export function AgentCard(): React.ReactElement {
         <code>{taken?.overview ?? "// Capture to read the log as it is now"}</code>
       </pre>
       <pre className="g-code g-demo-json g-demo-brief" tabIndex={0} role="region" aria-label="Agent brief since the mark">
-        <code key={brief} className={brief ? "g-demo-in" : undefined}>
+        <code key={briefRun} className={brief ? "g-demo-in" : undefined}>
           {brief ?? "<!-- Mark → Act → Diff writes a Markdown brief here -->"}
         </code>
       </pre>
