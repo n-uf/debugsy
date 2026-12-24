@@ -466,10 +466,13 @@ describe("R15: clearing", () => {
   it("takes one press on a live log", async () => {
     await logMany(3);
     await show({ defaultMode: "full" });
-    await click(word("Clear", ".dbg-rail"));
+    await click(word("Clear", ".dbg-tray"));
     expect(dsy.getSnapshot().events).toHaveLength(0);
     expect(messages()).toEqual([]);
-    expect(word("Clear", ".dbg-rail")).toBeTruthy();
+    expect(word("Clear", ".dbg-tray")).toBeTruthy();
+    // The tray has the only one
+    expect(texts(".dbg-rail button")).toContain("Health");
+    expect(texts(".dbg-rail button").filter((name) => /clear/i.test(name))).toEqual([]);
     expect(text(".dbg-log-empty")).toContain("Enable debug points and interact with the page");
   });
 
@@ -482,7 +485,8 @@ describe("R15: clearing", () => {
     expect(dsy.getSnapshot().events).toHaveLength(0);
     expect(messages()).toContain("line 14");
     expect(banners()).toContain("Storage cleared. Press Clear again to clear the snapshot and resume following.");
-    for (const where of [".dbg-rail", ".dbg-tray"]) expect(word("Clear 2", where).dataset.tone).toBe("warn");
+    expect(word("Clear 2", ".dbg-tray").dataset.tone).toBe("warn");
+    expect(texts(".dbg-rail button").filter((name) => /clear/i.test(name))).toEqual([]);
     if (how === "paused") await click(word("Clear 2", ".dbg-tray"));
     else await click(word(/^Storage cleared/));
     expect([messages(), banners()]).toEqual([[], ""]);
