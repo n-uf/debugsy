@@ -10,6 +10,7 @@
     "lint": "turbo lint",
     "check-types": "turbo check-types",
     "test": "turbo test",
+    "test:browser": "node scripts/browser-smoke.mjs",
     "release:next-version": "pnpm --filter @n-uf/debugsy release:next-version",
     "version:bump": "pnpm --filter @n-uf/debugsy version:bump"
   },
@@ -17,6 +18,7 @@
     "@workspace/eslint-config": "workspace:*",
     "@workspace/typescript-config": "workspace:*",
     "eslint": "^9.39.2",
+    "playwright-core": "1.66.1",
     "turbo": "^2.8.19",
     "typescript": "^5.9.3"
   },

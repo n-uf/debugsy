@@ -6,3 +6,8 @@ checks:
   full:
     - { name: install, run: [pnpm, install, --frozen-lockfile], timeout: 4m, proving: false }
     - { name: verify, run: [pnpm, turbo, run, lint, check-types, build, test], timeout: 15m, proving: true }
+  browser:
+    - { name: install, run: [pnpm, install, --frozen-lockfile], timeout: 4m, proving: false }
+    - { name: build, run: [pnpm, turbo, run, build], timeout: 6m, proving: false }
+    - { name: install-browser, run: [sh, -c, 'PLAYWRIGHT_BROWSERS_PATH="$HOME/pw" pnpm exec playwright-core install chromium-headless-shell'], timeout: 4m, proving: false }
+    - { name: browser-smoke, run: [sh, -c, 'PLAYWRIGHT_BROWSERS_PATH="$HOME/pw" node scripts/browser-smoke.mjs'], timeout: 4m, proving: true }
