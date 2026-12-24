@@ -83,12 +83,31 @@ function childrenOf(value: DebugValue): { readonly children: readonly Child[]; r
   }
 }
 
+const NO_IDS: ReadonlySet<number> = new Set();
+
+/** The objects that a `ref` somewhere in the value points back to. The others' numbers would tell nothing. */
+function referencedIn(root: DebugValue): ReadonlySet<number> {
+  const ids = new Set<number>();
+  const walk = (value: DebugValue | undefined): void => {
+    if (value === undefined || !isTagged(value)) return;
+    if (value.$t === "ref") ids.add(value.id);
+    else if (value.$t === "array" || value.$t === "set") value.items.forEach(walk);
+    else if (value.$t === "object") value.entries.forEach(([, item]) => walk(item));
+    else if (value.$t === "map") value.entries.forEach((entry) => entry.forEach(walk));
+    else if (value.$t === "error") walk(value.cause);
+  };
+  walk(root);
+  return ids;
+}
+
 interface DebugValueTreeProps {
   readonly value: DebugValue;
   readonly name?: string;
   readonly defaultOpen?: boolean;
   /** The names above this one: a value under a secret one is never copied */
   readonly path?: readonly string[];
+  /** Of the whole value, from the root on down */
+  readonly referencedIds?: ReadonlySet<number>;
 }
 
 const NO_PATH: readonly string[] = [];
@@ -110,8 +129,10 @@ function CopyNode({ value, path }: { readonly value: DebugValue; readonly path: 
   );
 }
 
-export function DebugValueTree({ value, name, defaultOpen = false, path = NO_PATH }: DebugValueTreeProps): ReactElement {
+export function DebugValueTree({ value, name, defaultOpen = false, path = NO_PATH, referencedIds }: DebugValueTreeProps): ReactElement {
   const [open, setOpen] = useState(defaultOpen);
+  // The root looks once, and only when it opens: closed, no number is shown
+  const ids = useMemo(() => referencedIds ?? (open ? referencedIn(value) : NO_IDS), [referencedIds, open, value]);
   const inside = childrenOf(value);
   const here = name === undefined ? path : [...path, name];
   const title = name === undefined ? null : <span className="dbg-name">{name}</span>;
@@ -138,14 +159,14 @@ export function DebugValueTree({ value, name, defaultOpen = false, path = NO_PAT
           <span className="dbg-caret" aria-hidden="true" />
           {title}
           <ValueLabel value={value} preview={!open} />
-          {open && id !== null ? <span className="dbg-faint">#{id}</span> : null}
+          {open && id !== null && ids.has(id) ? <span className="dbg-faint">#{id}</span> : null}
         </button>
         <CopyNode value={value} path={here} />
       </div>
       {open ? (
         <div className="dbg-children">
           {inside.children.map((child, i) => (
-            <DebugValueTree key={i} name={child.name} value={child.value} path={here} />
+            <DebugValueTree key={i} name={child.name} value={child.value} path={here} referencedIds={ids} />
           ))}
           {missing > 0 ? <span className="dbg-faint">… {missing} more, not kept</span> : null}
         </div>
