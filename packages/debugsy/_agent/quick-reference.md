@@ -11,11 +11,11 @@ import {
   analyzeChangeDelta, captureBoundaryError, captureReactWarnings, configureDeps, createReactErrorHandlers,
   DebugsyProfiler, diffDebugValues, discoverReactRoots, explainRender, getDepsControl, highlightRenders,
   inspectFiberComponent, installEarlyReactHook, isHighlightOn, resetDepsControl, subscribeDepsControl,
-  subscribeHighlight, useDebugsy, useRenderTracker, useWhyRendered,
+  subscribeHighlight, useDebugsy, useEffectTracker, useRenderTracker, useWhyRendered,
 } from "@n-uf/debugsy/react";
 import {
-  breadcrumbsCollector, captureHealthSnapshot, createDebugsyCli, installDebugsyCli, longTasksCollector,
-  resourceTimingCollector, tanStackQueryAdapter, wrapFetch, zustandAdapter,
+  breadcrumbsCollector, captureHealthSnapshot, createBatchSink, createDebugsyCli, hydrationCollector,
+  installDebugsyCli, longTasksCollector, resourceTimingCollector, tanStackQueryAdapter, wrapFetch, zustandAdapter,
 } from "@n-uf/debugsy/collectors";
 import { DebugsyPanel, mountDebugsyPanel } from "@n-uf/debugsy/panel"; // or /panel/live, in every build
 import { disableAgent, enableAgent, getAgentKernel } from "@n-uf/debugsy/agent";
@@ -105,6 +105,27 @@ out has the tag `filtered`: don't call such a render avoidable.
 
 The numbers are the defaults. `useWhyRendered` returns `void`.
 
+```tsx
+useEffectTracker("Card", [filters, onDone], { depNames: ["filters", "onDone"], burstLimit: 10, burstWindowMs: 1000 });
+```
+
+Give it the effect's own list. Lines: `perf:renders`, kind `log`, tag `effect` (and
+`recreated` where a dependency was only made anew); `warn` on a loop. Not commits.
+
+Fan-out: 3 or more components within 2 ms. The *Renders* view says so;
+`fanoutsIn(events)` in `src/agent/analysis.ts` is the same grouping.
+
+## Collectors that are asked for
+
+```ts
+const stop = hydrationCollector({ level: "error", onMismatch }); // before hydrateRoot; system:errors, tag hydration
+const sink = createBatchSink({ url: "/api/logs" }); // or send(batch); neither: does nothing
+// maxBatchSize 50, flushIntervalMs 5000, maxQueueSize 500 (oldest dropped), maxRetries 3,
+// retryDelayMs 1000 doubling to maxRetryDelayMs 30000; flushes on pagehide and hidden
+await sink.flush();
+sink.dispose();
+```
+
 Verdicts: `value-changed`, `fn-recreated`, `equal-recreated`, `type-changed`,
 `added`, `removed`.
 
@@ -114,7 +135,8 @@ Verdicts: `value-changed`, `fn-recreated`, `equal-recreated`, `type-changed`,
 | --- | --- |
 | Alt+Shift+D | steps through none, tray, full, tray |
 | `/` | goes to the find field, with the focus in the panel |
-| Esc | clears the find field, then closes the innermost open thing, with the focus in the panel |
+| Esc | clears the find field, then closes the innermost open thing (module points, dependency settings, drawer, panel), with the focus in the panel |
+| Drop a `.debugsy.json` on the panel | replay mode: Stream, Timeline, Renders and Errors show the file until *Exit replay* (also *Settings* → *Import trace*; 10 MB, 20,000 events) |
 | Cmd/Ctrl+A | selects the rows |
 | `c` on a row, or holding it down | copies it |
 | Alt+click on a module or a point | leaves only that on; again puts the others back |

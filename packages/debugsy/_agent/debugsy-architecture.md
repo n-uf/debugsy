@@ -165,6 +165,37 @@ lines are always the live log's.
 - The core counts evictions over the page's life. The panel tells of those since the
   last clear.
 
+### Replaying a trace file
+
+`panel/replay.ts` reads a `.debugsy.json` that was dropped on the chassis or picked
+by *Import trace*. The file is untrusted: at most 10 MB, parsed with the keys
+`__proto__`, `constructor` and `prototype` left out, `schemaVersion` 2, at most
+20,000 events in rising `seq`, and every field a view reads checked, `DebugValue`s
+all the way down. What passes is a `RuntimeSnapshot` of its own, in `view.replay`.
+
+It comes before the three logs above, so the views read it and nothing else does:
+the store is never written, scrolling takes no snapshot, and the tray's lines stay
+the live log's. *Clear* only says to exit first; *Pause*, *Mark* and *Health* are
+disabled.
+
+### Fan-out
+
+`react/fanout.ts` groups render events whose `monoMs` is within 2 ms of the first of
+the group, without warnings and mounts, and keeps a group of 3 or more components.
+The Renders view shows the latest; `agent/analysis.ts` exports the same function.
+
+## Diagnostics that are asked for
+
+- `useEffectTracker` (`react/effect-tracker.ts`) runs an effect on the app's own
+  list. Its lines are `log` events in `perf:renders` with the tag `effect`, so they
+  are never counted as commits. Strict Mode's replay is told apart by the render
+  that made the effect; an unmount by a microtask that finds it not run again.
+- `hydrationCollector` (`collectors/hydration.ts`) wraps `console.error` and
+  `console.warn` once per page, however often it is asked, and hears `error` events,
+  where React 19 reports. Messages hold no value; those are in `data`, under layer B.
+- `createBatchSink` (`collectors/batch-sink.ts`) is a collector with a queue of its
+  own. Without `send` or `url` it adds no collector and no listener.
+
 ## Agent access
 
 `enable()` decides in one place whether an agent may look: a page, in development or
@@ -201,8 +232,8 @@ Production bundles in bytes, minified and gzipped without React, from
 | `panel` | 80 | 150 |
 | `panel-server` | 62 | must be `() => null` |
 | `agent` | 94 | 150 |
-| `react`: the two render hooks and the profiler | 235 | none |
-| `panel-live` | 57,190 | 60,000 |
+| `react`: the two render hooks and the profiler | 243 | none |
+| `panel-live` | 59,642 | 62,000 |
 | each `noop*` entry, unused | 20 | 100 |
 
 The core has 13 bytes to spare, so a feature that isn't essential belongs in another
@@ -228,5 +259,6 @@ bundles leave out, `r12` the panel and agent together, `r13` diffs, explanations
 deps control, highlight labels, health and the console commands, `r14` the hooks of
 `src/panel-ux`, `r15` the panel's modes, the held log, copies, tags and the
 dependency strip, `r16` the modules' panes, the views' bar, Help and the rail's
-actions, and docking to each edge. Run `pnpm --filter @n-uf/debugsy test`, `lint`, `check-types` and
-`build`.
+actions, and docking to each edge, `r17` the effect tracker, fan-out, hydration
+capture, trace replay and the batch sink. Run `pnpm --filter @n-uf/debugsy test`,
+`lint`, `check-types` and `build`.

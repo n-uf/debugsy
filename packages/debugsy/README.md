@@ -79,8 +79,8 @@ What you switch in the panel or by `dsy` is remembered in localStorage
 | Entry | What's in it |
 | --- | --- |
 | `@n-uf/debugsy` | The core: `defineModule`, `dsy`, `createDebugsy`, `configureDebugsy`, `addCollector`, `attachStore`, `exportTrace`, `parseTrace`, `snapshotValue`, `redactString`, `computeChangeVerdict`, `exposeConsole`. No React, safe on a server |
-| `/react` | `useWhyRendered`, `useRenderTracker`, `useDebugsy`, `<DebugsyProfiler>`, `createReactErrorHandlers`, `captureBoundaryError`, `captureReactWarnings`, `highlightRenders`, `isHighlightOn`, `subscribeHighlight`, `inspectFiberComponent`, `discoverReactRoots`, `installEarlyReactHook`, `configureDeps`, `getDepsControl`, `resetDepsControl`, `subscribeDepsControl`, `explainRender`, `diffDebugValues`, `analyzeChangeDelta` |
-| `/collectors` | `breadcrumbsCollector`, `longTasksCollector`, `resourceTimingCollector`, `wrapFetch`, `zustandAdapter`, `tanStackQueryAdapter`, `captureHealthSnapshot`, `installDebugsyCli`, `createDebugsyCli` |
+| `/react` | `useWhyRendered`, `useRenderTracker`, `useEffectTracker`, `useDebugsy`, `<DebugsyProfiler>`, `createReactErrorHandlers`, `captureBoundaryError`, `captureReactWarnings`, `highlightRenders`, `isHighlightOn`, `subscribeHighlight`, `inspectFiberComponent`, `discoverReactRoots`, `installEarlyReactHook`, `configureDeps`, `getDepsControl`, `resetDepsControl`, `subscribeDepsControl`, `explainRender`, `diffDebugValues`, `analyzeChangeDelta` |
+| `/collectors` | `breadcrumbsCollector`, `longTasksCollector`, `resourceTimingCollector`, `wrapFetch`, `zustandAdapter`, `tanStackQueryAdapter`, `captureHealthSnapshot`, `installDebugsyCli`, `createDebugsyCli`, `hydrationCollector`, `createBatchSink` |
 | `/panel` | `<DebugsyPanel />` and `mountDebugsyPanel()`, development only |
 | `/panel/live` | The same two, in every build |
 | `/agent` | `enableAgent`, `disableAgent`, `getAgentKernel`, development and test only |
@@ -139,6 +139,28 @@ const remove = addCollector({
 the log in the browser console, and `exposeConsole()` puts `dsy` on the page as
 `window.debugsy`. Without an argument it does that in development and test only.
 
+### Sending the log on
+
+`createBatchSink` from `/collectors` sends redacted events to your own endpoint in
+batches. Nothing makes one for you, and without a `send` or a `url` it does
+nothing.
+
+```ts
+import { createBatchSink } from "@n-uf/debugsy/collectors";
+
+const sink = createBatchSink({ url: "/api/logs" }); // or { send: (batch) => client.post(batch) }
+await sink.flush(); // send what waits now
+sink.dispose(); // stop listening and drop what waits
+```
+
+A batch goes when it has `maxBatchSize` events (50), or `flushIntervalMs` (5000)
+after the first. At most `maxQueueSize` (500) wait, and the oldest go first. A
+failed batch is tried `maxRetries` (3) more times, after `retryDelayMs` (1000),
+twice that, and so on up to `maxRetryDelayMs` (30000), then given up. What waits
+also goes when the page is hidden or closed: to a `url` by `sendBeacon` or a
+`fetch` with `keepalive`. It gets the points that are on, as every collector does,
+and values show in it only where they show in the log.
+
 ## Why a component rendered
 
 ```tsx
@@ -183,6 +205,29 @@ context beside the props to have them named.
 
 None of these stops a render, and in a production build none of them does
 anything. `<DebugsyProfiler>` is then just its children.
+
+### Effects that run too often
+
+```tsx
+import { useEffectTracker } from "@n-uf/debugsy/react";
+
+useEffect(() => subscribe(filters, onDone), [filters, onDone]);
+useEffectTracker("Card", [filters, onDone], { depNames: ["filters", "onDone"] });
+```
+
+Give it the effect's own list. With `perf:renders` on it logs the mount, each
+further run with the dependencies that changed (`filters equal-recreated, onDone
+fn-recreated`) and the cleanup on unmount, with the counts in the line's data. A
+run that only new references caused is `info` and tagged `recreated`, as well as
+`effect`. `burstLimit` (10) runs within `burstWindowMs` (1000) log a warning.
+Strict Mode's second run isn't counted, and in a production build it does nothing.
+
+### One change, many renders
+
+Three or more components whose lines land within 2 ms of each other are a
+fan-out, the usual sign of one context or store value that reaches too far. The
+*Renders* view says `Fan-out: N components in 1 tick`, with the values that two or
+more of them saw change.
 
 ### Less noise
 
@@ -253,6 +298,21 @@ attachStore(zustandAdapter(useCart, { name: "cart" })); // logs which fields cha
 export const loggedFetch = wrapFetch(fetch); // the global one stays as it is
 ```
 
+### Hydration mismatches
+
+```ts
+import { hydrationCollector } from "@n-uf/debugsy/collectors";
+
+const stop = hydrationCollector(); // before hydrateRoot
+```
+
+It logs each mismatch React 18 or 19 reports in `system:errors`, tagged
+`hydration`: what differed (text, attribute or element) and in which element, with
+what the server and the client had in the data, which shows in development and
+test only. Unlike the other collectors it wraps `console.error` and
+`console.warn`, only while it is on: your call runs first, unchanged, and `stop()`
+puts the originals back. `onMismatch` hands you each one.
+
 ## In the console
 
 ```ts
@@ -308,7 +368,8 @@ passes what the window leaves room for, on a phone too.
 
 **Keys**: Alt+Shift+D steps through none, tray, full, tray. With the focus in the
 panel, `/` goes to the find field, Cmd/Ctrl+A selects the rows, `c` copies one, and
-Esc clears the field, then closes the innermost thing that's open.
+Esc clears the field, then closes the innermost thing that's open: a module's
+points, the dependency settings, the drawer, then the panel.
 
 **Points**: a click on a module switches all its points, holding it down (or ↑ or ↓
 on it) opens them, and Alt+click leaves only that one on. They open as a capsule
@@ -337,6 +398,14 @@ logged and the console commands.
 **Also**: *Mark* puts a line into the log and *Health* a snapshot of the page. In
 development *Pick* shows the component behind an element, and *Highlight* flashes
 what renders.
+
+**Reading a trace back**: drop a `.debugsy.json` file on the open panel, or use
+*Import trace* in *Settings*. The panel then says `Viewing trace (name, N events)`,
+and Stream, Timeline, Renders and Errors show the file until *Exit replay*. Your
+app's log goes on beside it and is never changed: *Pause*, *Mark*, *Health* and
+*Clear* wait until you leave. A file over 10 MB, with more than 20,000 events or
+with anything that isn't a debugsy v2 event is refused, with the reason in the
+tray.
 
 | Prop | Default | |
 | --- | --- | --- |
@@ -464,11 +533,11 @@ Bytes your production bundle gets, minified and gzipped without React, as
 | Import | Size |
 | --- | --- |
 | `@n-uf/debugsy`, every export | about 5.1 KB (the build fails over 5,120 bytes) |
-| `useWhyRendered`, `useRenderTracker` and `<DebugsyProfiler>` | about 230 bytes |
+| `useWhyRendered`, `useRenderTracker` and `<DebugsyProfiler>` | about 240 bytes |
 | `/panel` | about 80 bytes |
 | `/panel` from a Server Component | about 62 bytes |
 | `/agent` | about 94 bytes |
-| `/panel/live` | about 57 KB |
+| `/panel/live` | about 60 KB |
 
 To leave out the core too, let a plugin put `/noop` in its place in production
 builds. Your own code still runs: `trace` calls its function, and a wrapped
