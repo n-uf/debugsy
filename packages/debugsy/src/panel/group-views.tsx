@@ -1,6 +1,7 @@
 /** The Renders and Errors views: one line per component or problem, which opens to what's known of it. */
 import { type ReactElement, type ReactNode, useMemo, useState } from "react";
 import type { DebugEvent } from "../core/types";
+import { explainRender } from "../react/explain";
 import { Key } from "./controls";
 import { errorPacket, renderPacket } from "./copy";
 import { clockOf, msOf } from "./format";
@@ -76,7 +77,8 @@ export function RendersView({ events }: { readonly events: readonly DebugEvent[]
       )}
       details={(group) => (
         <>
-          <p className="dbg-full">{group.lastMessage}</p>
+          <p className="dbg-full">{explainRender(group.last)}</p>
+          {group.last.seq === group.lastSeq ? null : <p className="dbg-faint">{group.lastMessage}</p>}
           {group.worst ? (
             <p className="dbg-faint">
               Slowest commit {msOf(group.worst.actualMs)}, {msOf(group.worst.baseMs)} without memoisation
