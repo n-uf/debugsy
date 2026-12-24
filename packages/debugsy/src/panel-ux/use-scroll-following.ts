@@ -47,8 +47,12 @@ export function useScrollFollowing(options: ScrollFollowingOptions): ScrollFollo
   );
   const toNewest = useCallback((): void => {
     const list = containerRef.current;
+    if (!list) return;
+    const before = list.scrollTop;
     // A smooth scroll would pass through places that count as scrolled away
-    list?.scrollTo({ top: newestFirst ? 0 : list.scrollHeight, behavior: "instant" });
+    list.scrollTo({ top: newestFirst ? 0 : list.scrollHeight, behavior: "instant" });
+    // The browser's own event comes a frame later, and a list that makes only the rows in sight would be empty for it
+    if (list.scrollTop !== before) list.dispatchEvent(new Event("scroll"));
   }, [containerRef, newestFirst]);
 
   // Before the browser paints, so new events never show at the wrong place first
