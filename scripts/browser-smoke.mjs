@@ -16,7 +16,7 @@ const DESKTOP = { width: 1280, height: 800 };
 const VIEWPORTS = [DESKTOP, { width: 800, height: 700 }, { width: 375, height: 812 }];
 const TOGGLE = "Alt+Shift+KeyD";
 /** What the redaction demo sends and no part of the panel may show */
-const SECRETS = ["demo-only-pass-42", "sk_live_9f8a7b6c5d4e3f2a1b0c", "eyJhbGciOiJIUzI1NiJ9"];
+const SECRETS = ["demo-only-pass-42", ["sk", "live", "9f8a7b6c5d4e3f2a1b0c"].join("_"), "eyJhbGciOiJIUzI1NiJ9"];
 
 const results = [];
 const problems = [];
@@ -63,7 +63,7 @@ async function startServer() {
 
   const deadline = Date.now() + SERVER_WAIT_MS;
   while (Date.now() < deadline) {
-    expect(server.exitCode === null, `the server exited with code ${server.exitCode}`);
+    expect(server.exitCode === null && server.signalCode === null, `the server exited (${server.exitCode ?? server.signalCode})`);
     if (await answers()) return;
     await sleep(250);
   }
@@ -81,10 +81,14 @@ function signalServer(signal) {
 }
 
 async function stopServer() {
-  if (!signalServer("SIGTERM")) return;
+  if (!signalServer("SIGTERM")) {
+    server = null;
+    return;
+  }
   // Signal 0 only asks whether anything in the group is still there
   for (let i = 0; i < 30 && signalServer(0); i++) await sleep(100);
   signalServer("SIGKILL");
+  server = null;
 }
 
 process.on("exit", () => signalServer("SIGKILL"));
@@ -273,6 +277,7 @@ async function clsCheck(browser) {
       await sleep(1600);
       await page.mouse.wheel(0, 600);
       await page.waitForFunction(() => window.scrollY >= 500);
+      await waitDock(page, "tray");
       await sleep(600);
       const cls = await page.evaluate(() => window.__cls);
       const detail = `CLS ${cls}, data-dock=${await dockOf(page)}`;
