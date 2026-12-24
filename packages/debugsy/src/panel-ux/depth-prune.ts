@@ -117,6 +117,23 @@ export function pruneDebugValue(value: DebugValue, depth: DepthSetting): DebugVa
   return text.length > MAX_TEXT ? { $t: "string", v: cap(text), length: text.length } : text;
 }
 
+/** An event with all it holds pruned to a depth, for a copy as JSON */
+export function pruneEvent(event: DebugEvent, depth: DepthSetting): DebugEvent {
+  if (depth === "all") return event;
+  const prune = (value: DebugValue): DebugValue => pruneDebugValue(value, depth);
+  const pruned: Record<string, unknown> = { ...event };
+  for (const key of ["data", "cause", "result"]) if (pruned[key] !== undefined) pruned[key] = prune(pruned[key] as DebugValue);
+  if ("annotations" in event && event.annotations) pruned.annotations = event.annotations.map(prune);
+  if ("changes" in event && event.changes) {
+    pruned.changes = event.changes.map(({ from, to, ...change }) => ({
+      ...change,
+      ...(from !== undefined && { from: prune(from) }),
+      ...(to !== undefined && { to: prune(to) }),
+    }));
+  }
+  return pruned as unknown as DebugEvent;
+}
+
 const factsOf = (event: DebugEvent): string => {
   if (event.kind === "span") return ` (${event.status}, ${msOf(event.durationMs)})`;
   return event.kind === "error" && event.count > 1 ? ` (${event.count}×)` : "";
