@@ -283,13 +283,14 @@ log as plain JSON, and logs it in `system:health`.
   `/panel` resolves to a small module that loads the client panel in development
   and renders nothing in production.
 
-It sits along the bottom edge in one of three modes:
+It docks to an edge of the window, the bottom unless you choose another, in one of
+three modes:
 
 | Mode | Shows |
 | --- | --- |
 | `none` | nothing, or an agent's light with *Kill* while an agent may look |
 | `tray` | the points of your modules, the dependency words, and the two newest lines |
-| `full` | the log above the tray, with a column of actions and a bar or a sidebar |
+| `full` | the log beside the tray, with the views' bar above it and a column of actions |
 
 **Views**: Stream (the log with the newest line at the top, as a list or a
 timeline), Renders (by component) and Errors (each different one once). Every
@@ -297,9 +298,13 @@ group has a *Copy for Agent* button. A changed value opens to what in it differs
 and says how much that matters. *Help* tells what the control you last used does
 and what it is doing now.
 
-**Layout**: `Top` (the default) keeps the views and the filter in a bar above the
-log, with the settings behind *Settings*; `Side` keeps views, filters and settings
-in a sidebar. Switch with *Side* or *Top*, or under *Theme*.
+**Dock**: `Bottom` (the default), `Right`, `Left` or `Top`, chosen in *Settings*
+under *Theme*. On the bottom and the top the tray is a row along that edge, the log
+opens beyond it, and you set its *Height* (200, 400, 600 or Max). On the right and
+the left the tray is a vertical rail down that side, the log opens beside it, into
+the page, and you set its *Width* (360, 440, 560 or Max). Either way, drag the
+log's inner edge, or focus it and use the arrow keys, to size it. The size never
+passes what the window leaves room for, on a phone too.
 
 **Keys**: Alt+Shift+D steps through none, tray, full, tray. With the focus in the
 panel, `/` goes to the find field, Cmd/Ctrl+A selects the rows, `c` copies one, and
@@ -307,12 +312,13 @@ Esc clears the field, then closes the innermost thing that's open.
 
 **Points**: a click on a module switches all its points, holding it down (or ↑ or ↓
 on it) opens them, and Alt+click leaves only that one on. They open as a capsule
-beside the other modules, a popover above the module or a strip across the panel:
-choose under *Theme*.
+beside the other modules, a popover beside the module or a strip across the panel:
+choose under *Theme*. In the rail on the right or the left they always open as a
+popover.
 
 **Filter**: `point:auth:* level:warn,error kind:render tag:sso -tag:noise`, plus
-words, `"quoted words"` and `/patterns/`. The *Tags* under *Filters* or in the
-sidebar, and those on a row, choose lines by all (`AND`) or any (`OR`) of them.
+words, `"quoted words"` and `/patterns/`. The *Tags* under *Filters*, and those on
+a row, choose lines by all (`AND`) or any (`OR`) of them.
 
 **Holding the log still**: scroll away from the newest line and the view stays as
 it was while logging goes on; a notice says how much came since and takes you back.
@@ -337,23 +343,35 @@ what renders.
 | `defaultMode` | `"none"` | the mode it starts in: `"none"`, `"tray"` or `"full"` |
 | `mode`, `onModeChange` | | set `mode` to hold it yourself; the panel then asks through `onModeChange` |
 | `theme`, `onThemeChange` | `"dark"` | `"dark"`, `"light"`, `"system"`, `"surface"`, `"paper"` or `"contrast"` |
-| `defaultHeight` | `400` | the log's height in px |
-| `defaultModuleNav` | `"capsule"` | how a module's points open: `"capsule"`, `"popover"` or `"strip"` |
-| `defaultLayout` | `"top"` | `"top"` or `"side"`. In development the reader's own choice of these two is kept, unless `persistKey` is `false` |
+| `defaultEdge` | `"bottom"` | the edge it docks to: `"bottom"`, `"right"`, `"left"` or `"top"` |
+| `defaultHeight` | `400` | the log's height in px, on the bottom and the top |
+| `defaultWidth` | `440` | the log's width in px, on the right and the left |
+| `defaultModuleNav` | `"capsule"` | how a module's points open: `"capsule"`, `"popover"` or `"strip"`. In development the reader's own choice of this and of the edge is kept, unless `persistKey` is `false` |
 | `closeOnClickOutside` | `false` | a press on the page closes the full panel |
 | `extraActions` | | words of your own in the tray: `[{ id, label, title?, active?, tone?, onClick }]` |
 | `shortcut` | Alt+Shift+D | `{ code: "KeyD", alt: true, shift: true }`, or `false` for none |
-| `defaultVisible`, `defaultDock` | `false`, `"bottom"` | short for `defaultMode="full"`, or `"tray"` with `defaultDock="pill"`; `defaultDock="pill"` alone starts in the tray too, unless `defaultVisible={false}` |
+| `defaultVisible`, `defaultDock` | `false`, `"bottom"` | short for `defaultMode="full"`, or `"tray"` with `defaultDock="pill"`; `defaultDock="pill"` alone starts in the tray too, unless `defaultVisible={false}`. `defaultDock="right"` also docks to the right, where `defaultEdge` doesn't say otherwise |
 | `captureReactWarnings` | `true` | see above |
 | `stayInteractiveOverModals` | `true` | |
 | `cspNonce` | | for your `style-src`, in browsers without constructable stylesheets |
 | `enableAgent` | `false` | reconnects agent tools your app has already set up; it doesn't load them |
 
 To change a colour, set its `--dbg-*` property on the page, for example
-`:root { --dbg-accent: #0a6478; }`. While the panel or its tray is open, its
-height is in `--debugsy-panel-h` on the `<html>` element, so a page can make room
-with `padding-bottom: var(--debugsy-panel-h, 0px)`. `data-dock` on `<debugsy-host>`
-is `bottom`, `tray` or `hidden`.
+`:root { --dbg-accent: #0a6478; }`. While the panel or its tray is open, the room
+it takes is on the `<html>` element: its height in `--debugsy-panel-h` on the bottom
+and the top, its width in `--debugsy-panel-w` on the right and the left. Only one of
+the two is set at a time, so a page that lets the reader move the panel can make
+room on each side:
+
+```css
+body {
+  padding-bottom: var(--debugsy-panel-h, 0px); /* docked to the bottom */
+  padding-right: var(--debugsy-panel-w, 0px); /* docked to the right */
+}
+```
+
+`data-dock` on `<debugsy-host>` is the edge (`bottom`, `right`, `left` or `top`)
+while the full panel shows, else `tray` or `hidden`.
 
 Without JSX, `mountDebugsyPanel(props)` mounts it and returns the call that takes
 it down.
@@ -450,7 +468,7 @@ Bytes your production bundle gets, minified and gzipped without React, as
 | `/panel` | about 80 bytes |
 | `/panel` from a Server Component | about 62 bytes |
 | `/agent` | about 94 bytes |
-| `/panel/live` | about 46 KB |
+| `/panel/live` | about 57 KB |
 
 To leave out the core too, let a plugin put `/noop` in its place in production
 builds. Your own code still runs: `trace` calls its function, and a wrapped

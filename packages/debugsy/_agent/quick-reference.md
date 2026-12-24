@@ -126,14 +126,15 @@ Filter: `point:auth:*  level:warn,error  kind:render  tag:sso  trace:1a2b  -tag:
 ```tsx
 <DebugsyPanel
   defaultMode="tray" // "none" (default), "tray" or "full"; or hold it with mode and onModeChange
-  defaultHeight={400}
+  defaultEdge="bottom" // or "right", "left", "top"
+  defaultHeight={400} // on the bottom and the top; defaultWidth={440} on the sides
   closeOnClickOutside={false}
   extraActions={[{ id: "query", label: "Query", title: "Toggle the query devtools", active: open, tone: "led", onClick: toggle }]}
 />
 ```
 
 More props: `theme`, `onThemeChange`, `defaultModuleNav` (`capsule`, `popover`,
-`strip`), `defaultLayout` (`top`, `side`), `shortcut`, `cspNonce`,
+`strip`), `shortcut`, `cspNonce`,
 `stayInteractiveOverModals`, `captureReactWarnings`, `enableAgent`. `defaultVisible`
 is short for `defaultMode="full"`, or `"tray"` with `defaultDock="pill"`.
 
