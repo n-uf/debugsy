@@ -65,7 +65,7 @@ export const VIEWS_CSS = `
 .dbg-node-copy:focus-visible{outline:2px solid var(--c-accent);outline-offset:-1px}
 @media (hover:none){.dbg-node-copy{opacity:.75}}
 .dbg-children{display:flex;flex-direction:column;margin-left:8px;padding-left:8px;border-left:1px solid var(--c-line);animation:dbg-k-fade .14s ease-out}
-.dbg-name{flex:none;max-width:40%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--c-json-key)}
+.dbg-name{flex:none;max-width:32ch;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--c-json-key)}
 .dbg-value{display:inline-flex;align-items:baseline;gap:5px;min-width:0;color:var(--c-muted)}
 .dbg-value-text{min-width:0;overflow-wrap:anywhere}
 [data-type="string"]>.dbg-value-text{color:var(--c-json-string)}
