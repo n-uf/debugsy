@@ -4,7 +4,7 @@
 export const ROW_HEIGHT = 24;
 
 export interface RowLayout {
-  /** Ascending */
+  /** Ascending, or descending where the newest is at the top */
   readonly seqs: readonly number[];
   /** Top of each row, and one more: the end of the last */
   readonly tops: Float64Array;
@@ -35,26 +35,52 @@ function lastAtMost(values: ArrayLike<number>, length: number, wanted: number): 
   return low;
 }
 
+/** Whether the newest row is at the top */
+const descends = (seqs: readonly number[]): boolean => seqs.length > 1 && seqs[0]! > seqs[seqs.length - 1]!;
+
 /** The row at a height */
 export const indexAt = ({ seqs, tops }: RowLayout, y: number): number => lastAtMost(tops, seqs.length, y);
 
-export function indexOfSeq({ seqs }: RowLayout, seq: number): number {
-  const index = lastAtMost(seqs, seqs.length, seq);
-  return seqs[index] === seq ? index : -1;
+export function indexOfSeq(layout: RowLayout, seq: number): number {
+  const index = nearestIndex(layout, seq);
+  return layout.seqs[index] === seq ? index : -1;
 }
 
-/** The row nearest to a `seq` that may be gone */
-export const nearestIndex = ({ seqs }: RowLayout, seq: number): number => lastAtMost(seqs, seqs.length, seq);
+/** The row nearest to a `seq` that may be gone: the newest that isn't newer, else the oldest. The same row either way up. */
+export function nearestIndex({ seqs }: RowLayout, seq: number): number {
+  if (!descends(seqs)) return lastAtMost(seqs, seqs.length, seq);
+  let low = 0;
+  let high = seqs.length - 1;
+  while (low < high) {
+    const middle = (low + high) >> 1;
+    if (seqs[middle]! <= seq) high = middle;
+    else low = middle + 1;
+  }
+  return low;
+}
 
 /** The scroll position that leaves the first visible row that is still there exactly where it was on screen */
 export function anchoredScroll(before: RowLayout, after: RowLayout, scrollTop: number): number {
-  for (let i = indexAt(before, scrollTop); i < before.seqs.length; i++) {
+  /** Undefined where the row is gone */
+  const keeping = (i: number): number | undefined => {
     const index = indexOfSeq(after, before.seqs[i]!);
-    if (index < 0) continue;
+    if (index < 0) return undefined;
     const offset = before.tops[i]! - scrollTop;
     const height = after.tops[index + 1]! - after.tops[index]!;
     // A row that closed while its top was out of sight comes back to the top edge
     return after.tops[index]! - (offset <= -height ? 0 : offset);
+  };
+  const first = indexAt(before, scrollTop);
+  for (let i = first; i < before.seqs.length; i++) {
+    const top = keeping(i);
+    if (top !== undefined) return top;
+  }
+  // Newest first, eviction takes all that is below: then the row above has to do
+  if (descends(before.seqs)) {
+    for (let i = first - 1; i >= 0; i--) {
+      const index = indexOfSeq(after, before.seqs[i]!);
+      if (index >= 0) return after.tops[index]! + scrollTop - before.tops[i]!;
+    }
   }
   return scrollTop;
 }
