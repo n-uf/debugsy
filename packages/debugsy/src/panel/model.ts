@@ -1,20 +1,36 @@
 /** The panel's state, outside React: the shortcut and the host change it too. One immutable view at a time. */
 import { api } from "../core/global";
 import type { DebugEvent, RuntimeSnapshot } from "../core/types";
-import { type AgentStatus, agentIsIn, agentStatus, handToAgent } from "./agent-view";
+import type { DepthSetting } from "../panel-ux/depth-prune";
+import type { ReadoutControls } from "../panel-ux/use-readout";
+import { type AgentStatus, agentStatus, handToAgent } from "./agent-view";
 import { copyText, type CopyFormat } from "./copy";
 import { inspectElement, type PickedElement } from "./picker";
-import type { DebugsyDock, DebugsyPanelProps, DebugsyTheme } from "./types";
+import { readPrefs, writePrefs } from "./prefs";
+import { DEFAULT_SHORTCUT } from "./shortcuts";
+import type { HelpTopicId } from "./topics";
+import type {
+  DebugsyExtraAction,
+  DebugsyModuleNavStyle,
+  DebugsyPanelLayout,
+  DebugsyPanelMode,
+  DebugsyPanelProps,
+  DebugsyTheme,
+  ShortcutSpec,
+} from "./types";
 
-export type PanelTab = "stream" | "renders" | "errors";
-type FullDock = Exclude<DebugsyDock, "pill">;
+export type PanelTab = "stream" | "renders" | "errors" | "help";
+
+export const DEFAULT_HEIGHT = 400;
 
 export interface PanelView {
-  readonly open: boolean;
-  readonly dock: DebugsyDock;
-  /** Where it goes when it unfolds */
-  readonly fullDock: FullDock;
+  readonly mode: DebugsyPanelMode;
+  /** The log's height, before it is capped to the window's */
+  readonly height: number;
   readonly theme: DebugsyTheme;
+  readonly closesOutside: boolean;
+  readonly shortcut: ShortcutSpec | false;
+  readonly extraActions: readonly DebugsyExtraAction[];
   readonly tab: PanelTab;
   readonly timeline: boolean;
   readonly query: string;
@@ -23,33 +39,55 @@ export interface PanelView {
   /** The log as it was when Pause was pressed */
   readonly frozen: RuntimeSnapshot | null;
   readonly agent: AgentStatus;
-  readonly settings: boolean;
-  readonly drawer: "agent" | "picked" | null;
+  readonly drawer: "agent" | "picked" | "settings" | null;
+  readonly moduleNav: DebugsyModuleNavStyle;
+  readonly layout: DebugsyPanelLayout;
+  /** The module whose points are open in the tray */
+  readonly openModule: string | null;
+  /** The control last used, which the Help view tells of */
+  readonly lastControl: HelpTopicId;
+  /** The strip of dependency settings above the tray */
+  readonly advanced: boolean;
   readonly picking: boolean;
   readonly picked: PickedElement | null;
   readonly copyFormat: CopyFormat;
-  /** What just happened, for a few seconds */
-  readonly note: string;
+  readonly depth: DepthSetting;
 }
+
+type Readout = Pick<ReadoutControls, "hover" | "notify">;
 
 export interface PanelModel {
   get(): PanelView;
   subscribe(listener: () => void): () => void;
-  set(patch: Partial<PanelView>): void;
-  /** Shows the full panel, or hides it when it is what shows */
-  toggle(): void;
-  fold(): void;
-  unfold(): void;
-  setDock(dock: DebugsyDock): void;
-  /** Closes the innermost thing that is open */
-  escape(): void;
-  togglePause(): void;
-  clear(): void;
+  set(patch: Partial<Omit<PanelView, "mode">>): void;
+  /** Asks for a mode: at once, or through `onModeChange` where the app holds the mode */
+  setMode(mode: DebugsyPanelMode): void;
+  setTheme(theme: DebugsyTheme): void;
+  setModuleNav(style: DebugsyModuleNavStyle): void;
+  setLayout(layout: DebugsyPanelLayout): void;
+  /** Opens a module's points, or closes them where they are open */
+  toggleOpen(module: string): void;
+  /** The Help view tells of this control from now on */
+  touchControl(id: HelpTopicId): void;
+  /** Opens the agent's details, in the full panel, or closes them where they show */
+  toggleAgentDetails(): void;
+  /** none, tray, full, tray, … */
+  cycle(): void;
+  /** Takes over what the app's props say now. `afresh`: someone else asks, so the mode starts over too */
+  follow(props: DebugsyPanelProps, afresh?: boolean): void;
+  /** Closes the innermost thing that is open. In the find field that is its text. */
+  escape(inFind: boolean): void;
   mark(): void;
-  note(text: string): void;
-  copy(text: string, what: string): Promise<void>;
+  /** What just happened, for the tray's readout */
+  note: ReadoutControls["notify"];
+  /** What the control under the pointer does; null when it's left */
+  readonly hover: ReadoutControls["hover"];
+  /** The tray's readout, while there is one. Returns the call that takes it off. */
+  connectReadout(readout: Readout): () => void;
+  /** Whether the browser let it. Says so in the readout, unless `what` is null. */
+  copy(text: string, what: string | null): Promise<boolean>;
   pick(element: Element): void;
-  toggleModule(id: string, on: boolean): void;
+  toggleModule(pattern: string, on: boolean): void;
   /** Only this pattern on; the same one again puts back what was on before */
   solo(pattern: string): void;
   /** Reads the log and the agent's state now */
@@ -57,31 +95,37 @@ export interface PanelModel {
   dispose(): void;
 }
 
-const NOTE_MS = 4000;
+const MODE_NAMES: Readonly<Record<DebugsyPanelMode, string>> = { full: "Full", tray: "Tray", none: "None" };
 
-/** What shows: an agent that may look is never without its light */
-export const placeOf = ({ open, dock, agent }: PanelView): DebugsyDock | "hidden" =>
-  open ? dock : agentIsIn(agent) ? "pill" : "hidden";
+const NO_ACTIONS: readonly DebugsyExtraAction[] = [];
 
-export const shownLog = ({ live, frozen }: PanelView): RuntimeSnapshot => frozen ?? live;
+const startMode = ({ mode, defaultMode, defaultVisible, defaultDock }: DebugsyPanelProps): DebugsyPanelMode => {
+  if (mode !== undefined) return mode;
+  if (defaultMode !== undefined) return defaultMode;
+  // A pill alone has always been on screen
+  const visible = defaultVisible ?? defaultDock === "pill";
+  return !visible ? "none" : defaultDock === "pill" ? "tray" : "full";
+};
 
-export const queuedCount = ({ live, frozen }: PanelView): number => (frozen ? live.nextSeq - frozen.nextSeq : 0);
-
-export const initialPlace = ({ defaultVisible, defaultDock = "bottom" }: DebugsyPanelProps): Pick<PanelView, "open" | "dock" | "fullDock"> => ({
-  open: defaultVisible ?? defaultDock === "pill",
-  dock: defaultDock,
-  fullDock: defaultDock === "pill" ? "bottom" : defaultDock,
-});
-
-export function createModel(props: DebugsyPanelProps): PanelModel {
+export function createModel(first: DebugsyPanelProps): PanelModel {
   const listeners = new Set<() => void>();
-  let noteTimer: ReturnType<typeof setTimeout> | undefined;
+  let props = first;
+  let readout: Readout | null = null;
   let waiting = false;
   let disposed = false;
   let soloed: { readonly pattern: string; readonly before: RuntimeSnapshot["activation"] } | null = null;
+  const prefs = readPrefs();
   let view: PanelView = {
-    ...initialPlace(props),
-    theme: props.theme ?? "dark",
+    moduleNav: prefs.moduleNav ?? first.defaultModuleNav ?? "capsule",
+    layout: prefs.layout ?? first.defaultLayout ?? "top",
+    openModule: null,
+    lastControl: "overview",
+    mode: startMode(first),
+    height: first.defaultHeight ?? DEFAULT_HEIGHT,
+    theme: first.theme ?? "dark",
+    closesOutside: first.closeOnClickOutside ?? false,
+    shortcut: first.shortcut ?? DEFAULT_SHORTCUT,
+    extraActions: first.extraActions ?? NO_ACTIONS,
     tab: "stream",
     timeline: false,
     query: "",
@@ -89,12 +133,12 @@ export function createModel(props: DebugsyPanelProps): PanelModel {
     live: api.getSnapshot(),
     frozen: null,
     agent: agentStatus(),
-    settings: false,
     drawer: null,
+    advanced: false,
     picking: false,
     picked: null,
     copyFormat: "ndjson",
-    note: "",
+    depth: "all",
   };
 
   const set = (patch: Partial<PanelView>): void => {
@@ -113,12 +157,19 @@ export function createModel(props: DebugsyPanelProps): PanelModel {
     if (document.hidden) setTimeout(refresh, 250);
     else requestAnimationFrame(refresh);
   });
-  const note = (text: string): void => {
-    clearTimeout(noteTimer);
-    set({ note: text });
-    noteTimer = setTimeout(() => set({ note: "" }), NOTE_MS);
+  const note: PanelModel["note"] = (text, options) => readout?.notify(text, options);
+  const show = (mode: DebugsyPanelMode): void => {
+    if (mode === view.mode) return;
+    const stays = view.mode !== "none" && mode !== "none";
+    // A closed panel comes back with its modules closed
+    set({ mode, ...(mode !== "full" && { picking: false }), ...(mode === "none" && { openModule: null }) });
+    if (stays) note(`Mode: ${MODE_NAMES[mode]}`);
   };
-  const unfold = (): void => set({ open: true, dock: view.fullDock });
+  const setMode = (mode: DebugsyPanelMode): void => {
+    if (mode === view.mode) return;
+    if (props.mode === undefined) show(mode);
+    props.onModeChange?.(mode);
+  };
 
   return {
     get: () => view,
@@ -127,30 +178,70 @@ export function createModel(props: DebugsyPanelProps): PanelModel {
       return () => void listeners.delete(listener);
     },
     set,
-    toggle: () => (view.open && view.dock !== "pill" ? set({ open: false, settings: false, picking: false }) : unfold()),
-    fold: () => set({ open: true, dock: "pill", settings: false, picking: false }),
-    unfold,
-    setDock: (dock) => set({ open: true, dock, fullDock: dock === "pill" ? view.fullDock : dock }),
-    escape() {
-      if (view.picking) set({ picking: false });
-      else if (view.settings) set({ settings: false });
-      else if (view.drawer) set({ drawer: null });
-      else set({ open: false });
+    setMode,
+    setTheme(theme) {
+      if (theme === view.theme) return;
+      set({ theme });
+      props.onThemeChange?.(theme);
     },
-    togglePause: () => set({ frozen: view.frozen ? null : api.getSnapshot(), live: api.getSnapshot() }),
-    clear() {
-      api.clear();
-      const live = api.getSnapshot();
-      set({ live, frozen: view.frozen && live });
+    setModuleNav(moduleNav) {
+      writePrefs({ moduleNav });
+      set({ moduleNav, openModule: null });
+    },
+    setLayout(layout) {
+      writePrefs({ layout });
+      // In the sidebar the settings are on screen already
+      set({ layout, ...(layout === "side" && view.drawer === "settings" && { drawer: null }) });
+    },
+    toggleOpen: (module) => set({ openModule: view.openModule === module ? null : module }),
+    touchControl(lastControl) {
+      if (lastControl !== view.lastControl) set({ lastControl });
+    },
+    toggleAgentDetails() {
+      if (view.drawer === "agent" && view.mode === "full") return set({ drawer: null });
+      set({ drawer: "agent" });
+      setMode("full");
+    },
+    cycle: () => setMode(view.mode === "tray" ? "full" : "tray"),
+    follow(next, afresh = false) {
+      const before = props;
+      props = next;
+      const patch: Partial<PanelView> = {
+        ...(next.theme !== before.theme && { theme: next.theme ?? "dark" }),
+        ...(next.closeOnClickOutside !== before.closeOnClickOutside && { closesOutside: next.closeOnClickOutside ?? false }),
+        ...(next.shortcut !== before.shortcut && { shortcut: next.shortcut ?? DEFAULT_SHORTCUT }),
+        ...(next.extraActions !== before.extraActions && { extraActions: next.extraActions ?? NO_ACTIONS }),
+      };
+      if (Object.keys(patch).length > 0) set(patch);
+      if (afresh) show(startMode(next));
+      else if (next.mode !== undefined) show(next.mode);
+    },
+    escape(inFind) {
+      if (view.picking) set({ picking: false });
+      else if (inFind && view.query) set({ query: "" });
+      else if (view.openModule !== null) set({ openModule: null });
+      else if (view.drawer && view.mode === "full") set({ drawer: null });
+      else setMode("none");
     },
     mark() {
+      const before = api.getSnapshot().nextSeq;
       const { markId } = api.mark(`Mark ${new Date().toLocaleTimeString()}`);
-      note(`Added ${markId}`);
+      if (api.getSnapshot().nextSeq === before) return note("Nothing logged: logging is stopped", { tone: "warn" });
+      note(`Added ${markId}`, { tone: "ok" });
     },
     note,
+    hover: (text) => readout?.hover(text),
+    connectReadout(next) {
+      readout = next;
+      return () => {
+        if (readout === next) readout = null;
+      };
+    },
     async copy(text, what) {
       const done = await copyText(text);
-      note(done ? `Copied ${what}` : "The browser didn't allow copying");
+      if (!done) note("The browser didn't allow copying", { tone: "warn" });
+      else if (what !== null) note(`Copied ${what}`, { tone: "ok" });
+      return done;
     },
     pick(element) {
       set({ picking: false, picked: inspectElement(element), drawer: "picked" });
@@ -179,7 +270,6 @@ export function createModel(props: DebugsyPanelProps): PanelModel {
     refresh,
     dispose() {
       disposed = true;
-      clearTimeout(noteTimer);
       unsubscribe();
       listeners.clear();
     },

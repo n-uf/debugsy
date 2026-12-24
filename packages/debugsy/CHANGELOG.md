@@ -23,14 +23,30 @@ source-available under PolyForm Perimeter 1.0.1.
   `"sideEffects": false`: `/react`, `/panel`, `/panel/live`, `/collectors`,
   `/agent`, `/noop` and `/noop/*`, `/vite`, `/next`, `/webpack` and `/node`.
 - `<DebugsyPanel />` from `/panel`, in a shadow root and a React root of its
-  own, so it stays up when the app's tree crashes. **Alt+Shift+D** opens it. It
-  has three views, Stream (a list or a timeline), Renders and Errors, a filter
-  (`point:auth:* level:warn,error -tag:noise`), Copy for Agent and, in
-  development, an element picker. An `AGENT` light shows while a coding agent
-  may look, and **KILL** cuts it off. In a production build `/panel` renders
-  nothing; `/panel/live` is the panel in every build.
+  own, so it stays up when the app's tree crashes. It sits along the bottom
+  edge in one of three modes, `none`, `tray` or `full`, and **Alt+Shift+D** steps
+  through them. Opening or folding the full log counts no layout shift. In a
+  production build `/panel` renders nothing; `/panel/live` is the panel in every
+  build.
+- In the panel:
+  - Stream (a list or a timeline, newest line first), Renders and Errors views,
+    with a filter (`point:auth:* level:warn,error -tag:noise`) and tags. Scroll
+    away from the newest line and the view holds still while logging goes on.
+  - In the tray, a click on a module switches all its points; holding it, or ↑
+    or ↓, opens them as a capsule, a popover or a strip.
+  - Two layouts: `Top` (the default), a bar above the log, and `Side`, a sidebar.
+  - A Help view that explains the control you last used.
+  - An action column beside the log, with Depth, Copy, Brief, Trace, Pause, Mark
+    and Health and, in development, Pick and Highlight. Groups have *Copy for
+    Agent*.
+  - An `AGENT` light while a coding agent may look; **Kill** cuts it off.
 - `useWhyRendered` from `/react` tells a changed value from one that was only
   made anew. It does nothing in a production build.
+- Render analysis: `configureDeps` sets how much is logged, and `explainRender`,
+  `diffDebugValues` and `analyzeChangeDelta` read a change.
+- `/collectors` has breadcrumbs, long tasks, resource timing, `fetch` and store
+  adapters, `captureHealthSnapshot` and, with `installDebugsyCli`, console
+  commands.
 - A companion package, `@n-uf/debugsy-mcp`, released with this one under the
   same version: a broker that listens on this machine only, an MCP server over
   stdio (nine tools that ask the page, and `debugsy_tabs`), a `debugsy` command

@@ -165,26 +165,38 @@ a body. Any other store works with an object that has `name`, `subscribe` and
 
 ## Use the panel
 
-Alt+Shift+D (⌥⇧D on a Mac) opens and closes it. The keys go by their place on the
-keyboard, and don't fire while you type in a field. For another combination pass
-`shortcut={{ code: "KeyB", ctrl: true, shift: true }}`, or `false` for none.
+Alt+Shift+D (⌥⇧D on a Mac) opens its tray along the bottom edge, then the full log
+above it, then goes between the two. The keys go by their place on the keyboard, and
+don't fire while you type in a field. For another combination pass
+`shortcut={{ code: "KeyB", ctrl: true, shift: true }}`, or `false` for none. To start
+in a mode, pass `defaultMode="tray"` or `"full"`.
 
-- **The lights on the left** are the modules and their points. Click one to turn
+- **The lights in the tray** are the modules. Click one to switch all its points.
+  Hold it down, or press ↑ or ↓ on it, to open its points, and click a point to turn
   it on or off. Alt+click leaves only that one on, and again puts the others back.
-- **Stream** is the log. The filter takes fields, words and patterns, such as
-  `point:cart:* level:warn,error -tag:noise`. *Timeline* puts events and spans on
-  one time axis.
+  *Modules* under *Theme* picks how they open: capsule, popover or strip.
+- **Stream** is the log, the newest line at the top. The find field takes fields,
+  words and patterns, such as `point:cart:* level:warn,error -tag:noise`. A tag on a
+  row or under *Filters* chooses the lines that have it. *Timeline* puts events and
+  spans on one time axis.
 - **Renders** gathers render events by component: commits, avoidable ones, slow
-  ones, and the last changes.
+  ones, a sentence on the last change, and each changed value with what differs.
 - **Errors** lists each different error or warning once, with its count, stacks
   and what the user did before it.
-- **Pause** holds the view still while logging goes on. **Mark** puts a line in
-  the log. **Export** saves a `.debugsy.json` file. **Copy for Agent** copies a
-  component, an error or a picked element as Markdown.
-- **The picker** shows the component behind the element you click, with its props,
-  hooks and contexts.
-- **Settings** has the theme, where the panel docks, the copy format, and whether
-  the log is repeated in the console.
+- **To read in peace** scroll down: the view stays as it is while logging goes on,
+  until you scroll back or click the notice. *Pause* does it by hand.
+- **To take something along**: *Copy* takes the newest 50 lines, then all; hold a row
+  down for that one; point at a value for its own *Copy*. *Depth* sets how deep they
+  go. *Trace* saves a `.debugsy.json` file. *Copy for Agent* copies a component, an
+  error or a picked element as Markdown.
+- **Deps** in the tray turns `perf:renders` on, with its level beside it. *Adv* has
+  the filter, what was logged, and the same as console commands.
+- **Pick** shows the component behind the element you click, with its props, hooks
+  and contexts. *Mark* puts a line in the log, *Health* a snapshot of the page.
+- **Settings** has the height, the theme, the layout, the copy format, and whether
+  the log is repeated in the console. *Side* moves them, with the views and the
+  filter, from the bar above the log into a sidebar, and *Top* moves them back.
+- **Help** explains the control you last used, and says what it is doing now.
 
 ## Let an agent in
 
@@ -264,7 +276,7 @@ In Playwright, the fixture from `@n-uf/debugsy-mcp/playwright` gives each test a
 `debugsy` with `mark`, `diff`, `waitFor` and `exportTrace`, and attaches
 `trace.debugsy.json` to a test that fails.
 
-A trace is what Export, `exportTrace()` and the fixture write. Read it with
+A trace is what Trace, `exportTrace()` and the fixture write. Read it with
 `debugsy inspect-trace <file>` in a shell, or with `parseTrace(json)`.
 
 ## Troubleshooting

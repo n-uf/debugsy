@@ -1,5 +1,6 @@
 /** What the Renders and Errors views show: events gathered by component, and by source and message. */
-import type { ChangeRecord, DebugEvent, DebugValue, ErrorEvent } from "../core/types";
+import type { ChangeRecord, DebugEvent, DebugValue, ErrorEvent, RenderEvent } from "../core/types";
+import { FILTERED_TAG } from "../react/state";
 
 /** A commit slower than one frame */
 export const SLOW_MS = 16;
@@ -7,13 +8,19 @@ export const SLOW_MS = 16;
 export interface RenderGroup {
   readonly component: string;
   commits: number;
-  /** Values that were made anew and came out equal: a `useMemo` would have saved them */
+  /**
+   * Values that were made anew and came out equal: a `useMemo` would have saved them. None are counted in a commit
+   * from which the level or the filter left changes out: one of those may be why it rendered.
+   */
   avoidable: number;
   /** Warnings of `useWhyRendered` and `useRenderTracker`: too many, too fast */
   alerts: number;
   slow: number;
   worst: { readonly actualMs: number; readonly baseMs: number } | null;
+  /** Of the last commit that had any */
   changes: readonly ChangeRecord[];
+  /** The event to explain: that commit's, else the last one */
+  last: RenderEvent;
   lastMessage: string;
   lastSeq: number;
 }
@@ -27,10 +34,11 @@ export function renderGroups(events: readonly DebugEvent[]): RenderGroup[] {
     if (!group) {
       group = {
         component: event.component, commits: 0, hooked: 0, profiled: 0, warnCommits: 0, avoidable: 0, alerts: 0,
-        slow: 0, worst: null, changes: [], lastMessage: "", lastSeq: 0,
+        slow: 0, worst: null, changes: [], last: event, lastMessage: "", lastSeq: 0,
       };
       groups.set(event.component, group);
     }
+    if (event.changes?.length || !group.changes.length) group.last = event;
     group.lastSeq = event.seq;
     group.lastMessage = event.message;
     if (event.actualMs !== undefined) {
@@ -44,7 +52,9 @@ export function renderGroups(events: readonly DebugEvent[]): RenderGroup[] {
     } else {
       group.hooked += event.commits ?? 1;
       if (event.changes?.length) group.changes = event.changes;
-      group.avoidable += event.changes?.filter(({ verdict }) => verdict === "equal-recreated").length ?? 0;
+      if (!event.tags?.includes(FILTERED_TAG)) {
+        group.avoidable += event.changes?.filter(({ verdict }) => verdict === "equal-recreated").length ?? 0;
+      }
     }
     // A component may be measured in several ways, and those are the same commits again
     group.commits = Math.max(group.hooked, group.profiled, group.warnCommits);

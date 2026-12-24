@@ -1,13 +1,17 @@
 /**
  * A list that only makes the rows in sight. Rows are measured, may have any height and are known by their event's
- * `seq`: when one opens or the oldest are evicted, what's on screen stays where it is. At the end it follows the log.
+ * `seq`: when one opens or the oldest are evicted, what's on screen stays where it is. At its newest end, the bottom or
+ * the top, it follows the log.
  */
 import {
   type KeyboardEvent,
   type ReactElement,
   type ReactNode,
+  type RefObject,
+  type UIEvent,
   useCallback,
   useEffect,
+  useImperativeHandle,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -20,28 +24,54 @@ import { anchoredScroll, indexAt, indexOfSeq, layoutRows, nearestIndex, pruneHei
 const OVERSCAN = 8;
 const NO_HEIGHTS: ReadonlyMap<number, number> = new Map();
 
+export interface VirtualListHandle {
+  /** Scrolls by so many px to keep the rows in place, where something beside the list took its room or gave it back */
+  shift(delta: number): void;
+}
+
 interface VirtualListProps<T extends { readonly seq: number }> {
-  /** By `seq`, ascending */
+  /** In the order of their `seq`, either way */
   readonly items: readonly T[];
   readonly expanded: ReadonlySet<number>;
   readonly label: string;
+  /** The newest row at the top, whichever way `items` run. Default false */
+  readonly newestFirst?: boolean;
+  /** For whoever shows another way back to the newest row. Default false */
+  readonly hideLatestButton?: boolean;
+  /** The element that scrolls */
+  readonly scrollerRef?: RefObject<HTMLDivElement | null>;
+  readonly handleRef?: RefObject<VirtualListHandle | null>;
+  /** Hears of the reader's scrolls, and not of those the list makes itself to keep its rows in place */
+  readonly onScrollEvent?: (event: UIEvent<HTMLDivElement>) => void;
   onExpand(seq: number, open: boolean): void;
   onCopy(item: T): void;
   children(item: T, open: boolean): ReactNode;
 }
 
 export function VirtualList<T extends { readonly seq: number }>(props: VirtualListProps<T>): ReactElement {
-  const { items, expanded, label, onExpand, onCopy, children } = props;
+  const { expanded, label, newestFirst = false, hideLatestButton = false, onScrollEvent, onExpand, onCopy, children } = props;
+  const items = useMemo(() => {
+    const given = props.items;
+    const ascends = given.length > 1 && given[0]!.seq < given[given.length - 1]!.seq;
+    return newestFirst && ascends ? [...given].reverse() : given;
+  }, [props.items, newestFirst]);
   const scroller = useRef<HTMLDivElement>(null);
+  useImperativeHandle<HTMLDivElement | null, HTMLDivElement | null>(props.scrollerRef, () => scroller.current, []);
   const [heights, setHeights] = useState(NO_HEIGHTS);
   const [view, setView] = useState({ top: 0, height: 0 });
   const [active, setActive] = useState<number | null>(null);
   const [follows, setFollows] = useState(true);
   const layout = useMemo(() => layoutRows(items, heights), [items, heights]);
   /** The layout and position on screen, and what to do after the next commit */
-  const now = useRef<{ layout: RowLayout | null; top: number; pinned: boolean; focused: boolean; refocus: boolean }>({
-    layout: null, top: 0, pinned: true, focused: false, refocus: false,
-  });
+  const now = useRef<{
+    layout: RowLayout | null;
+    top: number;
+    pinned: boolean;
+    focused: boolean;
+    refocus: boolean;
+    /** Where the list has put itself. The scroll event that tells of it is still to come. */
+    placed: number | null;
+  }>({ layout: null, top: 0, pinned: true, focused: false, refocus: false, placed: null });
 
   const look = useCallback((): void => {
     const el = scroller.current;
@@ -51,6 +81,22 @@ export function VirtualList<T extends { readonly seq: number }>(props: VirtualLi
     setView((old) => (old.top === top && old.height === height ? old : { top, height }));
     setFollows(now.current.pinned);
   }, []);
+  useImperativeHandle(
+    props.handleRef,
+    () => ({
+      shift(delta) {
+        const el = scroller.current;
+        if (!el) return;
+        const before = el.scrollTop;
+        el.scrollTop = before + delta;
+        now.current.top = el.scrollTop;
+        // Where it couldn't move, no scroll event comes
+        if (el.scrollTop !== before) now.current.placed = el.scrollTop;
+        look();
+      },
+    }),
+    [look],
+  );
 
   /**
    * Notes the rows whose height isn't the known one, and forgets those before `oldest`: at a zoom where no row has the
@@ -72,8 +118,15 @@ export function VirtualList<T extends { readonly seq: number }>(props: VirtualLi
     });
   }, []);
 
+  // Whoever opens a row reads it: the list stops following, however it was opened
+  const wasExpanded = useRef(expanded);
+  useLayoutEffect(() => {
+    if ([...expanded].some((seq) => !wasExpanded.current.has(seq))) now.current.pinned = false;
+    wasExpanded.current = expanded;
+  }, [expanded]);
+
   // Before the browser paints: first the heights, and with a new layout the position that keeps the rows in place
-  useLayoutEffect(() => measure(items[0]?.seq ?? Infinity));
+  useLayoutEffect(() => measure((newestFirst ? items[items.length - 1] : items[0])?.seq ?? Infinity));
   useLayoutEffect(() => {
     const el = scroller.current;
     if (!el) return;
@@ -82,11 +135,15 @@ export function VirtualList<T extends { readonly seq: number }>(props: VirtualLi
     // A list that got shorter was already pushed up by the browser: then the last known position is the true one
     const pushed = el.scrollTop >= el.scrollHeight - el.clientHeight - 1;
     const top = pushed ? Math.max(el.scrollTop, at.top) : el.scrollTop;
-    const next = at.pinned || !at.layout ? max : Math.min(max, Math.max(0, anchoredScroll(at.layout, layout, top)));
-    if (Math.abs(el.scrollTop - next) > 0.01) el.scrollTop = next;
-    now.current = { ...at, layout, top: next, pinned: next >= max - 1 };
+    const next =
+      at.pinned || !at.layout ? (newestFirst ? 0 : max) : Math.min(max, Math.max(0, anchoredScroll(at.layout, layout, top)));
+    const moves = Math.abs(el.scrollTop - next) > 0.01;
+    if (moves) el.scrollTop = next;
+    const placed = moves || (pushed && el.scrollTop < at.top) ? el.scrollTop : at.placed;
+    // At the top a row that has just opened leaves the position as it is: only a scroll says that it follows again
+    now.current = { ...at, layout, top: next, pinned: newestFirst ? at.pinned : next >= max - 1, placed };
     look();
-  }, [layout, look]);
+  }, [layout, look, newestFirst]);
 
   // One observer for the list and all its rows, for whatever changes size outside a render of this component
   const observer = useRef<ResizeObserver | null>(null);
@@ -132,14 +189,20 @@ export function VirtualList<T extends { readonly seq: number }>(props: VirtualLi
     const el = scroller.current;
     if (!el) return;
     el.scrollTop = top;
-    onScroll();
+    now.current.placed = null;
+    noteScroll(el);
   };
-  const onScroll = (): void => {
-    const el = scroller.current;
-    if (!el) return;
+  const noteScroll = (el: HTMLElement): void => {
     now.current.top = el.scrollTop;
-    now.current.pinned = el.scrollTop >= layout.total - el.clientHeight - 1;
+    now.current.pinned = newestFirst ? el.scrollTop <= 1 : el.scrollTop >= layout.total - el.clientHeight - 1;
     look();
+  };
+  const onScroll = (event: UIEvent<HTMLDivElement>): void => {
+    const { placed } = now.current;
+    const isOwn = placed !== null && Math.abs(event.currentTarget.scrollTop - placed) < 0.5;
+    now.current.placed = null;
+    noteScroll(event.currentTarget);
+    if (!isOwn) onScrollEvent?.(event);
   };
   const moveTo = (index: number): void => {
     const el = scroller.current;
@@ -154,10 +217,7 @@ export function VirtualList<T extends { readonly seq: number }>(props: VirtualLi
     setActive(seq);
   };
   const expand = (seq: number, open: boolean): void => {
-    if (expanded.has(seq) === open) return;
-    // Whoever opens a row reads it: the list stops following
-    now.current.pinned = false;
-    onExpand(seq, open);
+    if (expanded.has(seq) !== open) onExpand(seq, open);
   };
 
   const onKeyDown = (event: KeyboardEvent<HTMLElement>): void => {
@@ -191,9 +251,12 @@ export function VirtualList<T extends { readonly seq: number }>(props: VirtualLi
   // The row with the focus stays, or the keyboard would lose its place
   if (activeIndex >= 0 && (activeIndex < first || activeIndex > last)) indexes.push(activeIndex);
   const tabStop = activeIndex >= 0 ? activeIndex : indexAt(layout, view.top);
+  // A row opened at the newest end stops the list, with nowhere to go back to yet
+  const away = newestFirst ? view.top > 1 : layout.total - view.height - view.top > 1;
+  const offersLatest = away && !follows && !hideLatestButton;
 
   return (
-    <div className="dbg-list">
+    <div className="dbg-list" data-newest={newestFirst ? "first" : undefined}>
       <div
         ref={scroller}
         className="dbg-scroller"
@@ -234,10 +297,10 @@ export function VirtualList<T extends { readonly seq: number }>(props: VirtualLi
         </div>
       </div>
       <Key
-        className={`dbg-latest ${follows ? "" : "dbg-shown"}`}
-        disabled={follows}
+        className={`dbg-latest ${offersLatest ? "dbg-shown" : ""}`}
+        disabled={!offersLatest}
         title="Go to the newest line and follow the log"
-        onClick={() => scrollTo(layout.total)}
+        onClick={() => scrollTo(newestFirst ? 0 : layout.total)}
       >
         Latest
       </Key>

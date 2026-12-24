@@ -44,6 +44,13 @@ const key = async (target: EventTarget, init: KeyboardEventInit): Promise<Keyboa
   return event;
 };
 const TOGGLE: KeyboardEventInit = { key: "Î", code: "KeyD", altKey: true, shiftKey: true };
+const type = async (input: HTMLInputElement, text: string): Promise<void> => {
+  Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, text);
+  await act(async () => void input.dispatchEvent(new Event("input", { bubbles: true })));
+  await frame();
+};
+/** What the tray's display says */
+const readout = (): string => shadow().querySelector(".dbg-readout-screen")!.textContent ?? "";
 
 const unmounts: (() => void)[] = [];
 async function mount(props: DebugsyPanelProps = {}): Promise<() => Promise<void>> {
@@ -121,10 +128,10 @@ describe("R8: the panel's own root", () => {
   it("shows one panel, however many ask, and goes with the last", async () => {
     const first = await mount({ defaultVisible: true });
     const element = host();
-    const second = await mount({ defaultVisible: true, defaultDock: "right" });
+    const second = await mount({ defaultVisible: true, defaultDock: "pill" });
     expect(document.querySelectorAll("debugsy-host")).toHaveLength(1);
     expect(host()).toBe(element);
-    expect(chassis()?.dataset.dock).toBe("right");
+    expect(chassis()?.dataset.dock).toBe("tray");
     await first();
     expect(host()).toBe(element);
     await second();
@@ -198,7 +205,7 @@ describe("R8: the panel's own root", () => {
     expect(chassis()?.textContent).toContain("after");
     expect(listen.mock.calls.filter(([type]) => type === "keydown")).toEqual([]);
     await key(document.body, TOGGLE);
-    expect(chassis()).toBeNull();
+    expect(host()?.dataset.dock).toBe("tray");
   });
 
   it("is put back on the page by whoever asks for it", async () => {
@@ -281,22 +288,19 @@ describe("R8: isolation from the page", () => {
     }
   });
 
-  it("publishes its height only while it's open at the bottom", async () => {
+  it("publishes its height only while it's on screen", async () => {
     const unmount = await mount({ defaultVisible: true });
+    const full = Number.parseFloat(panelHeight());
+    expect(full).toBeGreaterThan(0);
+    await click(button("Compact"));
+    expect([chassis()?.dataset.dock, host()?.dataset.dock]).toEqual(["tray", "tray"]);
     expect(Number.parseFloat(panelHeight())).toBeGreaterThan(0);
-    await click(button("Fold to the status light"));
-    expect(chassis()?.dataset.dock).toBe("pill");
-    expect(panelHeight()).toBe("");
-    await click(button("Open the debugsy panel"));
-    expect(Number.parseFloat(panelHeight())).toBeGreaterThan(0);
-    await click(button("Settings"));
-    await click(button("right"));
-    expect(chassis()?.dataset.dock).toBe("right");
-    expect(panelHeight()).toBe("");
-    await click(button("bottom"));
-    expect(Number.parseFloat(panelHeight())).toBeGreaterThan(0);
-    await click(button("Close the panel"));
+    expect(Number.parseFloat(panelHeight())).toBeLessThan(full);
+    await click(button("Expand"));
+    expect(Number.parseFloat(panelHeight())).toBe(full);
+    await click(button("Close"));
     expect(chassis()).toBeNull();
+    expect(host()?.dataset.dock).toBe("hidden");
     expect(panelHeight()).toBe("");
     await key(document.body, TOGGLE);
     expect(Number.parseFloat(panelHeight())).toBeGreaterThan(0);
@@ -378,13 +382,15 @@ describe("R8: themes", () => {
 });
 
 describe("R8: keys", () => {
-  it("toggles by Alt+Shift+D and nothing near it", async () => {
+  it("steps through its modes by Alt+Shift+D and nothing near it", async () => {
     await mount();
     expect(chassis()).toBeNull();
     const event = await key(document.body, TOGGLE);
     expect(event.defaultPrevented).toBe(true);
-    expect(chassis()?.dataset.dock).toBe("bottom");
+    expect(chassis()?.dataset.dock).toBe("tray");
     await key(document.body, TOGGLE);
+    expect(chassis()?.dataset.dock).toBe("bottom");
+    await click(button("Close"));
     expect(chassis()).toBeNull();
     for (const near of [
       { key: "d", code: "KeyD", metaKey: true },
@@ -437,12 +443,19 @@ describe("R8: keys", () => {
     expect(heard).toEqual(["Escape", "k"]);
     expect(chassis()).not.toBeNull();
 
+    // The innermost first: the field's text, the drawer, the panel
     await click(button("Settings"));
-    act(() => shadow().querySelector("input")!.focus());
-    await key(shadow().querySelector("input")!, { key: "Escape" });
-    expect(shadow().querySelector(".dbg-settings")).toBeNull();
+    await click(button("Agent details"));
+    const input = shadow().querySelector<HTMLInputElement>("[data-dbg-query]")!;
+    act(() => input.focus());
+    await type(input, "level:error");
+    await key(input, { key: "Escape" });
+    expect(input.value).toBe("");
+    expect(shadow().querySelector(".dbg-drawer")).not.toBeNull();
+    await key(input, { key: "Escape" });
+    expect(shadow().querySelector(".dbg-drawer")).toBeNull();
     expect(chassis()).not.toBeNull();
-    await key(shadow().querySelector("input")!, { key: "Escape" });
+    await key(input, { key: "Escape" });
     expect(chassis()).toBeNull();
     expect(heard).toEqual(["Escape", "k"]);
     document.removeEventListener("keydown", listen);
@@ -706,17 +719,12 @@ describe("R8: the filter", () => {
     dsy.log("auth:session", "info", "synced");
     await mount({ defaultVisible: true });
     const input = shadow().querySelector("input")!;
-    const type = async (text: string): Promise<void> => {
-      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, text);
-      await act(async () => void input.dispatchEvent(new Event("input", { bubbles: true })));
-      await frame();
-    };
-    await type("level:error");
+    await type(input, "level:error");
     expect(shadow().querySelector("[role=treegrid]")!.textContent).toMatch(/expired/);
     expect(shadow().querySelector("[role=treegrid]")!.textContent).not.toMatch(/synced/);
-    await type("/(/");
+    await type(input, "/(/");
     expect(input.getAttribute("aria-invalid")).toBe("true");
-    expect(shadow().querySelector(".dbg-status")!.textContent).toContain("Not a valid pattern");
+    expect(readout()).toContain("Not a valid pattern");
   });
 });
 
@@ -807,7 +815,7 @@ describe("R8: copying", () => {
     }
     expect(JSON.parse(copied[0]!)).toMatchObject({ point: "auth:session", level: "error", data: { password: "‹redacted›" } });
     expect(copied[1]).toContain("## error: rejected");
-    expect(shadow().querySelector(".dbg-status")!.textContent).toContain("Copied for the agent");
+    expect(readout()).toContain("Copied for the agent");
   });
 
   it("says so when the browser refuses", async () => {
@@ -816,7 +824,7 @@ describe("R8: copying", () => {
     for (const write of [() => Promise.reject(new Error("NotAllowedError")), undefined]) {
       setClipboard(write);
       await click(button("Copy"));
-      expect(shadow().querySelector(".dbg-status")!.textContent).toContain("didn't allow copying");
+      expect(readout()).toContain("didn't allow copying");
     }
   });
 
@@ -894,7 +902,10 @@ describe("R8: the views", () => {
     const list = (): string => shadow().querySelector("[role=treegrid]")!.textContent ?? "";
     expect(list()).toContain("before");
     expect(list()).not.toContain("one");
-    expect(shadow().querySelector(".dbg-status")!.textContent).toContain("+2 queued");
+    expect(readout()).toBe("Log rendering pausedLog rendering paused");
+    // Once the notice of the pause is over
+    await act(async () => void (await new Promise((done) => setTimeout(done, 3100))));
+    expect(readout()).toContain("+2 queued");
     await click(button("Resume"));
     expect(list()).toContain("two");
     await click(button("Clear"));
@@ -905,11 +916,14 @@ describe("R8: the views", () => {
 
   it("turns points on and off, and Alt+click leaves only one on", async () => {
     await mount({ defaultVisible: true });
-    const point = (name: string): HTMLButtonElement => shadow().querySelector(`.dbg-switch[title^="${name}"]`)!;
+    const point = (name: string): HTMLButtonElement => shadow().querySelector(`.dbg-nav button[title^="${name}"]`)!;
+    const { perf, system } = dsy.getSnapshot().modules;
+    await key(point(perf!.label), { key: "ArrowDown" });
     await click(point("perf:renders"));
     expect(dsy.isEnabled("perf:renders")).toBe(true);
     expect(point("perf:renders").getAttribute("aria-pressed")).toBe("true");
-    expect(point("perf:*").getAttribute("aria-pressed")).toBe("mixed");
+    expect(button(`${perf!.label}, some points on`).getAttribute("aria-pressed")).toBe("mixed");
+    await key(point(system!.label), { key: "ArrowDown" });
     await click(point("system:errors"), { altKey: true });
     expect([dsy.isEnabled("system:errors"), dsy.isEnabled("system:react"), dsy.isEnabled("perf:renders")]).toEqual([true, false, false]);
     await click(point("system:errors"), { altKey: true });
@@ -924,7 +938,8 @@ describe("R8: the views", () => {
     await frame();
     await click(button("Timeline"));
     const bars = [...shadow().querySelectorAll<HTMLElement>(".dbg-row .dbg-bar")];
-    expect(bars.map((bar) => bar.style.left)).toEqual(["0.00%", "100.00%"]);
+    // The newest is at the top
+    expect(bars.map((bar) => bar.style.left)).toEqual(["100.00%", "0.00%"]);
   });
 
   it("keeps every control where it was as others change", async () => {
@@ -937,7 +952,7 @@ describe("R8: the views", () => {
     await click(button("Errors"));
     await click(button("Pause"));
     expect(rail()).toEqual(before.map((name) => (name === "Pause" ? "Resume" : name)));
-    expect(PANEL_CSS).toMatch(/\.dbg-pause\{min-width:\d+px\}/);
+    expect(PANEL_CSS).toMatch(/\.dbg-rail>\.dbg-actions\{[^}]*[;{]width:\d+px/);
   });
 });
 
@@ -999,7 +1014,14 @@ describe("R8: the agent's light and KILL", () => {
     await setAgent({ permission: "off", killed: false });
     expect(chassis()).toBeNull();
     await setAgent({ permission: "read", killed: false });
-    expect(chassis()?.dataset.dock).toBe("pill");
+    // Closed, with nothing left but the light and KILL, and no room taken from the page
+    expect(host()?.dataset.dock).toBe("hidden");
+    expect(shadow().querySelector(".dbg-strip")).not.toBeNull();
+    expect(button("Kill").disabled).toBe(false);
+    expect(panelHeight()).toBe("");
+    expect(light()).toBe("read");
+    await key(document.body, TOGGLE);
+    expect(chassis()?.dataset.dock).toBe("tray");
     expect(light()).toBe("read");
     await key(document.body, TOGGLE);
     expect(chassis()?.dataset.dock).toBe("bottom");
@@ -1007,9 +1029,9 @@ describe("R8: the agent's light and KILL", () => {
     expect(light()).toBe("control");
     expect(shadow().querySelector(".dbg-agent")!.textContent).toContain("overrides active");
     await setAgent({ permission: "off", killed: false });
-    expect(light()).toBe("off");
-    expect(button("Kill").disabled).toBe(true);
-    const led = (state: string): string => new RegExp(`\\[data-agent=${state}\\] \\.dbg-led\\{background:var\\(--c-(\\w+)\\)`).exec(PANEL_CSS)![1]!;
+    expect(light()).toBeUndefined();
+    expect(() => button("Kill")).toThrow();
+    const led = (state: string): string => new RegExp(`\\[data-agent="${state}"\\] \\.dbg-led\\{background:var\\(--c-(\\w+)\\)`).exec(PANEL_CSS)![1]!;
     expect([led("read"), led("control")]).toEqual(["accent", "warn"]);
   });
 
@@ -1040,7 +1062,7 @@ describe("R8: the agent's light and KILL", () => {
     await click(button("Kill"));
     expect(store().agent).toMatchObject({ killed: true, permission: "off" });
     expect(sessionStorage.getItem("debugsy:agent-killed")).toBeTruthy();
-    await click(button("Agent details"));
+    await click(button("Show agent details"));
     await click(button("Reconnect"));
     expect(store().agent?.killed).toBe(false);
     expect(sessionStorage.getItem("debugsy:agent-killed")).toBeNull();
@@ -1054,7 +1076,7 @@ describe("R8: the agent's light and KILL", () => {
       permission: "control", killed: false, connected: true, overridesActive: ["perf:renders"],
       watchedComponents: new Map([["Card", { expiresAt: Date.now() + 30_000 }]]), submitPairingCode, reconnect,
     });
-    await click(button("Agent details"));
+    await click(button("Show agent details"));
     const drawer = shadow().querySelector(".dbg-drawer")!;
     for (const text of ["connected", "control", "perf:renders", "Card"]) expect(drawer.textContent).toContain(text);
     expect(drawer.textContent).toMatch(/(29|30) s left/);

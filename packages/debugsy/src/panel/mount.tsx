@@ -7,17 +7,20 @@ import { createRoot } from "react-dom/client";
 import { own } from "../core/read";
 import { reactStore } from "../react/state";
 import { captureReactWarnings } from "../react/warnings";
-import { agentStatus, reconnectAgent } from "./agent-view";
+import { agentIsIn, agentStatus, reconnectAgent } from "./agent-view";
 import { Chassis } from "./chassis";
 import { ModelContext } from "./hooks";
 import { createHost } from "./host";
-import { createModel, initialPlace, placeOf } from "./model";
+import { createModel } from "./model";
 import { startPicker } from "./picker";
-import { DEFAULT_SHORTCUT, listenForKeys } from "./shortcuts";
-import type { DebugsyPanelProps } from "./types";
+import { listenForKeys } from "./shortcuts";
+import type { DebugsyPanelMode, DebugsyPanelProps } from "./types";
 
 /** On the document, so another copy of debugsy finds the panel, even one whose element the app has just thrown out */
 const PANEL = Symbol.for("@n-uf/debugsy.panel.v2");
+
+/** `data-dock` on the host, for the page to see */
+const DOCKS: Readonly<Record<DebugsyPanelMode, string>> = { full: "bottom", tray: "tray", none: "hidden" };
 
 interface MountedPanel {
   /** The latest to ask decides how it looks */
@@ -73,54 +76,67 @@ function createPanel(first: DebugsyPanelProps): MountedPanel {
   };
 
   let stopPicker: (() => void) | null = null;
-  let wasShown = false;
+  let prevMode = model.get().mode;
+  let wasAgentIn = agentIsIn(model.get().agent);
   let cameFrom: Element | null = null;
-  /** For the page to see: `bottom`, `right`, `pill` or `hidden` */
-  const showPlace = (): void => {
-    const place = placeOf(model.get());
-    if (element.dataset.dock !== place) element.dataset.dock = place;
+  let raising = false;
+  /**
+   * Above whatever the app has opened since. The panel leaves the top layer for a moment, which may cost it the focus:
+   * the browser then hands it to an element of the app's, and that one is not where the reader came from.
+   */
+  const raise = (): void => {
+    const focused = shadow.activeElement instanceof HTMLElement ? shadow.activeElement : null;
+    raising = true;
+    try {
+      host.raise();
+      if (focused?.isConnected && shadow.activeElement !== focused) focused.focus({ preventScroll: true });
+    } finally {
+      raising = false;
+    }
   };
-  const unsubscribe = model.subscribe(() => {
-    const { open, dock, picking } = model.get();
-    showPlace();
-    // A crash of an app that renders the whole document takes every element with it
-    if (!element.isConnected) host.raise();
+  const onChange = (): void => {
+    const { mode, picking, agent } = model.get();
+    const shown = mode !== "none";
+    const agentIn = agentIsIn(agent);
+    if (element.dataset.dock !== DOCKS[mode]) element.dataset.dock = DOCKS[mode];
+    // A crash of an app that renders the whole document takes every element with it. A dialog the app has opened is
+    // above the panel until the reader asks for another mode, or an agent's light and KILL come on beside a closed one
+    if (!element.isConnected || (shown && mode !== prevMode) || (!shown && agentIn && !wasAgentIn)) raise();
     if (picking !== (stopPicker !== null)) {
       stopPicker?.();
       stopPicker = picking ? startPicker({ host: element, shadow, onPick: model.pick }) : null;
     }
-    const shown = open && dock !== "pill";
-    if (shown && !wasShown) host.raise();
-    if (!shown && wasShown && shadow.activeElement) {
+    if (!shown && prevMode !== "none" && shadow.activeElement) {
       (shadow.activeElement as HTMLElement).blur();
       if (cameFrom instanceof HTMLElement) cameFrom.focus({ preventScroll: true });
     }
-    wasShown = shown;
-  });
-  wasShown = model.get().open && model.get().dock !== "pill";
-  showPlace();
+    prevMode = mode;
+    wasAgentIn = agentIn;
+  };
+  onChange();
+  const unsubscribe = model.subscribe(onChange);
 
-  /** Into the panel only when nothing in the app has the focus: debugging an app must not change its state */
   const onFocusIn = (event: FocusEvent): void => {
-    if (event.relatedTarget instanceof Element) cameFrom = event.relatedTarget;
+    if (!raising && event.relatedTarget instanceof Element) cameFrom = event.relatedTarget;
   };
   element.addEventListener("focusin", onFocusIn);
   const stopKeys = listenForKeys({
     shadow,
-    shortcut: () => props.shortcut ?? DEFAULT_SHORTCUT,
+    shortcut: () => model.get().shortcut,
     toggle() {
-      model.toggle();
+      model.cycle();
       const { activeElement } = document;
-      if (!model.get().open || (activeElement && activeElement !== document.body)) return;
+      // Into the panel only when nothing in the app has the focus: debugging an app must not change its state
+      if (activeElement && activeElement !== document.body) return;
       requestAnimationFrame(() => shadow.querySelector<HTMLElement>(".dbg-chassis")?.focus({ preventScroll: true }));
     },
     isPicking: () => model.get().picking,
-    escape: model.escape,
+    escape: () => model.escape(shadow.activeElement?.matches("[data-dbg-query]") ?? false),
   });
 
   root.render(
     <ModelContext value={model}>
-      <Chassis publishHeight={host.publishHeight} />
+      <Chassis hostRef={{ current: element }} publishHeight={host.publishHeight} />
     </ModelContext>,
   );
 
@@ -145,9 +161,8 @@ function createPanel(first: DebugsyPanelProps): MountedPanel {
       for (const gone of abandoned) owners.delete(gone);
       abandoned.clear();
       owners.add(owner);
-      if (next.theme !== props.theme) model.set({ theme: next.theme ?? "dark" });
       props = next;
-      if (isNew && taken) model.set(initialPlace(props));
+      model.follow(next, isNew && taken);
       apply();
       if (connects) {
         const { state, connected, canReconnect } = agentStatus();
@@ -158,7 +173,11 @@ function createPanel(first: DebugsyPanelProps): MountedPanel {
       if (owners.delete(owner) && owners.size === 0) takeDown();
     },
     abandon(owner) {
-      if (owners.has(owner)) abandoned.add(owner);
+      if (!owners.has(owner)) return;
+      abandoned.add(owner);
+      // Nobody is left to answer: from here on the panel holds its mode itself, without the app's own actions
+      props = { ...props, mode: undefined, onModeChange: undefined, onThemeChange: undefined, extraActions: undefined };
+      model.follow(props);
     },
   };
   page()[PANEL] = panel;

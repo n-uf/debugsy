@@ -55,11 +55,15 @@ export function plainOf(value: DebugValue, depth = 6): unknown {
   }
 }
 
-const plainChange = ({ key, verdict, from, to }: ChangeRecord): object => ({
+/** One node of a value as JSON, all of it. `path`: the names it is under; a secret one hides everything below it. */
+export const nodeText = (value: DebugValue, path: readonly string[]): string =>
+  JSON.stringify(path.some((name) => isSecretKey(name, config())) ? "‹redacted›" : plainOf(value, Infinity), null, 2);
+
+const plainChange = ({ key, verdict, from, to }: ChangeRecord, depth = 3): object => ({
   key: clean(key),
   verdict,
-  ...(from !== undefined && { from: isSecretKey(key, config()) ? "‹redacted›" : plainOf(from, 3) }),
-  ...(to !== undefined && { to: isSecretKey(key, config()) ? "‹redacted›" : plainOf(to, 3) }),
+  ...(from !== undefined && { from: isSecretKey(key, config()) ? "‹redacted›" : plainOf(from, depth) }),
+  ...(to !== undefined && { to: isSecretKey(key, config()) ? "‹redacted›" : plainOf(to, depth) }),
 });
 
 /** The fields that hold snapshots; the others are debugsy's own words, numbers and texts */
@@ -67,13 +71,14 @@ const VALUES = new Set(["data", "cause", "result"]);
 /** Ids and points: a secret by its shape goes, but `auth:token` is only a name */
 const NAMES = /^(point|kind|level|status|phase|source)$|Id$/;
 
-export function plainEvent(event: DebugEvent): Record<string, unknown> {
+/** Without a `depth`, one that keeps a line readable */
+export function plainEvent(event: DebugEvent, depth?: number): Record<string, unknown> {
   const plain: Record<string, unknown> = {};
   for (const [key, value] of Object.entries(event) as [string, unknown][]) {
     if (key === "ts") plain.time = new Date(event.ts).toISOString();
-    else if (VALUES.has(key)) plain[key] = plainOf(value as DebugValue);
-    else if (key === "annotations") plain[key] = (value as DebugValue[]).map((note) => plainOf(note));
-    else if (key === "changes") plain[key] = (value as ChangeRecord[]).map(plainChange);
+    else if (VALUES.has(key)) plain[key] = plainOf(value as DebugValue, depth);
+    else if (key === "annotations") plain[key] = (value as DebugValue[]).map((note) => plainOf(note, depth));
+    else if (key === "changes") plain[key] = (value as ChangeRecord[]).map((change) => plainChange(change, depth));
     else if (typeof value === "string") plain[key] = NAMES.test(key) ? redactText(value, config(), true) : clean(value);
     else if (key === "tags") plain[key] = (value as string[]).map(clean);
     else if (key === "breadcrumbs") plain[key] = (value as ErrorGroup["breadcrumbs"]).map(plainCrumb);
@@ -87,10 +92,10 @@ const plainCrumb = ({ ts, type, target }: ErrorGroup["breadcrumbs"][number]): st
 
 export type CopyFormat = "ndjson" | "json";
 
-export const eventsText = (events: readonly DebugEvent[], format: CopyFormat): string =>
+export const eventsText = (events: readonly DebugEvent[], format: CopyFormat, depth?: number): string =>
   format === "json"
-    ? JSON.stringify(events.map(plainEvent), null, 2)
-    : events.map((event) => JSON.stringify(plainEvent(event))).join("\n");
+    ? JSON.stringify(events.map((event) => plainEvent(event, depth)), null, 2)
+    : events.map((event) => JSON.stringify(plainEvent(event, depth))).join("\n");
 
 // =============================================================================
 // Packets for an agent: Markdown a person can read too
@@ -133,7 +138,7 @@ export const renderPacket = (group: RenderGroup): string =>
     `- commits: ${group.commits}, values recreated equal: ${group.avoidable}, warnings: ${group.alerts}`,
     ...(group.worst ? [`- slow commits: ${group.slow}, worst ${group.worst.actualMs.toFixed(1)} ms (${group.worst.baseMs.toFixed(1)} ms without memoisation)`] : []),
     `- last (seq ${group.lastSeq}): ${oneLine(group.lastMessage)}`,
-    ...(group.changes.length ? json("Last changes", group.changes.map(plainChange)) : []),
+    ...(group.changes.length ? json("Last changes", group.changes.map((change) => plainChange(change))) : []),
   ].join("\n");
 
 export const inspectionPacket = (element: string, found: FiberInspection | null): string =>
@@ -173,7 +178,13 @@ export function downloadTrace(trace: string): string {
   const link = document.createElement("a");
   link.href = url;
   link.download = name;
-  link.click();
-  setTimeout(() => URL.revokeObjectURL(url), 10_000);
+  // Some browsers follow a link only while it is in the page
+  try {
+    document.body.append(link);
+    link.click();
+  } finally {
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 10_000);
+  }
   return name;
 }

@@ -56,12 +56,13 @@ export const auth = defineModule("auth", {
 auth.session.warn("expired", { ttlSeconds: 0 }, { tags: ["sso"] });
 ```
 
-Press **Alt+Shift+D** (⌥⇧D on a Mac) to open or close the panel.
+Press **Alt+Shift+D** (⌥⇧D on a Mac) for the panel's tray, and once more for the
+full log above it.
 
 The points of your own modules start switched off, and log nothing until one of
 these turns them on:
 
-- a click on the point's light in the panel;
+- a click on the module in the panel's tray, then on the point;
 - `?debug=auth:session` in the address, or `?debug=auth:*`, or several with
   commas (development and test only);
 - `dsy.enable("auth:*")` in code;
@@ -78,8 +79,8 @@ What you switch in the panel or by `dsy` is remembered in localStorage
 | Entry | What's in it |
 | --- | --- |
 | `@n-uf/debugsy` | The core: `defineModule`, `dsy`, `createDebugsy`, `configureDebugsy`, `addCollector`, `attachStore`, `exportTrace`, `parseTrace`, `snapshotValue`, `redactString`, `computeChangeVerdict`, `exposeConsole`. No React, safe on a server |
-| `/react` | `useWhyRendered`, `useRenderTracker`, `useDebugsy`, `<DebugsyProfiler>`, `createReactErrorHandlers`, `captureBoundaryError`, `captureReactWarnings`, `highlightRenders`, `inspectFiberComponent`, `discoverReactRoots`, `installEarlyReactHook` |
-| `/collectors` | `breadcrumbsCollector`, `longTasksCollector`, `resourceTimingCollector`, `wrapFetch`, `zustandAdapter`, `tanStackQueryAdapter` |
+| `/react` | `useWhyRendered`, `useRenderTracker`, `useDebugsy`, `<DebugsyProfiler>`, `createReactErrorHandlers`, `captureBoundaryError`, `captureReactWarnings`, `highlightRenders`, `isHighlightOn`, `subscribeHighlight`, `inspectFiberComponent`, `discoverReactRoots`, `installEarlyReactHook`, `configureDeps`, `getDepsControl`, `resetDepsControl`, `subscribeDepsControl`, `explainRender`, `diffDebugValues`, `analyzeChangeDelta` |
+| `/collectors` | `breadcrumbsCollector`, `longTasksCollector`, `resourceTimingCollector`, `wrapFetch`, `zustandAdapter`, `tanStackQueryAdapter`, `captureHealthSnapshot`, `installDebugsyCli`, `createDebugsyCli` |
 | `/panel` | `<DebugsyPanel />` and `mountDebugsyPanel()`, development only |
 | `/panel/live` | The same two, in every build |
 | `/agent` | `enableAgent`, `disableAgent`, `getAgentKernel`, development and test only |
@@ -171,8 +172,10 @@ context beside the props to have them named.
 - **`useRenderTracker` options**: more than `maxRendersInWindow` (20) commits or
   `maxMountsInWindow` (4) mounts within `windowMs` (1000) log a warning and call
   `onExcessive(report)`. With `highlight: true`, the element that has
-  `highlightRef` flashes an outline at each commit. `highlightRenders(false)`
-  turns every flash off.
+  `highlightRef` flashes an outline at each commit. Its label counts the commits
+  and, with `useWhyRendered` under the same name, says what changed:
+  `Card ×7 · items (same value), onClick`. `highlightRenders(false)` turns every
+  flash off, also after a reload.
 - **`<DebugsyProfiler id="Table">`** logs how long React took to render what's
   inside it, in `perf:profiler`.
 - **`inspectFiberComponent(target)`** takes a component's name, a DOM element or
@@ -180,6 +183,41 @@ context beside the props to have them named.
 
 None of these stops a render, and in a production build none of them does
 anything. `<DebugsyProfiler>` is then just its children.
+
+### Less noise
+
+`configureDeps` sets what `useWhyRendered` logs, until the page reloads:
+
+```ts
+import { configureDeps } from "@n-uf/debugsy/react";
+
+configureDeps({ level: "quiet", filter: "loop-risks", excludedComponents: ["Clock"] });
+```
+
+- **`level`**: `silent`, `quiet` (warnings, and values that keep changing once the
+  page has started up), `normal` (the default) or `verbose` (each commit on its
+  own line).
+- **`filter`**: `all`, `functions-only`, `objects-only`, `unstable-only` (values
+  that keep changing) or `loop-risks` (those, and what was only made anew).
+- **`allowedComponents`, `excludedComponents`**: by the name given to the hook.
+
+Each change in the log has its `count`, whether it's `frequent`, and its `phase`.
+A value is frequent when three changes in a row came quickly after one another;
+`thresholds` has the limits by type and phase. The phase is `init` until no
+tracked component has mounted or changed for `initPhaseMs` (5000), and `runtime`
+from then on.
+
+### Reading a change
+
+These three work on events from the log, redacted already:
+
+- `explainRender(event)` puts a render event in a sentence: `Card rendered with 1
+  passed value changed: items (new array, equal by value). Avoidable unless own
+  state or context changed: every changed value is equal by value.`
+- `diffDebugValues(change.from, change.to)` lists the entries that differ, one
+  level deep, with a `summary` such as `+2 -1 ~3`.
+- `analyzeChangeDelta(change)` gives a short `delta` (`+3 keys`, `fn recreated`)
+  and an `impact`: `low`, `medium` or `high`.
 
 ## Errors and warnings
 
@@ -215,6 +253,23 @@ attachStore(zustandAdapter(useCart, { name: "cart" })); // logs which fields cha
 export const loggedFetch = wrapFetch(fetch); // the global one stays as it is
 ```
 
+## In the console
+
+```ts
+import { installDebugsyCli } from "@n-uf/debugsy/collectors";
+import { configureDeps, getDepsControl } from "@n-uf/debugsy/react";
+
+installDebugsyCli(undefined, { deps: { configureDeps, getDepsControl } });
+```
+
+Then `debugsy.help()` lists the commands: `debugsy.status.summary()`,
+`debugsy.deps.quiet()`, `debugsy.health()`, `debugsy.stop()` and more, next to the
+methods of `dsy`. Without the first argument they go on `window` in development
+and test only; name it and they are there in production too.
+
+`captureHealthSnapshot()` returns memory, viewport, DOM size and the state of the
+log as plain JSON, and logs it in `system:health`.
+
 ## The panel
 
 - **Isolated.** It lives in a shadow root and a React root of its own, inside
@@ -228,35 +283,77 @@ export const loggedFetch = wrapFetch(fetch); // the global one stays as it is
   `/panel` resolves to a small module that loads the client panel in development
   and renders nothing in production.
 
-**Views**: Stream (the log, as a list or a timeline), Renders (by component) and
-Errors (each different one once). Every group has a *Copy for Agent* button.
+It sits along the bottom edge in one of three modes:
 
-**Keys**: Alt+Shift+D opens and closes it. With the focus in the panel, `/` goes
-to the filter and Esc closes the innermost thing that's open. Alt+click on a
-light leaves only that point on.
+| Mode | Shows |
+| --- | --- |
+| `none` | nothing, or an agent's light with *Kill* while an agent may look |
+| `tray` | the points of your modules, the dependency words, and the two newest lines |
+| `full` | the log above the tray, with a column of actions and a bar or a sidebar |
+
+**Views**: Stream (the log with the newest line at the top, as a list or a
+timeline), Renders (by component) and Errors (each different one once). Every
+group has a *Copy for Agent* button. A changed value opens to what in it differs,
+and says how much that matters. *Help* tells what the control you last used does
+and what it is doing now.
+
+**Layout**: `Top` (the default) keeps the views and the filter in a bar above the
+log, with the settings behind *Settings*; `Side` keeps views, filters and settings
+in a sidebar. Switch with *Side* or *Top*, or under *Theme*.
+
+**Keys**: Alt+Shift+D steps through none, tray, full, tray. With the focus in the
+panel, `/` goes to the find field, Cmd/Ctrl+A selects the rows, `c` copies one, and
+Esc clears the field, then closes the innermost thing that's open.
+
+**Points**: a click on a module switches all its points, holding it down (or ↑ or ↓
+on it) opens them, and Alt+click leaves only that one on. They open as a capsule
+beside the other modules, a popover above the module or a strip across the panel:
+choose under *Theme*.
 
 **Filter**: `point:auth:* level:warn,error kind:render tag:sso -tag:noise`, plus
-words, `"quoted words"` and `/patterns/`.
+words, `"quoted words"` and `/patterns/`. The *Tags* under *Filters* or in the
+sidebar, and those on a row, choose lines by all (`AND`) or any (`OR`) of them.
 
-**Buttons**: Pause, Mark, Clear, Copy, Export (the whole log as a
-`.debugsy.json` file) and, in development, an element picker that shows the
-component behind an element.
+**Holding the log still**: scroll away from the newest line and the view stays as
+it was while logging goes on; a notice says how much came since and takes you back.
+*Pause* does the same by hand. Filters go on working on what is held. *Clear*
+empties the log, and a second press drops what is held as well.
+
+**Copying**: *Copy* takes the newest 50 lines, then all of them. Hold a row down to
+copy that one, or a value's own *Copy* for just that value. *Depth* sets how deep
+the values go. *Brief* copies a summary for a coding agent, and *Trace* saves the
+whole log as a `.debugsy.json` file.
+
+**Dependencies**: *Deps* turns `perf:renders` on, the word beside it steps through
+`quiet`, `normal` and `verbose`, and *Adv* opens a strip with the filter, what was
+logged and the console commands.
+
+**Also**: *Mark* puts a line into the log and *Health* a snapshot of the page. In
+development *Pick* shows the component behind an element, and *Highlight* flashes
+what renders.
 
 | Prop | Default | |
 | --- | --- | --- |
-| `theme` | `"dark"` | `"dark"`, `"light"`, `"system"`, `"surface"`, `"paper"` or `"contrast"` |
-| `defaultVisible` | `false` | open from the start (`true` with `defaultDock="pill"`) |
-| `defaultDock` | `"bottom"` | `"bottom"`, `"right"`, or `"pill"`, folded to its status light |
+| `defaultMode` | `"none"` | the mode it starts in: `"none"`, `"tray"` or `"full"` |
+| `mode`, `onModeChange` | | set `mode` to hold it yourself; the panel then asks through `onModeChange` |
+| `theme`, `onThemeChange` | `"dark"` | `"dark"`, `"light"`, `"system"`, `"surface"`, `"paper"` or `"contrast"` |
+| `defaultHeight` | `400` | the log's height in px |
+| `defaultModuleNav` | `"capsule"` | how a module's points open: `"capsule"`, `"popover"` or `"strip"` |
+| `defaultLayout` | `"top"` | `"top"` or `"side"`. In development the reader's own choice of these two is kept, unless `persistKey` is `false` |
+| `closeOnClickOutside` | `false` | a press on the page closes the full panel |
+| `extraActions` | | words of your own in the tray: `[{ id, label, title?, active?, tone?, onClick }]` |
 | `shortcut` | Alt+Shift+D | `{ code: "KeyD", alt: true, shift: true }`, or `false` for none |
+| `defaultVisible`, `defaultDock` | `false`, `"bottom"` | short for `defaultMode="full"`, or `"tray"` with `defaultDock="pill"`; `defaultDock="pill"` alone starts in the tray too, unless `defaultVisible={false}` |
 | `captureReactWarnings` | `true` | see above |
 | `stayInteractiveOverModals` | `true` | |
 | `cspNonce` | | for your `style-src`, in browsers without constructable stylesheets |
 | `enableAgent` | `false` | reconnects agent tools your app has already set up; it doesn't load them |
 
 To change a colour, set its `--dbg-*` property on the page, for example
-`:root { --dbg-accent: #0a6478; }`. While the panel is open at the bottom, its
+`:root { --dbg-accent: #0a6478; }`. While the panel or its tray is open, its
 height is in `--debugsy-panel-h` on the `<html>` element, so a page can make room
-with `padding-bottom: var(--debugsy-panel-h, 0px)`.
+with `padding-bottom: var(--debugsy-panel-h, 0px)`. `data-dock` on `<debugsy-host>`
+is `bottom`, `tray` or `hidden`.
 
 Without JSX, `mountDebugsyPanel(props)` mounts it and returns the call that takes
 it down.
@@ -353,7 +450,7 @@ Bytes your production bundle gets, minified and gzipped without React, as
 | `/panel` | about 80 bytes |
 | `/panel` from a Server Component | about 62 bytes |
 | `/agent` | about 94 bytes |
-| `/panel/live` | about 26 KB |
+| `/panel/live` | about 46 KB |
 
 To leave out the core too, let a plugin put `/noop` in its place in production
 builds. Your own code still runs: `trace` calls its function, and a wrapped
@@ -422,7 +519,8 @@ a rewrite, and no v1 log, setting or point name carries over.
 | `useWhyDidYouUpdate`, which returned change counts | `useWhyRendered` from `/react`. It returns `void`; use `onChurn` to react to it |
 | `useRenderTracker` with `renderThreshold`, `onExcessiveRenders` | From `/react`, with `maxRendersInWindow`, `onExcessive` |
 | `@n-uf/debugsy/core` | Removed: the package root is the core, and the hooks are in `/react` |
-| `captureHealthSnapshot()` | `dsy.getSnapshot()` for the log and settings, `exportTrace()` for a file |
+| `captureHealthSnapshot()` | The same name from `/collectors`, with other fields. `dsy.getSnapshot()` for the log and settings, `exportTrace()` for a file |
+| `debugsy.deps`, `debugsy.status` in the console | After `installDebugsyCli()` from `/collectors`. `emergency.activate()` is `stop()` |
 | The `UnifiedSurfaceDebug` type | `DebugsyGlobal`, the type of `dsy` |
 | `registerModule` and bare point names, `"session"` | `defineModule`, and `module:point`, `"auth:session"` |
 | `dsy.warn("session", …)`, `getDebugsy()` | `auth.session.warn(…)`, or `dsy.log("auth:session", "warn", …)` |

@@ -84,6 +84,12 @@ export interface ChangeRecord {
   readonly verdict: ChangeVerdict;
   readonly from?: DebugValue;
   readonly to?: DebugValue;
+  /** Changes of this value in one instance so far, where `useWhyRendered` counted them */
+  readonly count?: number;
+  /** It keeps changing, by the thresholds of `configureDeps` */
+  readonly frequent?: boolean;
+  /** Whether the page was still starting up */
+  readonly phase?: "init" | "runtime";
 }
 
 // =============================================================================

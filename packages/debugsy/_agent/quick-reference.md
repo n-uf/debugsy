@@ -8,11 +8,14 @@ import {
   dsy, exportTrace, exposeConsole, parseTrace, redactString, snapshotValue,
 } from "@n-uf/debugsy";
 import {
-  captureBoundaryError, captureReactWarnings, createReactErrorHandlers, DebugsyProfiler, discoverReactRoots,
-  highlightRenders, inspectFiberComponent, installEarlyReactHook, useDebugsy, useRenderTracker, useWhyRendered,
+  analyzeChangeDelta, captureBoundaryError, captureReactWarnings, configureDeps, createReactErrorHandlers,
+  DebugsyProfiler, diffDebugValues, discoverReactRoots, explainRender, getDepsControl, highlightRenders,
+  inspectFiberComponent, installEarlyReactHook, isHighlightOn, resetDepsControl, subscribeDepsControl,
+  subscribeHighlight, useDebugsy, useRenderTracker, useWhyRendered,
 } from "@n-uf/debugsy/react";
 import {
-  breadcrumbsCollector, longTasksCollector, resourceTimingCollector, tanStackQueryAdapter, wrapFetch, zustandAdapter,
+  breadcrumbsCollector, captureHealthSnapshot, createDebugsyCli, installDebugsyCli, longTasksCollector,
+  resourceTimingCollector, tanStackQueryAdapter, wrapFetch, zustandAdapter,
 } from "@n-uf/debugsy/collectors";
 import { DebugsyPanel, mountDebugsyPanel } from "@n-uf/debugsy/panel"; // or /panel/live, in every build
 import { disableAgent, enableAgent, getAgentKernel } from "@n-uf/debugsy/agent";
@@ -89,7 +92,16 @@ const { highlightRef } = useRenderTracker("Card", {
 });
 <DebugsyProfiler id="Table">…</DebugsyProfiler>
 inspectFiberComponent("Card"); // { name, key, parents, props, hooks, contexts } or null
+
+configureDeps({ level: "normal", filter: "all", allowedComponents: null, excludedComponents: [], initPhaseMs: 5000 });
+explainRender(event); // a sentence for a render event
+diffDebugValues(change.from, change.to); // { entries, summary: "+2 -1 ~3", truncated, unknown, hidden? }
+analyzeChangeDelta(change); // { kind, delta: "+3 keys", sizeDelta?, complexityDelta?, impact }
 ```
+
+Levels: `silent`, `quiet`, `normal`, `verbose`. Filters: `all`, `functions-only`,
+`objects-only`, `unstable-only`, `loop-risks`. An event from which they left changes
+out has the tag `filtered`: don't call such a render avoidable.
 
 The numbers are the defaults. `useWhyRendered` returns `void`.
 
@@ -100,15 +112,43 @@ Verdicts: `value-changed`, `fn-recreated`, `equal-recreated`, `type-changed`,
 
 | Key | Does |
 | --- | --- |
-| Alt+Shift+D | opens and closes it |
-| `/` | goes to the filter, with the focus in the panel |
-| Esc | closes the innermost open thing, with the focus in the panel |
-| Alt+click on a light | leaves only that point on; again puts the others back |
+| Alt+Shift+D | steps through none, tray, full, tray |
+| `/` | goes to the find field, with the focus in the panel |
+| Esc | clears the find field, then closes the innermost open thing, with the focus in the panel |
+| Cmd/Ctrl+A | selects the rows |
+| `c` on a row, or holding it down | copies it |
+| Alt+click on a module or a point | leaves only that on; again puts the others back |
+| Click on a module | switches all its points |
+| Holding a module down, or ↑ ↓ on it | opens and closes its points |
 
 Filter: `point:auth:*  level:warn,error  kind:render  tag:sso  trace:1a2b  -tag:noise  words  "two words"  /pattern/`
 
-Props: `theme`, `defaultVisible`, `defaultDock`, `shortcut`, `cspNonce`,
-`stayInteractiveOverModals`, `captureReactWarnings`, `enableAgent`.
+```tsx
+<DebugsyPanel
+  defaultMode="tray" // "none" (default), "tray" or "full"; or hold it with mode and onModeChange
+  defaultHeight={400}
+  closeOnClickOutside={false}
+  extraActions={[{ id: "query", label: "Query", title: "Toggle the query devtools", active: open, tone: "led", onClick: toggle }]}
+/>
+```
+
+More props: `theme`, `onThemeChange`, `defaultModuleNav` (`capsule`, `popover`,
+`strip`), `defaultLayout` (`top`, `side`), `shortcut`, `cspNonce`,
+`stayInteractiveOverModals`, `captureReactWarnings`, `enableAgent`. `defaultVisible`
+is short for `defaultMode="full"`, or `"tray"` with `defaultDock="pill"`.
+
+| Word | Does |
+| --- | --- |
+| Depth | how deep a copy goes: `str`, `1`, `3`, `5`, `10` or `all` |
+| Copy | the newest 50 lines, then all of them |
+| Brief, Trace | a summary for a coding agent; the whole log as a `.debugsy.json` file |
+| Pause, Resume | holds the view still, as scrolling away from the newest line does |
+| Mark, Health | a line to find your place by; a snapshot of the page, its counts in the line |
+| Help | what the last used control does, and what it is doing now |
+| Pick, Highlight | the component behind an element; a flash at each render. In development and test |
+| Clear | the log; with a held view, a second press drops that too |
+| Tags | `Clr`/`All`, `AND`/`OR`, `Rst`, and a tag on a row |
+| Deps, Adv | `perf:renders`, its level, its filter, what it logged and the console commands |
 
 ## Agent tools (DebugsyRPC v2)
 
