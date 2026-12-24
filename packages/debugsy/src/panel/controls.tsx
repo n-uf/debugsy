@@ -1,65 +1,189 @@
-import type { ReactElement, ReactNode } from "react";
+/** kavun's controls: lamps, engraved words, meters and notices. Commands are words, so each reads as what it does. */
+import { type MouseEvent, type ReactElement, type ReactNode, type Ref, useEffect, useRef } from "react";
+import { useModel } from "./hooks";
+
+/** off: unlit. on: lit. partial: half lit, some of a group on. busy: pulsing. warn: amber. error: red. alert: caution. */
+export type LampState = "off" | "on" | "partial" | "busy" | "warn" | "error" | "alert";
+
+export const Lamp = ({ state }: { readonly state: LampState }): ReactElement => (
+  <span className="dbg-lamp" data-state={state} aria-hidden="true" />
+);
+
+/** A row of tiny LEDs: a level */
+export const Segments = ({ lit }: { readonly lit: readonly boolean[] }): ReactElement => (
+  <span className="dbg-segs" aria-hidden="true">
+    {lit.map((on, i) => (
+      <i key={i} data-on={on || undefined} />
+    ))}
+  </span>
+);
+
+interface MeterProps {
+  /** 0 to 100 */
+  readonly value: number;
+  readonly label: string;
+  readonly tone?: string;
+}
+
+/** A glowing bar, 3px high */
+export const Meter = ({ value, label, tone }: MeterProps): ReactElement => (
+  <span className="dbg-meter" data-tone={tone} role="progressbar" aria-label={label} aria-valuemin={0} aria-valuemax={100} aria-valuenow={value}>
+    <i style={{ width: `${value}%` }} />
+  </span>
+);
+
+/** Hairline between groups of words */
+export const WordDivider = (): ReactElement => <span className="dbg-divider" aria-hidden="true" />;
+
+interface WordProps {
+  readonly children: ReactNode;
+  onClick(event: MouseEvent<HTMLButtonElement>): void;
+  /** Current choice: brighter, with an LED mark (or an outline with `pill`) */
+  readonly active?: boolean;
+  /** Shows the active state as a caution-pink outline */
+  readonly pill?: boolean;
+  readonly tone?: "led" | "caution" | "warn";
+  readonly size?: "sm";
+  /** Fills its cell, in a grid or a column */
+  readonly block?: boolean;
+  readonly align?: "center";
+  readonly disabled?: boolean;
+  /** Its label changes: the length of the longest one, which it is always as wide as */
+  readonly swaps?: number;
+  /** A status lamp before the word */
+  readonly lamp?: LampState;
+  /** A status lamp after the word, beside the mark */
+  readonly endLamp?: LampState;
+  /** LEDs before the word */
+  readonly segments?: readonly boolean[];
+  /** 0 to 100: an LED fill along the bottom edge */
+  readonly progress?: number;
+  readonly title?: string;
+  readonly label?: string;
+  readonly pressed?: boolean | "mixed";
+  readonly expanded?: boolean;
+  /** What it does, for the tray's readout while the pointer or the focus is on it */
+  readonly hint?: string;
+  readonly ref?: Ref<HTMLButtonElement>;
+  onPointerDown?(): void;
+  /** The press ended, or left the word */
+  onPointerEnd?(): void;
+}
+
+/** A button of the panel. Its size never depends on its state. */
+export function Word(props: WordProps): ReactElement {
+  const { children, onClick, active, pill, tone, size, block, align, disabled, swaps, lamp, endLamp, segments, progress, title, label } = props;
+  const { hint, pressed, expanded, ref, onPointerDown, onPointerEnd } = props;
+  const { hover } = useModel();
+  const hinting = useRef(false);
+  const tell = (on: boolean): void => {
+    if (!hint || hinting.current === on) return;
+    hinting.current = on;
+    hover(on ? hint : null);
+  };
+  // The hint may change under a resting pointer, and a word that is disabled hears of no leaving
+  useEffect(() => {
+    if (!hinting.current) return;
+    hinting.current = !!hint && !disabled;
+    hover(hinting.current ? hint! : null);
+  }, [hint, disabled, hover]);
+  // A word taken away under the pointer hears of no leaving
+  useEffect(
+    () => () => {
+      if (hinting.current) hover(null);
+      hinting.current = false;
+    },
+    [hover],
+  );
+  return (
+    <button
+      ref={ref}
+      type="button"
+      className="dbg-word"
+      data-active={active || undefined}
+      data-pill={pill || undefined}
+      data-tone={tone}
+      data-size={size}
+      data-block={block || undefined}
+      data-align={align}
+      disabled={disabled}
+      title={title}
+      aria-label={label}
+      aria-pressed={pressed}
+      aria-expanded={expanded}
+      onClick={(event) => {
+        // What it did is told next, in the same place
+        tell(false);
+        onClick(event);
+      }}
+      onPointerDown={onPointerDown}
+      onPointerUp={onPointerEnd}
+      onPointerCancel={onPointerEnd}
+      onPointerLeave={onPointerEnd}
+      onMouseEnter={() => tell(true)}
+      onMouseLeave={() => tell(false)}
+      onFocus={() => tell(true)}
+      onBlur={() => tell(false)}
+    >
+      {lamp ? <Lamp state={lamp} /> : null}
+      {segments ? <Segments lit={segments} /> : null}
+      <span className="dbg-word-label" style={swaps ? { minWidth: `${(swaps * 1.1).toFixed(1)}ch` } : undefined}>
+        {children}
+      </span>
+      {endLamp ? <Lamp state={endLamp} /> : null}
+      {active && !pill && !lamp ? <span className="dbg-mark" aria-hidden="true" /> : null}
+      {progress === undefined ? null : <span className="dbg-fill" style={{ width: `${progress}%` }} aria-hidden="true" />}
+    </button>
+  );
+}
+
+interface NoticeProps {
+  readonly children: ReactNode;
+  readonly tone: "info" | "warn" | "caution";
+  /** Makes the whole line a button; not together with `actions` */
+  onClick?(): void;
+  /** Words at the end of the line */
+  readonly actions?: ReactNode;
+  readonly className?: string;
+}
+
+/** One line with a stripe in its tone at the left edge */
+export function Notice({ children, tone, onClick, actions, className }: NoticeProps): ReactElement {
+  const name = `dbg-notice${className ? ` ${className}` : ""}`;
+  const body = <span className="dbg-notice-body">{children}</span>;
+  return onClick ? (
+    <button type="button" className={name} data-tone={tone} onClick={onClick}>
+      {body}
+    </button>
+  ) : (
+    <div className={name} data-tone={tone}>
+      {body}
+      {actions ? <span className="dbg-notice-actions">{actions}</span> : null}
+    </div>
+  );
+}
 
 interface KeyProps {
   readonly children: ReactNode;
   /** Its name, where the content is a sign */
   readonly label?: string;
   readonly title?: string;
-  readonly pressed?: boolean;
-  readonly expanded?: boolean;
   readonly disabled?: boolean;
   readonly className?: string;
   onClick(): void;
 }
 
-/** A button of the panel. Its size never depends on its state. */
-export function Key({ children, label, title, pressed, expanded, disabled, className = "", onClick }: KeyProps): ReactElement {
+/** A framed button, for the drawer and the views */
+export function Key({ children, label, title, disabled, className = "", onClick }: KeyProps): ReactElement {
   return (
-    <button
-      type="button"
-      className={`dbg-key ${className}`}
-      aria-label={label}
-      title={title ?? label}
-      aria-pressed={pressed}
-      aria-expanded={expanded}
-      disabled={disabled}
-      onClick={onClick}
-    >
+    <button type="button" className={`dbg-key ${className}`} aria-label={label} title={title ?? label} disabled={disabled} onClick={onClick}>
       {children}
     </button>
   );
 }
 
-interface SegmentedProps<T extends string> {
-  readonly label: string;
-  readonly options: readonly (readonly [value: T, text: ReactNode])[];
-  readonly value: T;
-  onChange(value: T): void;
-}
-
-export function Segmented<T extends string>({ label, options, value, onChange }: SegmentedProps<T>): ReactElement {
-  return (
-    <div className="dbg-segmented" role="group" aria-label={label}>
-      {options.map(([option, text]) => (
-        <Key key={option} pressed={option === value} onClick={() => onChange(option)}>
-          {text}
-        </Key>
-      ))}
-    </div>
-  );
-}
-
-const ICONS = {
-  pick: "M8 1v4M8 11v4M1 8h4M11 8h4M8 7.5v1",
-  settings: "M2 4h7M13 4h1M2 12h1M7 12h7M11 2.5v3M5 10.5v3",
-  fold: "M3 12h10",
-  close: "M4 4l8 8M12 4l-8 8",
-};
-
-export function Icon({ name }: { readonly name: keyof typeof ICONS }): ReactElement {
-  return (
-    <svg className="dbg-icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false">
-      <path d={ICONS[name]} />
-    </svg>
-  );
-}
+export const CloseIcon = (): ReactElement => (
+  <svg className="dbg-icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false">
+    <path d="M4 4l8 8M12 4l-8 8" />
+  </svg>
+);

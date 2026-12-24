@@ -1,6 +1,6 @@
 import { type ReactElement, useEffect, useState } from "react";
 import { type AgentStatus, agentIsIn, killAgent, pairAgent, reconnectAgent } from "./agent-view";
-import { Icon, Key } from "./controls";
+import { CloseIcon, Key } from "./controls";
 import { inspectionPacket } from "./copy";
 import { useModel } from "./hooks";
 import type { PickedElement } from "./picker";
@@ -38,7 +38,7 @@ export function KillKey({ agent }: { readonly agent: AgentStatus }): ReactElemen
       onClick={() => {
         killAgent();
         model.refresh();
-        model.note("Agents are locked out of this tab");
+        model.note("Agents are locked out of this tab", { tone: "caution" });
       }}
     >
       Kill
@@ -198,7 +198,7 @@ export function Drawer({ content, leaving, agent, picked }: DrawerProps): ReactE
       <header className="dbg-drawer-head">
         <h2 className="dbg-label">{title}</h2>
         <Key label="Close the drawer" className="dbg-square" onClick={() => model.set({ drawer: null })}>
-          <Icon name="close" />
+          <CloseIcon />
         </Key>
       </header>
       <div className="dbg-drawer-body">

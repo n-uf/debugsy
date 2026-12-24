@@ -1,5 +1,9 @@
 export type DebugsyTheme = "dark" | "light" | "system" | "surface" | "paper" | "contrast";
-/** `pill` is the panel folded to its status light */
+
+/** `full`: the log, its rail, its sidebar and the tray. `tray`: the tray alone. `none`: nothing. */
+export type DebugsyPanelMode = "full" | "tray" | "none";
+
+/** Where the panel starts, before `defaultMode`: `pill` is its tray, the others are the full panel along the bottom */
 export type DebugsyDock = "bottom" | "right" | "pill";
 
 /** A key by its place on the keyboard (`KeyD`) and exactly these modifiers */
@@ -11,14 +15,37 @@ export interface ShortcutSpec {
   readonly meta?: boolean;
 }
 
+/** A word of the app's own in the tray, such as one that opens another devtool */
+export interface DebugsyExtraAction {
+  /** Unique among them */
+  readonly id: string;
+  readonly label: string;
+  /** What it does, for the tray's readout */
+  readonly title?: string;
+  /** Set, it is a switch, and lit when it's on */
+  readonly active?: boolean;
+  readonly tone?: "led" | "warn" | "caution";
+  onClick(): void;
+}
+
 export interface DebugsyPanelProps {
-  /** Default `dark` */
+  /** Set, it is the mode: the panel asks for another through `onModeChange` and waits for this to change */
+  readonly mode?: DebugsyPanelMode;
+  /** The mode it starts in, when `mode` isn't given. Default `none`. An agent's light shows either way. */
+  readonly defaultMode?: DebugsyPanelMode;
+  /** Called with the mode the reader asks for, by a key or a word of the panel */
+  readonly onModeChange?: (mode: DebugsyPanelMode) => void;
+  /** Default `dark`. The reader can choose another in the sidebar; a new value here wins over that. */
   readonly theme?: DebugsyTheme;
-  /** Default false, or true with `defaultDock="pill"`. An agent's status light shows either way. */
-  readonly defaultVisible?: boolean;
-  /** Default `bottom` */
-  readonly defaultDock?: DebugsyDock;
-  /** Default Alt+Shift+D */
+  /** Called with the theme the reader chooses in the sidebar */
+  readonly onThemeChange?: (theme: DebugsyTheme) => void;
+  /** Height of the log in px, without the resize edge and the tray. Default 400 */
+  readonly defaultHeight?: number;
+  /** A press on the page closes the full panel. The reader can switch it in the sidebar. Default false */
+  readonly closeOnClickOutside?: boolean;
+  /** More words at the right end of the tray */
+  readonly extraActions?: readonly DebugsyExtraAction[];
+  /** Steps through the modes: none, tray, full, tray, … Default Alt+Shift+D */
   readonly shortcut?: ShortcutSpec | false;
   /** For the page's `style-src`, in a browser without constructable stylesheets */
   readonly cspNonce?: string;
@@ -31,4 +58,8 @@ export interface DebugsyPanelProps {
    * bring them. Never past a KILL. Default false
    */
   readonly enableAgent?: boolean;
+  /** Short for `defaultMode="full"`, or `"tray"` with `defaultDock="pill"`. Counts where neither mode prop is given. */
+  readonly defaultVisible?: boolean;
+  /** Only with `defaultVisible` */
+  readonly defaultDock?: DebugsyDock;
 }
