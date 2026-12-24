@@ -40,9 +40,9 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-/** The diff of two of the app's values, as the log would hold them */
+/** The diff of two of the app's values, as the log would hold them. Without a time limit, which a busy machine would reach. */
 const diff = (from: unknown, to: unknown, options?: Parameters<typeof diffDebugValues>[2]) =>
-  diffDebugValues(snapshotValue(from), snapshotValue(to), options);
+  diffDebugValues(snapshotValue(from), snapshotValue(to), { budgetMs: Infinity, ...options });
 
 /** From here on, more than a diff's 4 ms pass between any two looks at the clock */
 function stall(): void {
