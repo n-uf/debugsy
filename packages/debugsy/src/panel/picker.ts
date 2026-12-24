@@ -28,8 +28,29 @@ export interface PickerActions {
   onPick(element: Element): void;
 }
 
-/** Everything a press sets off before its click, which the app shouldn't see either */
-const SWALLOWED = ["pointerdown", "pointerup", "mousedown", "mouseup", "touchstart", "touchend"] as const;
+/** Everything a mouse press sets off before its click, which the app shouldn't see either */
+const SWALLOWED = ["pointerdown", "pointerup", "mousedown", "mouseup"] as const;
+
+/** A finger that moved further than this scrolls */
+const TAP_SLOP_PX = 8;
+/** Long enough for the click a browser may still make of a tap */
+const LATE_CLICK_MS = 500;
+
+/** Keeps from the app the click that follows a tap, where the browser makes one all the same */
+function swallowLateClick(element: Element): void {
+  const stop = (): void => {
+    clearTimeout(timer);
+    window.removeEventListener("click", swallow, true);
+  };
+  const swallow = (event: Event): void => {
+    if (!event.composedPath().includes(element)) return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    stop();
+  };
+  const timer = setTimeout(stop, LATE_CLICK_MS);
+  window.addEventListener("click", swallow, true);
+}
 
 /** Returns the call that turns it off */
 export function startPicker({ host, shadow, onPick }: PickerActions): () => void {
@@ -69,13 +90,47 @@ export function startPicker({ host, shadow, onPick }: PickerActions): () => void
     if (element) onPick(element);
   };
 
+  // A finger picks by a tap. Its `touchstart` is left alone, or the browser would neither scroll nor tap; the app
+  // still hears none of it.
+  let tap: { readonly element: Element; readonly x: number; readonly y: number } | null = null;
+  const movedTooFar = ({ changedTouches: [touch] }: TouchEvent): boolean =>
+    !!tap && !!touch && Math.hypot(touch.clientX - tap.x, touch.clientY - tap.y) > TAP_SLOP_PX;
+  const onTouchStart = (event: TouchEvent): void => {
+    const element = elementOf(event);
+    const [touch, second] = event.touches;
+    tap = element && touch && !second ? { element, x: touch.clientX, y: touch.clientY } : null;
+    if (element) event.stopImmediatePropagation();
+  };
+  const onTouchMove = (event: TouchEvent): void => {
+    if (movedTooFar(event)) tap = null;
+  };
+  const onTouchEnd = (event: TouchEvent): void => {
+    if (!elementOf(event)) return;
+    event.stopImmediatePropagation();
+    const picked = tap && !movedTooFar(event) && event.type === "touchend" ? tap.element : null;
+    tap = null;
+    if (!picked) return;
+    // No mouse events and no click come of this touch
+    if (event.cancelable) event.preventDefault();
+    swallowLateClick(picked);
+    onPick(picked);
+  };
+
   const options = { capture: true, passive: false };
   window.addEventListener("pointermove", onMove, options);
   window.addEventListener("click", onClick, options);
+  window.addEventListener("touchstart", onTouchStart, options);
+  window.addEventListener("touchmove", onTouchMove, options);
+  window.addEventListener("touchend", onTouchEnd, options);
+  window.addEventListener("touchcancel", onTouchEnd, options);
   for (const type of SWALLOWED) window.addEventListener(type, swallow, options);
   return () => {
     window.removeEventListener("pointermove", onMove, options);
     window.removeEventListener("click", onClick, options);
+    window.removeEventListener("touchstart", onTouchStart, options);
+    window.removeEventListener("touchmove", onTouchMove, options);
+    window.removeEventListener("touchend", onTouchEnd, options);
+    window.removeEventListener("touchcancel", onTouchEnd, options);
     for (const type of SWALLOWED) window.removeEventListener(type, swallow, options);
     outline.remove();
   };
