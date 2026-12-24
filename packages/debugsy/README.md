@@ -79,7 +79,7 @@ What you switch in the panel or by `dsy` is remembered in localStorage
 | Entry | What's in it |
 | --- | --- |
 | `@n-uf/debugsy` | The core: `defineModule`, `dsy`, `createDebugsy`, `configureDebugsy`, `addCollector`, `attachStore`, `exportTrace`, `parseTrace`, `snapshotValue`, `redactString`, `computeChangeVerdict`, `exposeConsole`. No React, safe on a server |
-| `/react` | `useWhyRendered`, `useRenderTracker`, `useEffectTracker`, `useDebugsy`, `<DebugsyProfiler>`, `createReactErrorHandlers`, `captureBoundaryError`, `captureReactWarnings`, `highlightRenders`, `isHighlightOn`, `subscribeHighlight`, `inspectFiberComponent`, `discoverReactRoots`, `installEarlyReactHook`, `configureDeps`, `getDepsControl`, `resetDepsControl`, `subscribeDepsControl`, `explainRender`, `diffDebugValues`, `analyzeChangeDelta` |
+| `/react` | `useWhyRendered`, `useRenderTracker`, `useEffectTracker`, `useDebugsy`, `<DebugsyProfiler>`, `createReactErrorHandlers`, `captureBoundaryError`, `captureReactWarnings`, `highlightRenders`, `isHighlightOn`, `subscribeHighlight`, `inspectFiberComponent`, `discoverReactRoots`, `installEarlyReactHook`, `configureDeps`, `getDepsControl`, `resetDepsControl`, `subscribeDepsControl`, `explainRender`, `diffDebugValues`, `analyzeChangeDelta`, `fanoutsIn` |
 | `/collectors` | `breadcrumbsCollector`, `longTasksCollector`, `resourceTimingCollector`, `wrapFetch`, `zustandAdapter`, `tanStackQueryAdapter`, `captureHealthSnapshot`, `installDebugsyCli`, `createDebugsyCli`, `hydrationCollector`, `createBatchSink` |
 | `/panel` | `<DebugsyPanel />` and `mountDebugsyPanel()`, development only |
 | `/panel/live` | The same two, in every build |
@@ -312,6 +312,14 @@ what the server and the client had in the data, which shows in development and
 test only. Unlike the other collectors it wraps `console.error` and
 `console.warn`, only while it is on: your call runs first, unchanged, and `stop()`
 puts the originals back. `onMismatch` hands you each one.
+
+It overlaps `<DebugsyPanel />` on purpose. The panel captures React's warnings and
+the page's uncaught errors by default, so while both are on, one mismatch can show
+twice: as the collector's line, tagged `hydration`, and as the panel's own
+(`system:react` for a printed warning, `system:errors` for a reported error). If
+you want hydration errors from the collector only, in `system:errors`, pass
+`<DebugsyPanel captureReactWarnings={false} />`; that turns off the rest of the
+panel's capture too.
 
 ## In the console
 

@@ -25,6 +25,7 @@ export {
 export { type EffectTrackerOptions, useEffectTracker } from "./src/react/effect-tracker";
 export { captureBoundaryError, createReactErrorHandlers, type ReactErrorHandlers } from "./src/react/errors";
 export { explainRender } from "./src/react/explain";
+export { type Fanout, fanoutsIn } from "./src/react/fanout";
 export {
   discoverReactRoots,
   type FiberInspection,

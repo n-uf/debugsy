@@ -8,6 +8,9 @@ import type { DebugEvent } from "../core/types";
 
 /** What a browser keeps sending after its page is gone: 64 KB, with room to spare */
 const KEEPALIVE_BYTES = 60_000;
+/** What a request carries is UTF-8, which a string's `length` doesn't count */
+const encoder = /* @__PURE__ */ new TextEncoder();
+const bytesOf = (event: DebugEvent | undefined): number => encoder.encode(JSON.stringify(event)).byteLength;
 
 export interface BatchSinkOptions {
   /** Delivers one batch. A throw or a rejection counts as a failure. Wins over `url` */
@@ -80,8 +83,8 @@ export function createBatchSink(options: BatchSinkOptions): BatchSink {
   const take = (): DebugEvent[] => {
     let count = 1;
     if (!send) {
-      let bytes = JSON.stringify(queue[0]).length + 2;
-      while (count < maxBatch && count < queue.length && (bytes += JSON.stringify(queue[count]).length + 1) <= KEEPALIVE_BYTES) count++;
+      let bytes = bytesOf(queue[0]) + 2;
+      while (count < maxBatch && count < queue.length && (bytes += bytesOf(queue[count]) + 1) <= KEEPALIVE_BYTES) count++;
     } else count = maxBatch;
     return queue.splice(0, count);
   };

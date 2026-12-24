@@ -99,7 +99,8 @@ function log(name: string, level: LogLevel, what: string, { mounts, reruns, clea
 function onRun(it: EffectInstance, name: string, deps: readonly unknown[] | undefined, options: EffectTrackerOptions): void {
   const { depNames, burstLimit = 10, burstWindowMs = 1000 } = options;
   const mounted = it.gone || it.mounts === 0;
-  const changes = mounted ? [] : changedDeps(it.deps ?? [], deps ?? [], depNames);
+  // Kept with the point off too, so that the next line compares with the last run and no older one
+  const prev = it.deps;
   it.deps = deps;
   it.gone = false;
   if (mounted) {
@@ -109,8 +110,9 @@ function onRun(it: EffectInstance, name: string, deps: readonly unknown[] | unde
   }
   it.reruns++;
   const burst = noteInWindow(it.times, now(), burstWindowMs, burstLimit);
-  // Counted either way; nothing is compared entry by entry for a line that isn't logged
+  // Counted either way; nothing is compared for a line that isn't logged
   if (!isEnabled(reactStore(), RENDERS)) return;
+  const changes = changedDeps(prev ?? [], deps ?? [], depNames);
   const what = describeChanges(changes);
   // Only remade references: the effect needn't have run
   const level = changes.length > 0 && changes.every(isRecreated) ? "info" : "debug";

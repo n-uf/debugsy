@@ -9,7 +9,7 @@ import {
 } from "@n-uf/debugsy";
 import {
   analyzeChangeDelta, captureBoundaryError, captureReactWarnings, configureDeps, createReactErrorHandlers,
-  DebugsyProfiler, diffDebugValues, discoverReactRoots, explainRender, getDepsControl, highlightRenders,
+  DebugsyProfiler, diffDebugValues, discoverReactRoots, explainRender, fanoutsIn, getDepsControl, highlightRenders,
   inspectFiberComponent, installEarlyReactHook, isHighlightOn, resetDepsControl, subscribeDepsControl,
   subscribeHighlight, useDebugsy, useEffectTracker, useRenderTracker, useWhyRendered,
 } from "@n-uf/debugsy/react";
@@ -113,7 +113,7 @@ Give it the effect's own list. Lines: `perf:renders`, kind `log`, tag `effect` (
 `recreated` where a dependency was only made anew); `warn` on a loop. Not commits.
 
 Fan-out: 3 or more components within 2 ms. The *Renders* view says so;
-`fanoutsIn(events)` in `src/agent/analysis.ts` is the same grouping.
+`fanoutsIn(events)` from `/react` is the same grouping.
 
 ## Collectors that are asked for
 

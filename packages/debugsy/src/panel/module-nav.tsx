@@ -401,8 +401,8 @@ interface PaneProps {
 
 /**
  * A shelf above the module's word, or below it on `top`, its near edge open over the word. Beside a vertical rail it
- * stands clear of it, level with the word. It stands outside the tray's row, so that nothing there moves or clips it,
- * and is placed by what the word measures.
+ * stands clear of it, level with the word, and closes once the rail has scrolled the word out of view. It stands
+ * outside the tray's row, so that nothing there moves or clips it, and is placed by what the word measures.
  */
 function Popover({ group, leaving }: PaneProps): ReactElement {
   const model = useModel();
@@ -418,6 +418,18 @@ function Popover({ group, leaving }: PaneProps): ReactElement {
     if (!element || !within || !chip) return;
     const box = within.getBoundingClientRect();
     const word = chip.getBoundingClientRect();
+    if (isVertical(edge)) {
+      // A row with no height isn't laid out, and hides nothing
+      const rail = within.querySelector(".dbg-tray-row")?.getBoundingClientRect();
+      if (rail && rail.height > 0 && (word.bottom <= rail.top || word.top >= rail.bottom)) {
+        // It would stand beside another module's word. It closes where it is, and the rail stays where it is.
+        if (leaving) return;
+        const focused = (element.getRootNode() as Document | ShadowRoot).activeElement;
+        if (element.contains(focused)) chip.focus({ preventScroll: true });
+        model.set({ openModule: null });
+        return;
+      }
+    }
     const height = (room: number): void => {
       element.style.maxHeight = `${Math.max(96, Math.min(POPOVER_HEIGHT_PX, room))}px`;
     };
@@ -447,17 +459,22 @@ function Popover({ group, leaving }: PaneProps): ReactElement {
     }
   };
   // Before every paint: a module may have come or gone beside it
-  useLayoutEffect(place);
+  const latest = useRef(place);
+  useLayoutEffect(() => {
+    latest.current = place;
+    place();
+  });
   // And where its word moves under it: the window resized, or the tray's rail scrolled
   useEffect(() => {
     const row = shelf.current?.parentElement?.querySelector(".dbg-tray-row");
-    window.addEventListener("resize", place);
-    row?.addEventListener("scroll", place, true);
+    const follow = (): void => latest.current();
+    window.addEventListener("resize", follow);
+    row?.addEventListener("scroll", follow, true);
     return () => {
-      window.removeEventListener("resize", place);
-      row?.removeEventListener("scroll", place, true);
+      window.removeEventListener("resize", follow);
+      row?.removeEventListener("scroll", follow, true);
     };
-  });
+  }, []);
 
   // A press anywhere else closes it; a module's word is the pane's own
   useEffect(() => {

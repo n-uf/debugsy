@@ -169,6 +169,12 @@ function install(): Install {
 /**
  * Logs React's hydration mismatches in `system:errors`. Call it before `hydrateRoot`. Returns the call that ends it;
  * the last one to end puts `console.error` and `console.warn` back.
+ *
+ * It overlaps `<DebugsyPanel />` on purpose. The panel captures React's warnings and the page's uncaught errors by
+ * default (`captureReactWarnings`), so while both are on, one mismatch can show twice: here, tagged `hydration`, and
+ * as the panel's own line (`system:react` for a printed warning, `system:errors` for a reported error). To have
+ * hydration errors in `system:errors` from this collector only, pass `captureReactWarnings={false}` to the panel,
+ * which also turns off the rest of that capture.
  */
 export function hydrationCollector(options: HydrationCollectorOptions = {}): () => void {
   if (typeof window === "undefined") return () => {};

@@ -36,7 +36,10 @@ function fanoutOf(tick: readonly RenderEvent[]): Fanout | null {
   return { seq: tick[0]!.seq, lastSeq: tick[tick.length - 1]!.seq, components, sharedKeys };
 }
 
-/** Oldest first. A warning about too many commits is no commit, and a mount is no re-render. */
+/**
+ * Oldest first. A warning about too many commits is no commit, and a mount is no re-render. The clock of a replayed
+ * trace can step back, from one page load to the next: what stands before the first line of a tick is another tick.
+ */
 export function fanoutsIn(events: readonly DebugEvent[]): Fanout[] {
   const found: Fanout[] = [];
   let tick: RenderEvent[] = [];
@@ -47,7 +50,7 @@ export function fanoutsIn(events: readonly DebugEvent[]): Fanout[] {
   };
   for (const event of events) {
     if (event.kind !== "render" || event.level === "warn" || event.phase === "mount") continue;
-    if (tick.length > 0 && event.monoMs - tick[0]!.monoMs > FANOUT_WINDOW_MS) close();
+    if (tick.length > 0 && (event.monoMs < tick[0]!.monoMs || event.monoMs - tick[0]!.monoMs > FANOUT_WINDOW_MS)) close();
     tick.push(event);
   }
   close();
