@@ -10,15 +10,28 @@ import { configureDebugsy, defineModule, dsy } from "../index";
 import * as noopCollectors from "../noop-collectors";
 import * as noopReact from "../noop-react";
 import { DebugsyPanel, type DebugsyPanelProps } from "../panel-live";
-import { configureDeps, resetDepsControl, useEffectTracker, type EffectTrackerOptions } from "../react";
+import {
+  configureDeps,
+  type EffectTrackerOptions,
+  fanoutsIn as publicFanoutsIn,
+  resetDepsControl,
+  useEffectTracker,
+} from "../react";
 import { fanoutsIn as agentFanoutsIn } from "../src/agent/analysis";
 import type { DebugEvent } from "../src/core/types";
 import { currentStore, emit } from "../src/core/store";
+import { computeChangeVerdict } from "../src/core/verdict";
 import { plainOf } from "../src/panel/copy";
 import { renderGroups } from "../src/panel/groups";
 import { MAX_TRACE_BYTES, MAX_TRACE_EVENTS, parseReplay } from "../src/panel/replay";
 import { fanoutsIn } from "../src/react/fanout";
 import { freshPage, settled, withNodeEnv } from "./helpers";
+
+// The real one, counted
+vi.mock("../src/core/verdict", async (importOriginal) => {
+  const real = await importOriginal<typeof import("../src/core/verdict")>();
+  return { ...real, computeChangeVerdict: vi.fn(real.computeChangeVerdict) };
+});
 
 const shadow = (): ShadowRoot => document.querySelector<HTMLElement>("debugsy-host")!.shadowRoot!;
 const dock = (): string | undefined => document.querySelector<HTMLElement>("debugsy-host")?.dataset.dock;
@@ -152,6 +165,20 @@ describe("R17: useEffectTracker", () => {
     expect(effects()).toEqual([]);
   });
 
+  it("compares nothing while the point is off, and still knows the last list when it is on again", async () => {
+    const options = { depNames: ["filters"] };
+    await render(<Probe deps={["a"]} options={options} />);
+    dsy.disable("perf:renders");
+    vi.mocked(computeChangeVerdict).mockClear();
+    await render(<Probe deps={["b"]} options={options} />);
+    await render(<Probe deps={["c"]} options={options} />);
+    expect(computeChangeVerdict).not.toHaveBeenCalled();
+    dsy.enable("perf:renders");
+    await render(<Probe deps={["d"]} options={options} />);
+    expect(computeChangeVerdict).toHaveBeenCalledTimes(1);
+    expect(dataOf(effects().at(-1)!)).toMatchObject({ reruns: 3, deps: { filters: { verdict: "value-changed", from: "c", to: "d" } } });
+  });
+
   it("has a stub with nothing behind it", () => {
     expect(noopReact.useEffectTracker("Card", [])).toBeUndefined();
   });
@@ -185,6 +212,18 @@ describe("R17: fan-out", () => {
       { seq: 1000, lastSeq: 1020, components: ["Header", "Nav", "Footer"], sharedKeys: ["theme", "title"] },
     ]);
     expect(agentFanoutsIn(events)).toEqual(fanoutsIn(events));
+  });
+
+  it("closes a tick where the clock steps back, as between the runs in a replayed trace", () => {
+    expect(fanoutsIn([rendered("A", 500), rendered("B", 500.5), rendered("C", 10), rendered("D", 10.5)])).toEqual([]);
+    expect(fanoutsIn([rendered("A", 500), rendered("B", 10), rendered("C", 10.5), rendered("D", 11)])).toEqual([
+      { seq: 100, lastSeq: 110, components: ["B", "C", "D"], sharedKeys: [] },
+    ]);
+  });
+
+  it("is public in `/react`, with a stub that finds none", () => {
+    expect(publicFanoutsIn).toBe(fanoutsIn);
+    expect(noopReact.fanoutsIn([rendered("A", 1), rendered("B", 1), rendered("C", 1)])).toEqual([]);
   });
 
   it("counts no warning and no mount", () => {
@@ -416,6 +455,26 @@ describe("R17: replay in the panel", () => {
     expect(word("Pause", ".dbg-rail").disabled).toBe(false);
   });
 
+  it("opens and copies a line whose file gave it another kind's fields, malformed", async () => {
+    const copied: string[] = [];
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: async (value: string) => void copied.push(value) } });
+    const failed = vi.spyOn(console, "error");
+    const foreign = { changes: "x", breadcrumbs: null, annotations: "x", result: { $t: "object" }, extra: 1 };
+    const trace = traceOf([logged(1, "crafted", foreign)]);
+    expect(Object.keys(parseReplay(trace).events[0]!)).toEqual(["kind", "seq", "ts", "monoMs", "point", "level", "message"]);
+    await show({ defaultMode: "full" });
+    await drop(file(trace));
+    await click(find(".dbg-row-head")!);
+    expect(find(".dbg-log-expand")).not.toBeNull();
+    await click(word("Copy", ".dbg-rail"));
+    await click(word("Copy for Agent", ".dbg-rail"));
+    expect(copied).toHaveLength(2);
+    for (const packet of copied) expect(packet).toContain("crafted");
+    expect(messages()).toEqual(["crafted"]);
+    expect(failed).not.toHaveBeenCalled();
+    Reflect.deleteProperty(navigator, "clipboard");
+  });
+
   it("opens from the tray, and by the Import trace word in Settings", async () => {
     await show({ defaultMode: "tray" });
     await drop(file(TRACE));
@@ -604,6 +663,21 @@ describe("R17: the batch sink", () => {
     batches.dispose();
   });
 
+  it("measures a url's batches in bytes, so that non-ASCII ones can still leave with the page", async () => {
+    const fetched = vi.fn(async (_url: string, _init: RequestInit) => ({ ok: true }));
+    vi.stubGlobal("fetch", fetched);
+    const batches = createBatchSink({ url: "/logs" });
+    for (let i = 0; i < 40; i++) dsy.log("auth:session", "info", `line ${i}`, "€".repeat(1000));
+    await batches.flush();
+    expect(fetched.mock.calls.length).toBeGreaterThan(1);
+    for (const [, init] of fetched.mock.calls) {
+      expect(new TextEncoder().encode(init.body as string).byteLength).toBeLessThanOrEqual(60_000);
+      expect(init.keepalive).toBe(true);
+    }
+    expect(fetched.mock.calls.flatMap(([, init]) => JSON.parse(init.body as string) as DebugEvent[])).toHaveLength(40);
+    batches.dispose();
+  });
+
   it("leaves no listener, timer or collector behind", async () => {
     const { sent, send } = sink(true);
     const before = currentStore().collectors.size;
@@ -660,5 +734,44 @@ describe("R17: a popover beside a scrolling rail", () => {
     top = 180;
     await act(async () => void find(".dbg-tray-row")!.dispatchEvent(new Event("scroll")));
     expect(find(".dbg-popover")!.style.top).toBe("180px");
+  });
+
+  it("closes once its word has left the rail's view, without pulling it back, and listens once until then", async () => {
+    await show({ defaultMode: "tray", defaultEdge: "right" });
+    const chip = word(/^Auth, /, ".dbg-nav");
+    const row = find(".dbg-tray-row")!;
+    let top = 300;
+    vi.spyOn(chip, "getBoundingClientRect").mockImplementation(() => new DOMRect(0, top, 100, 20));
+    vi.spyOn(row, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 100, 112, 400));
+    vi.spyOn(find(".dbg-control")!, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 112, 700));
+    const added = vi.spyOn(row, "addEventListener");
+    const removed = vi.spyOn(row, "removeEventListener");
+    const scrolls = (spy: typeof added | typeof removed): number => spy.mock.calls.filter(([type]) => type === "scroll").length;
+    const scrollTo = async (next: number): Promise<void> => {
+      top = next;
+      await act(async () => void row.dispatchEvent(new Event("scroll")));
+      await frame();
+    };
+    await press("ArrowUp", chip);
+    // Renders of its own: a point switched, a line logged
+    await click(word("Refresh", ".dbg-popover"));
+    await act(async () => dsy.log("auth:session", "info", "meanwhile"));
+    await frame();
+    // Partly in view is in view
+    await scrollTo(90);
+    expect(find(".dbg-popover")).not.toBeNull();
+    expect([scrolls(added), scrolls(removed)]).toEqual([1, 0]);
+    find(".dbg-popover button")!.focus();
+    const focused = vi.spyOn(chip, "focus");
+    await scrollTo(40);
+    expect(find(".dbg-popover")).toBeNull();
+    expect(chip.getAttribute("aria-expanded")).toBe("false");
+    expect(focused.mock.calls).toEqual([[{ preventScroll: true }]]);
+    expect([scrolls(added), scrolls(removed)]).toEqual([1, 1]);
+    // Below the view as much as above it
+    top = 300;
+    await press("ArrowUp", chip);
+    await scrollTo(500);
+    expect(find(".dbg-popover")).toBeNull();
   });
 });

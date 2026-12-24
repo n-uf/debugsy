@@ -1,7 +1,8 @@
 /**
  * A `.debugsy.json` file read back into the panel. The file is anybody's, so it is checked through and through before
  * a view sees it: a size cap, no key that reaches a prototype, the schema's version, a bounded list of events, and in
- * each the fields the views read. It becomes a snapshot of its own; the app's log is never touched.
+ * each the fields the views read, checked for its kind. An event keeps those and no others. It becomes a snapshot of
+ * its own; the app's log is never touched.
  */
 import { LEVELS } from "../core/store";
 import type { DebugEvent, LogLevel, RuntimeSnapshot } from "../core/types";
@@ -20,6 +21,7 @@ export interface Replay {
 }
 
 type Check = (value: unknown) => boolean;
+type Fields = Readonly<Record<string, Check>>;
 
 const record = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
 const str: Check = (value) => typeof value === "string";
@@ -29,10 +31,9 @@ const bool: Check = (value) => typeof value === "boolean";
 const time: Check = (value) => num(value) && Math.abs(value as number) <= 8.64e15;
 const maybe = (check: Check): Check => (value) => value === undefined || check(value);
 const list = (check: Check): Check => (value) => Array.isArray(value) && value.every((item) => check(item));
-const shape = (fields: Readonly<Record<string, Check>>): Check => {
-  const entries = Object.entries(fields);
-  return (value) => record(value) && entries.every(([key, check]) => check(value[key]));
-};
+const holds = (fields: Fields, value: Record<string, unknown>): boolean =>
+  Object.entries(fields).every(([key, check]) => check(value[key]));
+const shape = (fields: Fields): Check => (value) => record(value) && holds(fields, value);
 
 /** A `DebugValue`, all the way down */
 function debugValue(value: unknown, depth = 0): boolean {
@@ -86,22 +87,35 @@ function debugValue(value: unknown, depth = 0): boolean {
 
 const value: Check = (item) => debugValue(item);
 const change = shape({ key: str, verdict: str, from: maybe(value), to: maybe(value), count: maybe(num), frequent: maybe(bool) });
-const base = shape({
-  seq: num, ts: time, monoMs: num, point: str, message: str, level: (level) => LEVELS.includes(level as LogLevel),
+const BASE: Fields = {
+  kind: str, seq: num, ts: time, monoMs: num, point: str, message: str, level: (level) => LEVELS.includes(level as LogLevel),
   tags: maybe(list(str)), traceId: maybe(str), spanId: maybe(str), data: maybe(value),
-});
-const KINDS = new Map<unknown, Check>([
-  ["log", shape({ cause: maybe(value) })],
-  ["span", shape({ status: str, durationMs: num, annotations: maybe(list(value)), result: maybe(value) })],
-  ["render", shape({ component: str, commits: maybe(num), changes: maybe(list(change)), phase: maybe(str), actualMs: maybe(num), baseMs: maybe(num) })],
-  ["error", shape({
-    source: str, count: num, componentStack: maybe(str), ownerStack: maybe(str),
-    breadcrumbs: maybe(list(shape({ ts: time, type: str, target: str }))),
-  })],
-  ["store", shape({ store: str, changes: list(change) })],
-  ["mark", shape({ markId: str })],
-]);
-const isEvent = (event: unknown): event is DebugEvent => record(event) && base(event) && KINDS.get(event.kind)?.(event) === true;
+};
+/** Every field an event of a kind may have, as `core/types` lists them */
+const KINDS = new Map<unknown, Fields>(
+  Object.entries<Fields>({
+    log: { cause: maybe(value) },
+    span: { status: str, durationMs: num, parentSpanId: maybe(str), annotations: maybe(list(value)), result: maybe(value) },
+    render: { component: str, commits: maybe(num), changes: maybe(list(change)), phase: maybe(str), actualMs: maybe(num), baseMs: maybe(num) },
+    error: {
+      source: str, count: num, componentStack: maybe(str), ownerStack: maybe(str),
+      breadcrumbs: maybe(list(shape({ ts: time, type: str, target: str }))),
+    },
+    store: { store: str, changes: list(change) },
+    mark: { markId: str },
+  }).map(([kind, own]) => [kind, { ...BASE, ...own }]),
+);
+
+/**
+ * The event with the fields checked for its kind and no others, or null. A field of another kind would reach a view
+ * unchecked: `plainEvent` and `pruneEvent` read `changes` or `breadcrumbs` off any event that has them.
+ */
+function eventOf(event: unknown): DebugEvent | null {
+  if (!record(event)) return null;
+  const fields = KINDS.get(event.kind);
+  if (!fields || !holds(fields, event)) return null;
+  return Object.fromEntries(Object.entries(event).filter(([key]) => Object.hasOwn(fields, key))) as unknown as DebugEvent;
+}
 
 const fail = (why: string): never => {
   throw new Error(why);
@@ -116,26 +130,27 @@ export function parseReplay(json: string): RuntimeSnapshot {
     fail("it isn't JSON");
   }
   if (!record(trace) || trace.schemaVersion !== 2 || !Array.isArray(trace.events)) return fail("not a debugsy v2 trace");
-  const events = trace.events as unknown[];
-  if (events.length > MAX_TRACE_EVENTS) fail(`more than ${MAX_TRACE_EVENTS} events`);
+  if (trace.events.length > MAX_TRACE_EVENTS) fail(`more than ${MAX_TRACE_EVENTS} events`);
   let seq = 0;
-  for (const event of events) {
+  const events = (trace.events as unknown[]).map((item) => {
+    const event = eventOf(item);
     // In the order they were logged, each with a number of its own
-    if (!isEvent(event) || !(event.seq > seq)) fail(`event after seq ${seq} is malformed`);
-    seq = (event as DebugEvent).seq;
-  }
+    if (!event || !(event.seq > seq)) return fail(`event after seq ${seq} is malformed`);
+    seq = event.seq;
+    return event;
+  });
   return {
     schemaVersion: 2,
     bootEpoch: "replay",
     tabId: "",
     revision: 0,
     nextSeq: seq + 1,
-    oldestSeq: (events[0] as DebugEvent | undefined)?.seq ?? 1,
+    oldestSeq: events[0]?.seq ?? 1,
     // Nothing of the app's log is gone, so nothing here offers to clear it
     evictedCount: 0,
     clearedBeforeSeq: 0,
     droppedCount: 0,
-    events: events as DebugEvent[],
+    events,
     modules: {},
     activation: { mode: "selective", patterns: [], excluded: [] },
   };

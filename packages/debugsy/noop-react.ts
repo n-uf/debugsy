@@ -71,6 +71,7 @@ export const getDepsControl: typeof real.getDepsControl = () => deps;
 export const diffDebugValues: typeof real.diffDebugValues = () => ({ entries: [], summary: "no changes", truncated: 0, unknown: 0 });
 export const analyzeChangeDelta: typeof real.analyzeChangeDelta = () => ({ kind: "hidden", delta: "hidden", impact: "low" });
 export const explainRender: typeof real.explainRender = () => "";
+export const fanoutsIn: typeof real.fanoutsIn = () => [];
 export const installEarlyReactHook: typeof real.installEarlyReactHook = () => false;
 export const inspectFiberComponent: typeof real.inspectFiberComponent = nil;
 export const discoverReactRoots: typeof real.discoverReactRoots = () => [];

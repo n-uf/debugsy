@@ -182,7 +182,9 @@ disabled.
 
 `react/fanout.ts` groups render events whose `monoMs` is within 2 ms of the first of
 the group, without warnings and mounts, and keeps a group of 3 or more components.
-The Renders view shows the latest; `agent/analysis.ts` exports the same function.
+A line whose clock stands before the group's first closes it: a replayed trace's
+clock can step back. The Renders view shows the latest; `/react` and
+`agent/analysis.ts` export the same function.
 
 ## Diagnostics that are asked for
 
