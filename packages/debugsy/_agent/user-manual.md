@@ -166,7 +166,9 @@ a body. Any other store works with an object that has `name`, `subscribe` and
 ## Use the panel
 
 Alt+Shift+D (⌥⇧D on a Mac) opens its tray along the bottom edge, then the full log
-above it, then goes between the two. The keys go by their place on the keyboard, and
+beyond it, then goes between the two. *Dock* under *Theme* moves the panel to the
+right, the left or the top; on a side the tray is a vertical rail and the log opens
+beside it. The keys go by their place on the keyboard, and
 don't fire while you type in a field. For another combination pass
 `shortcut={{ code: "KeyB", ctrl: true, shift: true }}`, or `false` for none. To start
 in a mode, pass `defaultMode="tray"` or `"full"`.
@@ -193,9 +195,8 @@ in a mode, pass `defaultMode="tray"` or `"full"`.
   the filter, what was logged, and the same as console commands.
 - **Pick** shows the component behind the element you click, with its props, hooks
   and contexts. *Mark* puts a line in the log, *Health* a snapshot of the page.
-- **Settings** has the height, the theme, the layout, the copy format, and whether
-  the log is repeated in the console. *Side* moves them, with the views and the
-  filter, from the bar above the log into a sidebar, and *Top* moves them back.
+- **Settings** has the height (the width on a side), the theme, the edge the panel is
+  docked to, the copy format, and whether the log is repeated in the console.
 - **Help** explains the control you last used, and says what it is doing now.
 
 ## Let an agent in

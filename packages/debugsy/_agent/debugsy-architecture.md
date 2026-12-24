@@ -27,7 +27,7 @@ The panel reads the agent's state from the store and never imports `/agent`. For
 | `src/core` | the store and its ring, activation, redaction, snapshots, change verdicts, the API |
 | `src/react` | `useWhyRendered`, `useRenderTracker`, the profiler, error and warning capture, Fiber inspection, the render flash, diffs and explanations of a change |
 | `src/collectors` | breadcrumbs, performance entries, `wrapFetch`, store adapters, the health snapshot, the console commands |
-| `src/panel` | the host element, the model, the chassis with its tray, rail and sidebar, the views, the filter, the picker, themes and styles |
+| `src/panel` | the host element, the model, the chassis with its tray and action rail, the views, the filter, the settings, the picker, themes and styles |
 | `src/panel-ux` | how the panel behaves, whatever it looks like: following the log, copying in steps, clearing in two, tags, the readout |
 | `src/agent` | the permission and kill latch, the nine tools, overrides, the badge, the line to the broker |
 | `src/bundler` | what the Vite, Next.js and webpack plugins share, and the development relay |
@@ -121,15 +121,32 @@ a React root of its own. The page has one panel, found by a symbol on `document`
 - **Its own renders** are left out of inspection and commit observers.
 - **State.** One immutable view in `model.ts`, outside React, refreshed at most once
   a frame. It holds the mode, or asks the app for one where the app passes `mode`.
-- **Modes.** `none`, `tray` and `full`. The tray never moves: the log slides out from
-  behind it by a transform, so nothing is laid out again on the way. The height is in
-  `--debugsy-panel-h` on `<html>` while the panel or its tray is open, and given back
-  as it starts to leave.
-- `data-dock` on the host is `bottom` (full), `tray` or `hidden`.
+- **Modes.** `none`, `tray` and `full`. Between `tray` and `full` the tray never moves:
+  the log slides out from behind it by a transform, so nothing is laid out again on the
+  way.
+- **Edges.** `edge` is `bottom`, `right`, `left` or `top` (`data-edge` on the chassis),
+  from the reader's kept choice, else `defaultEdge`, else `right` for
+  `defaultDock="right"`, else `bottom`. A move keeps the same elements, so what is open
+  stays open; each edge's slide has its own animation name, so the move plays it from
+  the new side.
+  - `bottom`, `top`: the tray is a row along the edge and the log is above or below it,
+    with a height (`200`, `400`, `600`, max). On `top` the strips open under the tray,
+    popovers open downward and the resize edge is at the log's foot.
+  - `right`, `left` (`data-vertical`): the tray is a rail down the side (`--dbg-rail`,
+    112px, 96px on a narrow window) and the log is beside it, with a width (`360`,
+    `440`, `560`, max). Module points always open as a popover, and the dependency
+    settings open as a flyout beside the rail.
+  - `height` and `width` are kept apart in the view. Either is capped to the window
+    less the resize edge and the measured tray.
+- **Room.** While the panel or its tray is open, its size on its axis is on `<html>`:
+  `--debugsy-panel-h` on `bottom` and `top`, `--debugsy-panel-w` on `right` and `left`,
+  never both. It is given back as the panel starts to leave.
+- `data-dock` on the host is the edge while the full panel shows, else `tray` or
+  `hidden`. The chassis says the same.
 
 ### The log on screen
 
-`use-log.ts` decides what the rail, the sidebar, the tray and the list show. There is
+`use-log.ts` decides what the action rail, the views' bar, the tray and the list show. There is
 one of three logs: the one held by *Pause*, else the snapshot taken where the reader
 scrolled away, else the live one. The filters run on whichever it is; the tray's two
 lines are always the live log's.
@@ -185,7 +202,7 @@ Production bundles in bytes, minified and gzipped without React, from
 | `panel-server` | 62 | must be `() => null` |
 | `agent` | 94 | 150 |
 | `react`: the two render hooks and the profiler | 235 | none |
-| `panel-live` | 46,291 | none |
+| `panel-live` | 57,190 | 60,000 |
 | each `noop*` entry, unused | 20 | 100 |
 
 The core has 13 bytes to spare, so a feature that isn't essential belongs in another
@@ -210,5 +227,6 @@ entry.
 bundles leave out, `r12` the panel and agent together, `r13` diffs, explanations,
 deps control, highlight labels, health and the console commands, `r14` the hooks of
 `src/panel-ux`, `r15` the panel's modes, the held log, copies, tags and the
-dependency strip. Run `pnpm --filter @n-uf/debugsy test`, `lint`, `check-types` and
+dependency strip, `r16` the modules' panes, the views' bar, Help and the rail's
+actions, and docking to each edge. Run `pnpm --filter @n-uf/debugsy test`, `lint`, `check-types` and
 `build`.
