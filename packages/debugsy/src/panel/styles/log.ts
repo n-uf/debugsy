@@ -43,11 +43,11 @@ export const LOG_CSS = `
 .dbg-log-point{flex:none;min-width:112px;max-width:140px;overflow:hidden;text-overflow:ellipsis;color:var(--c-accent)}
 .dbg-log-tags{flex:none;display:flex;align-items:center;gap:3px;max-width:140px;overflow:hidden}
 .dbg-log-tag,.dbg-chip,.dbg-badge{flex:none;display:inline-flex;align-items:center;height:15px;padding:0 4px;border-radius:var(--radius);
-  font-family:var(--mono);font-size:10px;line-height:1;letter-spacing:.02em;color:var(--c-muted);background:var(--c-hover);
+  font-family:var(--mono);font-size:10px;line-height:1;letter-spacing:.02em;color:var(--c-muted);background:var(--c-canvas);
   box-shadow:inset 0 0 0 1px var(--c-line);white-space:nowrap;transition:color .12s,background-color .12s,box-shadow .12s}
 .dbg-log-tag:hover{color:var(--c-accent);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--c-accent) 70%,transparent)}
 .dbg-log-tag:focus-visible{outline:2px solid var(--c-accent);outline-offset:-1px}
-.dbg-log-tag[aria-pressed="true"]{color:var(--c-accent);background:color-mix(in srgb,var(--c-accent) 10%,transparent);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--c-accent) 60%,transparent)}
+.dbg-log-tag[aria-pressed="true"]{color:var(--c-accent);background:color-mix(in srgb,var(--c-accent) 10%,var(--c-canvas));box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--c-accent) 60%,transparent)}
 .dbg-log-main{flex:1;min-width:0;display:flex;align-items:center;gap:8px}
 .dbg-log-msg{flex:0 1 auto;min-width:24px;overflow:hidden;text-overflow:ellipsis;color:var(--c-text)}
 .dbg-log-row:is([data-level="error"],[data-level="critical"]) .dbg-log-msg{color:var(--c-error)}

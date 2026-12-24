@@ -334,7 +334,7 @@ what renders.
 | `closeOnClickOutside` | `false` | a press on the page closes the full panel |
 | `extraActions` | | words of your own in the tray: `[{ id, label, title?, active?, tone?, onClick }]` |
 | `shortcut` | Alt+Shift+D | `{ code: "KeyD", alt: true, shift: true }`, or `false` for none |
-| `defaultVisible`, `defaultDock` | `false`, `"bottom"` | short for `defaultMode="full"`, or `"tray"` with `defaultDock="pill"` |
+| `defaultVisible`, `defaultDock` | `false`, `"bottom"` | short for `defaultMode="full"`, or `"tray"` with `defaultDock="pill"`; `defaultDock="pill"` alone starts in the tray too, unless `defaultVisible={false}` |
 | `captureReactWarnings` | `true` | see above |
 | `stayInteractiveOverModals` | `true` | |
 | `cspNonce` | | for your `style-src`, in browsers without constructable stylesheets |

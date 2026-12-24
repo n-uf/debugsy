@@ -35,7 +35,7 @@ export interface LogControls {
   readonly error: string | null;
   /** Lines the log had no more room for, since it was last cleared */
   readonly evicted: number;
-  /** Logged since the snapshot */
+  /** Logged since the snapshot, or since a clear behind it */
   readonly queued: number;
   readonly isPaused: boolean;
   readonly tags: DiscoveredTags;
@@ -112,7 +112,7 @@ export function useLog(): LogControls {
   return {
     shown, events, liveEvents, error, isPaused, tags, scroll, scrollerRef, progression, confirming, resume,
     evicted: evictedIn(shown),
-    queued: live.nextSeq - shown.nextSeq,
+    queued: Math.max(0, live.nextSeq - Math.max(shown.nextSeq, live.clearedBeforeSeq)),
     isFiltered: query.trim() !== "" || activeTags.size > 0,
     pause() {
       const now = api.getSnapshot();

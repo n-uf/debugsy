@@ -66,8 +66,8 @@ interface WordProps {
   readonly hint?: string;
   readonly ref?: Ref<HTMLButtonElement>;
   onPointerDown?(event: PointerEvent<HTMLButtonElement>): void;
-  /** The press ended, or left the word */
-  onPointerEnd?(): void;
+  /** The press ended (`pointerup`), was cancelled, or left the word. A finger leaves it after every press. */
+  onPointerEnd?(event: PointerEvent<HTMLButtonElement>): void;
 }
 
 /** A button of the panel. Its size never depends on its state. */

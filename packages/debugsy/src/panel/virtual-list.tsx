@@ -24,6 +24,11 @@ import { anchoredScroll, indexAt, indexOfSeq, layoutRows, nearestIndex, pruneHei
 const OVERSCAN = 8;
 const NO_HEIGHTS: ReadonlyMap<number, number> = new Map();
 
+export interface VirtualListHandle {
+  /** Scrolls by so many px to keep the rows in place, where something beside the list took its room or gave it back */
+  shift(delta: number): void;
+}
+
 interface VirtualListProps<T extends { readonly seq: number }> {
   /** In the order of their `seq`, either way */
   readonly items: readonly T[];
@@ -35,6 +40,7 @@ interface VirtualListProps<T extends { readonly seq: number }> {
   readonly hideLatestButton?: boolean;
   /** The element that scrolls */
   readonly scrollerRef?: RefObject<HTMLDivElement | null>;
+  readonly handleRef?: RefObject<VirtualListHandle | null>;
   /** Hears of the reader's scrolls, and not of those the list makes itself to keep its rows in place */
   readonly onScrollEvent?: (event: UIEvent<HTMLDivElement>) => void;
   onExpand(seq: number, open: boolean): void;
@@ -75,6 +81,22 @@ export function VirtualList<T extends { readonly seq: number }>(props: VirtualLi
     setView((old) => (old.top === top && old.height === height ? old : { top, height }));
     setFollows(now.current.pinned);
   }, []);
+  useImperativeHandle(
+    props.handleRef,
+    () => ({
+      shift(delta) {
+        const el = scroller.current;
+        if (!el) return;
+        const before = el.scrollTop;
+        el.scrollTop = before + delta;
+        now.current.top = el.scrollTop;
+        // Where it couldn't move, no scroll event comes
+        if (el.scrollTop !== before) now.current.placed = el.scrollTop;
+        look();
+      },
+    }),
+    [look],
+  );
 
   /**
    * Notes the rows whose height isn't the known one, and forgets those before `oldest`: at a zoom where no row has the
@@ -225,6 +247,9 @@ export function VirtualList<T extends { readonly seq: number }>(props: VirtualLi
   // The row with the focus stays, or the keyboard would lose its place
   if (activeIndex >= 0 && (activeIndex < first || activeIndex > last)) indexes.push(activeIndex);
   const tabStop = activeIndex >= 0 ? activeIndex : indexAt(layout, view.top);
+  // A row opened at the newest end stops the list, with nowhere to go back to yet
+  const away = newestFirst ? view.top > 1 : layout.total - view.height - view.top > 1;
+  const offersLatest = away && !follows && !hideLatestButton;
 
   return (
     <div className="dbg-list" data-newest={newestFirst ? "first" : undefined}>
@@ -268,8 +293,8 @@ export function VirtualList<T extends { readonly seq: number }>(props: VirtualLi
         </div>
       </div>
       <Key
-        className={`dbg-latest ${follows || hideLatestButton ? "" : "dbg-shown"}`}
-        disabled={follows || hideLatestButton}
+        className={`dbg-latest ${offersLatest ? "dbg-shown" : ""}`}
+        disabled={!offersLatest}
         title="Go to the newest line and follow the log"
         onClick={() => scrollTo(newestFirst ? 0 : layout.total)}
       >

@@ -75,8 +75,13 @@ const MODE_NAMES: Readonly<Record<DebugsyPanelMode, string>> = { full: "Full", t
 
 const NO_ACTIONS: readonly DebugsyExtraAction[] = [];
 
-const startMode = ({ mode, defaultMode, defaultVisible, defaultDock }: DebugsyPanelProps): DebugsyPanelMode =>
-  mode ?? defaultMode ?? (!defaultVisible ? "none" : defaultDock === "pill" ? "tray" : "full");
+const startMode = ({ mode, defaultMode, defaultVisible, defaultDock }: DebugsyPanelProps): DebugsyPanelMode => {
+  if (mode !== undefined) return mode;
+  if (defaultMode !== undefined) return defaultMode;
+  // A pill alone has always been on screen
+  const visible = defaultVisible ?? defaultDock === "pill";
+  return !visible ? "none" : defaultDock === "pill" ? "tray" : "full";
+};
 
 export function createModel(first: DebugsyPanelProps): PanelModel {
   const listeners = new Set<() => void>();
