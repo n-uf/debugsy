@@ -5,7 +5,7 @@ import type { DebugEvent } from "../core/types";
 export type TagMode = "and" | "or";
 
 export interface DiscoveredTags {
-  /** Every tag seen so far, in the order they turned up. Evicting or clearing events takes none away. */
+  /** The first 200 tags seen, in the order they turned up. Evicting or clearing events takes none away; `refresh` does. */
   readonly tags: readonly string[];
   readonly activeTags: ReadonlySet<string>;
   readonly mode: TagMode;
@@ -23,10 +23,20 @@ export interface DiscoveredTags {
 const NONE: readonly string[] = [];
 const NONE_ACTIVE: ReadonlySet<string> = new Set();
 
-/** `known` itself when the events bring nothing new */
+/** An app that puts ids into its tags would grow the list without end */
+const MAX_TAGS = 200;
+
+/** `known` itself when the events bring nothing new, or it is full */
 function withTagsOf(known: readonly string[], events: readonly DebugEvent[]): readonly string[] {
+  if (known.length >= MAX_TAGS) return known;
   const all = new Set(known);
-  for (const event of events) for (const tag of event.tags ?? []) all.add(tag);
+  for (const event of events) {
+    for (const tag of event.tags ?? []) {
+      all.add(tag);
+      if (all.size >= MAX_TAGS) break;
+    }
+    if (all.size >= MAX_TAGS) break;
+  }
   return all.size === known.length ? known : [...all];
 }
 

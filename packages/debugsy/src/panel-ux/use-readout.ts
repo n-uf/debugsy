@@ -60,7 +60,8 @@ export function useReadout(
   const dismiss = useCallback(() => setNotice(null), []);
   const hoverProps = useCallback<ReadoutControls["hoverProps"]>((text) => {
     const show = (): void => hover(text);
-    const hide = (): void => hover(null);
+    // Another control may have taken over since: its text stays
+    const hide = (): void => hover((current) => (current === text ? null : current));
     return { onPointerEnter: show, onPointerLeave: hide, onFocus: show, onBlur: hide };
   }, []);
 

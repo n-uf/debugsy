@@ -212,6 +212,17 @@ describe("formatEventForCopy", () => {
     ]);
   });
 
+  it("quotes a string cut as it was logged, on one line, and leaves debugsy's own words bare", () => {
+    const cut: DebugValue = { $t: "string", v: "line1\nline2…", length: 5000 };
+    for (const depth of DEPTH_SETTINGS) {
+      const text = formatEventForCopy(event(1, { data: cut }), depth);
+      expect(text.endsWith(' | "line1\\nline2…"'), depth).toBe(true);
+      expect(text, depth).not.toContain("\n");
+      expect(formatEventForCopy(event(1, { data: { $t: "hidden", shape: "object(2)" } }), depth)).toMatch(/ \| ‹object\(2\)›$/);
+      expect(formatEventForCopy(event(1, { data: { $t: "redacted", reason: "key" } }), depth)).toMatch(/ \| ‹redacted›$/);
+    }
+  });
+
   it("shows nothing that was hidden, and redacts by the settings of now", () => {
     const hidden = event(1, { data: { $t: "hidden", shape: "object(2)" } });
     for (const depth of DEPTH_SETTINGS) expect(formatEventForCopy(hidden, depth)).toMatch(/ \| ‹object\(2\)›$/);
@@ -654,6 +665,26 @@ describe("useDiscoveredTags", () => {
     expect(tags.now.tags).toEqual(["b", "a"]);
   });
 
+  it("keeps the first 200 tags, and finds those of now after a refresh", () => {
+    const names = (prefix: string, count: number): string[] => Array.from({ length: count }, (_, i) => `${prefix}${i}`);
+    const each = (list: readonly string[]): DebugEvent[] => list.map((tag, i) => tagged(i + 1, tag));
+    const tags = start(each(names("old", 150)));
+    act(() => tags.now.toggleTag("old3"));
+    tags.rerender([tagged(1, ...names("more", 100))]);
+    expect(tags.now.tags).toEqual([...names("old", 150), ...names("more", 50)]);
+    const full = tags.now.tags;
+    tags.rerender(each(names("new", 250)));
+    expect(tags.now.tags, "full, the same list").toBe(full);
+    act(() => tags.now.refresh());
+    expect(tags.now.tags).toEqual(names("new", 200));
+    expect([...tags.now.activeTags]).toEqual(["old3"]);
+    tags.rerender([]);
+    act(() => tags.now.refresh());
+    expect(tags.now.tags).toEqual([]);
+    tags.rerender(each(names("late", 2)));
+    expect(tags.now.tags).toEqual(["late0", "late1"]);
+  });
+
   it("matches everything, then all the chosen tags, or any", () => {
     const tags = start([tagged(1, "a", "b")]);
     const matching = (): number[] => seqs([event(0), tagged(1, "a"), tagged(2, "b"), tagged(3, "a", "b", "c")].filter(tags.now.matchesTags));
@@ -770,6 +801,26 @@ describe("useLogsSelection", () => {
     expect(selectAll(field).defaultPrevented, "the app's own field has the focus").toBe(false);
     press(document.body);
     expect(selectAll(document.body).defaultPrevented).toBe(false);
+  });
+
+  it("forgets that press once the focus goes to the page or the window loses it", () => {
+    const { shadow, log, field } = shadowPanel();
+    withOwnSelection(shadow);
+    const pageField = document.body.appendChild(document.createElement("input"));
+    const press = (): void => act(() => void log.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, composed: true })));
+    const focusIn = (target: EventTarget): void =>
+      act(() => void target.dispatchEvent(new FocusEvent("focusin", { bubbles: true, composed: true })));
+    render(<Select log={log} />);
+    press();
+    focusIn(field);
+    expect(selectAll(document.body).defaultPrevented, "the focus stayed in the panel").toBe(true);
+    focusIn(pageField);
+    expect(selectAll(document.body).defaultPrevented, "the page took the focus").toBe(false);
+    press();
+    expect(selectAll(document.body).defaultPrevented).toBe(true);
+    act(() => void window.dispatchEvent(new FocusEvent("blur")));
+    expect(selectAll(document.body).defaultPrevented, "the window lost the focus").toBe(false);
+    expect(select).toHaveBeenCalledTimes(2);
   });
 
   it("outside a shadow root counts keys inside the container only, and really selects it", () => {
@@ -918,6 +969,24 @@ describe("useReadout", () => {
       act(() => props[off]!());
       expect(tray.now.readout.kind).toBe("live");
     }
+  });
+
+  it.each(["onPointerLeave", "onBlur"])("keeps the text of the control it is on when another one's %s comes late", (off) => {
+    const tray = start();
+    const propsOf = (text: string) => tray.now.hoverProps(text) as unknown as Record<string, () => void>;
+    const [pause, copy] = [propsOf("Pause the log"), propsOf("Copy all")];
+    act(() => pause.onFocus!());
+    act(() => copy.onPointerEnter!());
+    act(() => pause[off]!());
+    expect(tray.now.readout).toEqual({ kind: "hover", text: "Copy all" });
+    act(() => copy[off]!());
+    expect(tray.now.readout.kind).toBe("live");
+    act(() => tray.now.notify("Copied"));
+    act(() => copy.onPointerEnter!());
+    act(() => pause[off]!());
+    expect(tray.now.readout.kind).toBe("hover");
+    act(() => copy[off]!());
+    expect(tray.now.readout).toMatchObject({ kind: "notice", text: "Copied" });
   });
 
   it("leaves no timer behind", () => {
