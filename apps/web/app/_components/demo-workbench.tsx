@@ -7,6 +7,7 @@ import { useState, useSyncExternalStore } from "react";
 import { resetDemoLog, SAMPLE_LOG_COUNT } from "../_lib/register-demo-modules";
 import { AgentCard, AvoidableCard, ErrorCard, RedactCard, SlowCard, StormCard } from "./demo-cards";
 import { IS_PROD } from "./demo-parts";
+import { CrashCard, StoreCard, WaterfallCard } from "./demo-probes";
 import { ensureDemoPanelOpen } from "./open-panel-button";
 import "./demo.css";
 
@@ -48,7 +49,7 @@ function FlashToggle(): React.ReactElement {
   );
 }
 
-/** "Try it live": six cards, each firing a real scenario of the library into the docked panel. */
+/** "Try it live": nine cards, each firing a real scenario of the library into the docked panel. */
 export function DemoWorkbench(): React.ReactElement {
   return (
     <section id="demo" className="g-cell g-sec g-demo" aria-labelledby="demo-h">
@@ -76,6 +77,9 @@ export function DemoWorkbench(): React.ReactElement {
         <SlowCard />
         <ErrorCard />
         <AgentCard />
+        <StoreCard />
+        <WaterfallCard />
+        <CrashCard />
       </div>
     </section>
   );

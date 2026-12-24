@@ -44,7 +44,15 @@ export const demo = defineModule("demo", {
 });
 
 /** The points the demos write to */
-const DEMO_POINTS = ["auth:*", "checkout:*", "demo:*", "perf:renders", "perf:profiler", "system:errors"] as const;
+const DEMO_POINTS = [
+  "auth:*",
+  "checkout:*",
+  "demo:*",
+  "perf:renders",
+  "perf:profiler",
+  "system:errors",
+  "system:stores",
+] as const;
 
 /** The sample log, following the page's own example: the Auth module's session and refresh points. */
 const SEED_LOGS: readonly (() => void)[] = [
@@ -96,7 +104,16 @@ export function valueText(value: DebugValue | undefined): string {
 // The trigger bus: the hero's buttons and the code blocks' Run buttons fire the same cards
 // =============================================================================
 
-export type DemoId = "avoidable" | "storm" | "redact" | "slow" | "error" | "agent";
+export type DemoId =
+  | "avoidable"
+  | "storm"
+  | "redact"
+  | "slow"
+  | "error"
+  | "agent"
+  | "store"
+  | "waterfall"
+  | "crash";
 
 /** Its `detail` is the `DemoId` of the card that runs. */
 export const DEMO_TRIGGER_EVENT = "debugsy-site:demo-trigger";
