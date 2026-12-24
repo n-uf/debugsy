@@ -171,12 +171,13 @@ don't fire while you type in a field. For another combination pass
 `shortcut={{ code: "KeyB", ctrl: true, shift: true }}`, or `false` for none. To start
 in a mode, pass `defaultMode="tray"` or `"full"`.
 
-- **The lights in the tray** are the modules. Click one for its points, and a point
-  to turn it on or off. Hold a module down to switch all its points. Alt+click leaves
-  only that one on, and again puts the others back.
+- **The lights in the tray** are the modules. Click one to switch all its points.
+  Hold it down, or press ↑ or ↓ on it, to open its points, and click a point to turn
+  it on or off. Alt+click leaves only that one on, and again puts the others back.
+  *Modules* under *Theme* picks how they open: capsule, popover or strip.
 - **Stream** is the log, the newest line at the top. The find field takes fields,
   words and patterns, such as `point:cart:* level:warn,error -tag:noise`. A tag on a
-  row or in the sidebar chooses the lines that have it. *Timeline* puts events and
+  row or under *Filters* chooses the lines that have it. *Timeline* puts events and
   spans on one time axis.
 - **Renders** gathers render events by component: commits, avoidable ones, slow
   ones, a sentence on the last change, and each changed value with what differs.
@@ -192,8 +193,10 @@ in a mode, pass `defaultMode="tray"` or `"full"`.
   the filter, what was logged, and the same as console commands.
 - **Pick** shows the component behind the element you click, with its props, hooks
   and contexts. *Mark* puts a line in the log, *Health* a snapshot of the page.
-- **The sidebar** also has the height, the theme, the copy format, and whether the
-  log is repeated in the console.
+- **Settings** has the height, the theme, the layout, the copy format, and whether
+  the log is repeated in the console. *Side* moves them, with the views and the
+  filter, from the bar above the log into a sidebar, and *Top* moves them back.
+- **Help** explains the control you last used, and says what it is doing now.
 
 ## Let an agent in
 

@@ -289,23 +289,30 @@ It sits along the bottom edge in one of three modes:
 | --- | --- |
 | `none` | nothing, or an agent's light with *Kill* while an agent may look |
 | `tray` | the points of your modules, the dependency words, and the two newest lines |
-| `full` | the log above the tray, with a column of actions and a sidebar |
+| `full` | the log above the tray, with a column of actions and a bar or a sidebar |
 
 **Views**: Stream (the log with the newest line at the top, as a list or a
 timeline), Renders (by component) and Errors (each different one once). Every
 group has a *Copy for Agent* button. A changed value opens to what in it differs,
-and says how much that matters.
+and says how much that matters. *Help* tells what the control you last used does
+and what it is doing now.
+
+**Layout**: `Top` (the default) keeps the views and the filter in a bar above the
+log, with the settings behind *Settings*; `Side` keeps views, filters and settings
+in a sidebar. Switch with *Side* or *Top*, or under *Theme*.
 
 **Keys**: Alt+Shift+D steps through none, tray, full, tray. With the focus in the
 panel, `/` goes to the find field, Cmd/Ctrl+A selects the rows, `c` copies one, and
 Esc clears the field, then closes the innermost thing that's open.
 
-**Points**: a click on a module shows its points, holding it down switches all of
-them, and Alt+click leaves only that one on.
+**Points**: a click on a module switches all its points, holding it down (or ↑ or ↓
+on it) opens them, and Alt+click leaves only that one on. They open as a capsule
+beside the other modules, a popover above the module or a strip across the panel:
+choose under *Theme*.
 
 **Filter**: `point:auth:* level:warn,error kind:render tag:sso -tag:noise`, plus
-words, `"quoted words"` and `/patterns/`. The *Tags* in the sidebar, and those on a
-row, choose lines by all (`AND`) or any (`OR`) of them.
+words, `"quoted words"` and `/patterns/`. The *Tags* under *Filters* or in the
+sidebar, and those on a row, choose lines by all (`AND`) or any (`OR`) of them.
 
 **Holding the log still**: scroll away from the newest line and the view stays as
 it was while logging goes on; a notice says how much came since and takes you back.
@@ -314,7 +321,7 @@ empties the log, and a second press drops what is held as well.
 
 **Copying**: *Copy* takes the newest 50 lines, then all of them. Hold a row down to
 copy that one, or a value's own *Copy* for just that value. *Depth* sets how deep
-the values go. *Agent* copies a summary for a coding agent, and *Trace* saves the
+the values go. *Brief* copies a summary for a coding agent, and *Trace* saves the
 whole log as a `.debugsy.json` file.
 
 **Dependencies**: *Deps* turns `perf:renders` on, the word beside it steps through
@@ -331,6 +338,8 @@ what renders.
 | `mode`, `onModeChange` | | set `mode` to hold it yourself; the panel then asks through `onModeChange` |
 | `theme`, `onThemeChange` | `"dark"` | `"dark"`, `"light"`, `"system"`, `"surface"`, `"paper"` or `"contrast"` |
 | `defaultHeight` | `400` | the log's height in px |
+| `defaultModuleNav` | `"capsule"` | how a module's points open: `"capsule"`, `"popover"` or `"strip"` |
+| `defaultLayout` | `"top"` | `"top"` or `"side"`. In development the reader's own choice of these two is kept, unless `persistKey` is `false` |
 | `closeOnClickOutside` | `false` | a press on the page closes the full panel |
 | `extraActions` | | words of your own in the tray: `[{ id, label, title?, active?, tone?, onClick }]` |
 | `shortcut` | Alt+Shift+D | `{ code: "KeyD", alt: true, shift: true }`, or `false` for none |
