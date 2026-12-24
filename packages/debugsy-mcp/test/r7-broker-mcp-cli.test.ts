@@ -19,6 +19,7 @@ import { type DebugsyFixtures, debugsyFixtures, debugsyPage, type PageLike, type
 import { writeSession } from "../src/broker/session";
 import { runCli } from "../src/cli/cli";
 import { serveMcp } from "../src/mcp/server";
+import { VERSION } from "../src/version";
 
 const SECRETS = /hunter2|sk-abcdef|ghp_abcdef/;
 const ORIGIN = "http://localhost:3000";
@@ -561,7 +562,7 @@ describe("R7: MCP over stdio", () => {
   it("goes from initialize to an answer from a real tab", async () => {
     const mcp = client();
     const { result } = await mcp.request("initialize", { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "test", version: "1" } });
-    expect(result).toMatchObject({ protocolVersion: "2025-06-18", capabilities: { tools: {} }, serverInfo: { name: "debugsy", version: "26.12.1" } });
+    expect(result).toMatchObject({ protocolVersion: "2025-06-18", capabilities: { tools: {} }, serverInfo: { name: "debugsy", version: VERSION } });
     mcp.send({ jsonrpc: "2.0", method: "notifications/initialized" });
     expect((await mcp.request("ping")).result).toEqual({});
 
