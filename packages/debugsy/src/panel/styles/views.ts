@@ -27,19 +27,20 @@ export const VIEWS_CSS = `
 .dbg-groups{flex:1;min-height:0;overflow:auto;scrollbar-width:thin;scrollbar-color:color-mix(in srgb,var(--c-muted) 35%,transparent) transparent;
   font-family:var(--mono);font-size:11.5px;animation:dbg-k-fade .14s ease-out}
 .dbg-group{border-bottom:1px solid var(--c-line)}
-.dbg-group-line{display:flex;align-items:center;gap:8px;height:26px;padding:0 8px 0 0;transition:background-color .12s}
+.dbg-group-line{display:flex;align-items:flex-start;gap:8px;min-height:26px;padding:0 8px 0 0;transition:background-color .12s}
 .dbg-group-line:hover{background:var(--c-hover)}
-.dbg-group-head{display:flex;align-items:center;gap:10px;flex:1;min-width:0;height:100%;padding:0 0 0 10px;text-align:left}
+.dbg-group-line>.dbg-key{margin-top:4px}
+.dbg-group-head{display:flex;align-items:center;gap:10px;flex:1;min-width:0;min-height:26px;padding:4px 0 4px 10px;overflow:hidden;text-align:left}
 .dbg-group-head:focus-visible{outline:2px solid var(--c-accent);outline-offset:-2px}
-.dbg-group-name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dbg-group-name{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+[aria-expanded="true"]>.dbg-group-name[data-short]{white-space:normal;overflow-wrap:anywhere}
 .dbg-level{flex:none;width:56px;font-size:var(--fs-chrome);letter-spacing:.06em;text-transform:uppercase;color:var(--c-muted)}
 .dbg-level[data-level="warn"]{color:var(--c-warn)}
 .dbg-level:is([data-level="error"],[data-level="critical"]){color:var(--c-error)}
-.dbg-count{flex:none;min-width:88px;text-align:right;color:var(--c-muted);font-variant-numeric:tabular-nums}
+.dbg-count{flex:none;min-width:0;text-align:left;color:var(--c-muted);font-variant-numeric:tabular-nums}
 .dbg-count b{font-weight:600;color:var(--c-text)}
 .dbg-count[data-tone="warn"] b{color:var(--c-warn)}
 .dbg-count[data-tone="error"] b{color:var(--c-error)}
-.dbg-chip+.dbg-count{min-width:44px}
 
 .dbg-details,.dbg-drawer-body,.dbg-log-expand{display:flex;flex-direction:column;gap:8px}
 .dbg-details{margin:2px 10px 8px 24px;padding:8px 10px;border-radius:var(--radius);font-size:11px;line-height:1.5;
@@ -101,7 +102,6 @@ button.dbg-change-line:focus-visible{outline:2px solid var(--c-accent);outline-o
 @keyframes dbg-k-undraw{to{margin-right:-300px}}
 @container dbg-panel (width < 860px){
   .dbg-drawer{position:absolute;z-index:2;inset:0 0 0 auto;width:min(300px,100%)}
-  .dbg-count{min-width:0}
 }
 @container dbg-panel (width < 560px){.dbg-group-head .dbg-chip{display:none}}
 

@@ -118,6 +118,13 @@ export function VirtualList<T extends { readonly seq: number }>(props: VirtualLi
     });
   }, []);
 
+  // Whoever opens a row reads it: the list stops following, however it was opened
+  const wasExpanded = useRef(expanded);
+  useLayoutEffect(() => {
+    if ([...expanded].some((seq) => !wasExpanded.current.has(seq))) now.current.pinned = false;
+    wasExpanded.current = expanded;
+  }, [expanded]);
+
   // Before the browser paints: first the heights, and with a new layout the position that keeps the rows in place
   useLayoutEffect(() => measure((newestFirst ? items[items.length - 1] : items[0])?.seq ?? Infinity));
   useLayoutEffect(() => {
@@ -210,10 +217,7 @@ export function VirtualList<T extends { readonly seq: number }>(props: VirtualLi
     setActive(seq);
   };
   const expand = (seq: number, open: boolean): void => {
-    if (expanded.has(seq) === open) return;
-    // Whoever opens a row reads it: the list stops following
-    now.current.pinned = false;
-    onExpand(seq, open);
+    if (expanded.has(seq) !== open) onExpand(seq, open);
   };
 
   const onKeyDown = (event: KeyboardEvent<HTMLElement>): void => {
