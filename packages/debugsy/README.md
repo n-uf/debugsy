@@ -258,7 +258,7 @@ export const loggedFetch = wrapFetch(fetch); // the global one stays as it is
 import { installDebugsyCli } from "@n-uf/debugsy/collectors";
 import { configureDeps, getDepsControl } from "@n-uf/debugsy/react";
 
-installDebugsyCli(window, { deps: { configureDeps, getDepsControl } });
+installDebugsyCli(undefined, { deps: { configureDeps, getDepsControl } });
 ```
 
 Then `debugsy.help()` lists the commands: `debugsy.status.summary()`,
