@@ -20,7 +20,7 @@ import {
 import { fanoutsIn as agentFanoutsIn } from "../src/agent/analysis";
 import type { DebugEvent } from "../src/core/types";
 import { currentStore, emit } from "../src/core/store";
-import { computeChangeVerdict } from "../src/core/verdict";
+import { computeChangeVerdict } from "../src/core-ext/verdict";
 import { plainOf } from "../src/panel/copy";
 import { renderGroups } from "../src/panel/groups";
 import { MAX_TRACE_BYTES, MAX_TRACE_EVENTS, parseReplay } from "../src/panel/replay";
@@ -28,8 +28,8 @@ import { fanoutsIn } from "../src/react/fanout";
 import { freshPage, settled, withNodeEnv } from "./helpers";
 
 // The real one, counted
-vi.mock("../src/core/verdict", async (importOriginal) => {
-  const real = await importOriginal<typeof import("../src/core/verdict")>();
+vi.mock("../src/core-ext/verdict", async (importOriginal) => {
+  const real = await importOriginal<typeof import("../src/core-ext/verdict")>();
   return { ...real, computeChangeVerdict: vi.fn(real.computeChangeVerdict) };
 });
 

@@ -1,12 +1,20 @@
 import { useCallback, useEffect, useMemo, useRef } from "react";
-import { guard, now } from "../core/env";
-import { descriptor } from "../core/read";
-import { snapshot } from "../core/snapshot";
-import { emit, isEnabled } from "../core/store";
-import type { ChangeRecord, ChangeVerdict, DebugsyGlobal } from "../core/types";
-import { computeChangeVerdict } from "../core/verdict";
+import { computeChangeVerdict } from "../core-ext/verdict";
+import {
+  type ChangeCount,
+  countChange,
+  isLogged,
+  levelFor,
+  logsUnchanged,
+  noteActivity,
+  typeOfChange,
+} from "../inspect/deps-control";
 import { dsy } from "../kernel/api";
-import { type ChangeCount, countChange, isLogged, levelFor, logsUnchanged, noteActivity, typeOfChange } from "./deps-control";
+import { guard, now } from "../kernel/env";
+import { descriptor } from "../kernel/read";
+import { snapshot } from "../kernel/snapshot";
+import { emit, isEnabled } from "../kernel/store";
+import type { ChangeRecord, ChangeVerdict, DebugsyGlobal } from "../kernel/types";
 import { flash, noteReasons, trackLabel } from "./highlight";
 import { FILTERED_TAG, MAX_TRACKERS, noteInWindow, putBounded, ratePerSecond, reactStore, type ReactStore } from "./state";
 

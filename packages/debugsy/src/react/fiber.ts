@@ -2,10 +2,10 @@
  * Looking at live components without instrumenting them. Everything here only reads, by property descriptors, and
  * every value that comes out went through the redactor.
  */
-import { now } from "../core/env";
-import { own, text, typeName } from "../core/read";
-import { cleanText, hidesValues, snapshot } from "../core/snapshot";
-import type { DebugValue } from "../core/types";
+import { now } from "../kernel/env";
+import { own, text, typeName } from "../kernel/read";
+import { cleanText, hidesValues, snapshot } from "../kernel/snapshot";
+import type { DebugValue } from "../kernel/types";
 import { reactStore } from "./state";
 
 /** A walk over the tree gives up after this long */
@@ -63,11 +63,7 @@ function attached(node: object, prefix: string): object | null {
   return key ? objectAt(node, key) : null;
 }
 
-/**
- * The FiberRoots on the page, found on the containers they were made in. Works however late debugsy loads; debugsy's
- * own roots are left out.
- */
-export function discoverReactRoots(): object[] {
+function findRoots(): object[] {
   if (typeof document === "undefined") return [];
   const { internalRoots } = reactStore();
   const roots = new Set<object>();
@@ -84,6 +80,12 @@ export function discoverReactRoots(): object[] {
   }
   return [...roots];
 }
+
+/**
+ * The FiberRoots on the page, found on the containers they were made in. Works however late debugsy loads; debugsy's
+ * own roots are left out. Development only.
+ */
+export const discoverReactRoots: typeof findRoots = process.env.NODE_ENV === "production" ? () => [] : findRoots;
 
 /** Goes through a tree depth first until `visit` says true or the time is up */
 function walk(root: object, deadline: number, visit: (fiber: object) => boolean): object | null {
