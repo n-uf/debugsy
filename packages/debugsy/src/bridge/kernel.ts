@@ -31,8 +31,9 @@ declare const __DEBUGSY_DEV_BRIDGE__: { url?: string; nonce?: string } | undefin
 /** The contract: any copy of this module, and any library without one, finds the page's bridge here */
 const BRIDGE = "n-uf.page-agent.v1";
 /**
- * debugsy's own way in, which its agent tools use from whichever copy of the package they are in. It keeps careless
- * libraries from taking the name; code on the page that means harm needs no agent to do it.
+ * debugsy's own way in, for its agent tools in another copy of the package; those of this copy use `ownDoors`. It
+ * opens the namespace `debugsy` and no other, whatever it is asked, and a copy of the bridge's fields leaves it behind.
+ * Code on the page that means harm needs no agent to do it.
  */
 const OWNER = "n-uf.page-agent.v1.debugsy";
 const OWN_NAMESPACE = "debugsy";
@@ -55,10 +56,12 @@ export interface Owner {
   fit(tool: Tool, params: Params): Params;
 }
 
-interface Internals {
-  claim(def: BridgeNamespaceDef, owner: Owner): BridgeNamespaceHandle;
-}
-type Bridge = PageAgentBridge & { readonly [key: symbol]: Internals };
+type Definition = Omit<BridgeNamespaceDef, "namespace">;
+type ClaimOwn = (def: Definition, owner: Owner) => BridgeNamespaceHandle;
+type Bridge = PageAgentBridge & { readonly [key: symbol]: ClaimOwn };
+
+/** The way in to the bridges that this copy has made */
+const ownDoors = /*#__PURE__*/ new WeakMap<PageAgentBridge, ClaimOwn>();
 
 interface Entry extends Manifest {
   readonly namespace: string;
@@ -149,7 +152,7 @@ function createBridge(): Bridge {
   /** The calls under way, and what ends each with the agent cut off */
   const running = new Map<() => void, Entry>();
   const bootEpoch = randomHex(8);
-  /** Holds for this page load where storage is blocked, or is emptied by the app */
+  /** Holds for this page load where storage is blocked, or is emptied by the app: only `reconnect` lifts it */
   let killed = false;
   let hostOwned = false;
   let transport: Transport | undefined;
@@ -348,13 +351,15 @@ function createBridge(): Bridge {
       cap = typeof asked === "number" ? Math.min(tool.maxBytes, Math.max(0, Math.floor(asked))) : tool.usualBytes;
       if (!Object.hasOwn(tool.inputSchema.properties!, "maxBytes")) delete params.maxBytes;
       const granted = permit(entry, tool);
-      const fitted = entry.owner?.fit(tool, params) ?? params;
+      // Only debugsy's own answers may skip what every other library's go through
+      const own = entry.namespace === OWN_NAMESPACE ? entry.owner : undefined;
+      const fitted = own?.fit(tool, params) ?? params;
       const problem = mismatch(tool.inputSchema, fitted);
       if (problem) throw refuse(ERRORS.invalidParams, problem);
       const answer = await run(entry, tool, fitted, granted, cap);
       // Cut off between the handler's answer and here: nothing goes out any more
       if (killed) throw refuse(ERRORS.killed, "The agent was cut off");
-      if (entry.owner) return sealLogged(answer as string, cap);
+      if (own) return sealLogged(answer as string, cap, own.config());
       return seal(answer, cap, { ...owner()?.config(), redactAllowKeys: undefined });
     } catch (error) {
       const { refused = { code: ERRORS.internal, message: "The answer couldn't be read" } } = (error ?? {}) as Partial<Refusal>;
@@ -366,13 +371,12 @@ function createBridge(): Bridge {
   // Who is there
   // ---------------------------------------------------------------------------------------------------------------
 
-  function claim(def: BridgeNamespaceDef, by?: Owner): BridgeNamespaceHandle {
-    const { namespace } = def;
+  function claim(namespace: string, def: Definition, by?: Owner): BridgeNamespaceHandle {
     checkNamespace(namespace);
     if (entries.has(namespace)) throw bridgeError("ERR_NAMESPACE_TAKEN", `"${namespace}" is registered already. Change it by the handle that first registration gave`);
     if (entries.size >= MAX_NAMESPACES) throw bridgeError("ERR_MANIFEST_LIMIT", `at most ${MAX_NAMESPACES} namespaces on a page`);
     const lock = Symbol(namespace);
-    const put = (next: Omit<BridgeNamespaceDef, "namespace">): void => {
+    const put = (next: Definition): void => {
       const before = entries.get(namespace);
       const entry: Entry = {
         namespace,
@@ -393,7 +397,7 @@ function createBridge(): Bridge {
     put(def);
     const isMine = (): boolean => entries.get(namespace)?.lock === lock;
     return Object.freeze({
-      update(next: Omit<BridgeNamespaceDef, "namespace">) {
+      update(next: Definition) {
         if (!isMine()) throw bridgeError("ERR_NAMESPACE_GONE", `"${namespace}" was unregistered by this handle`);
         put(next);
       },
@@ -407,17 +411,17 @@ function createBridge(): Bridge {
   }
 
   function register(def: BridgeNamespaceDef): BridgeNamespaceHandle {
-    if (def.namespace === OWN_NAMESPACE) {
+    // Read once: a getter could say another name the next time
+    const { namespace } = def;
+    if (namespace === OWN_NAMESPACE) {
       throw bridgeError("ERR_NAMESPACE_TAKEN", '"debugsy" belongs to @n-uf/debugsy/agent, whether or not that is loaded yet');
     }
-    return claim(def);
+    return claim(namespace, def);
   }
 
   function enable(options: PageAgentOptions = {}): () => void {
     // Exactly the origin the app named: a `*` equals none
     if (!isLoopback(location.hostname) && !(options.allowRemoteDevOrigin && location.origin === options.allowRemoteDevOrigin)) return () => {};
-    // Nobody was in any more, and the tab's own record says nobody was cut off: a new start
-    if (sessions.size === 0 && ![...entries.values()].some((entry) => !entry.owner) && stored() === false) killed = false;
     const session = sessionOf(options);
     sessions.add(session);
     refresh();
@@ -433,7 +437,7 @@ function createBridge(): Bridge {
     refresh();
   }
 
-  return Object.freeze({
+  const bridge: PageAgentBridge = {
     version: 1,
     register,
     enable,
@@ -462,8 +466,11 @@ function createBridge(): Bridge {
       listeners.add(listener);
       return () => void listeners.delete(listener);
     },
-    [Symbol.for(OWNER)]: { claim },
-  } satisfies PageAgentBridge & Record<symbol, Internals>) as unknown as Bridge;
+  };
+  const claimOwnHere: ClaimOwn = (def, by) => claim(OWN_NAMESPACE, def, by);
+  ownDoors.set(bridge, claimOwnHere);
+  Object.defineProperty(bridge, Symbol.for(OWNER), { enumerable: false, value: claimOwnHere });
+  return Object.freeze(bridge) as Bridge;
 }
 
 /** The page's bridge, made when first asked for. Null on a server, and wherever values may not show. */
@@ -481,5 +488,7 @@ export const register = (def: BridgeNamespaceDef): BridgeNamespaceHandle =>
   bridgeOrNull()?.register(def) ?? { update() {}, unregister() {} };
 
 /** For debugsy's agent tools */
-export const claimOwn = (def: Omit<BridgeNamespaceDef, "namespace">, owner: Owner): BridgeNamespaceHandle =>
-  bridgeOrNull()![Symbol.for(OWNER)]!.claim({ ...def, namespace: OWN_NAMESPACE }, owner);
+export const claimOwn: ClaimOwn = (def, owner) => {
+  const bridge = bridgeOrNull()!;
+  return (ownDoors.get(bridge) ?? bridge[Symbol.for(OWNER)]!)(def, owner);
+};

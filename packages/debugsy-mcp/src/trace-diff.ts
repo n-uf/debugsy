@@ -106,11 +106,15 @@ function lossIn(trace: Trace, from = 0, to = Infinity): string[] {
   const { events } = trace;
   const oldest = numberOf(trace.oldestSeq) ?? events[0]?.seq ?? 1;
   const head = (numberOf(trace.nextSeq) ?? (events.at(-1)?.seq ?? 0) + 1) - 1;
-  const start = Math.max(1, from);
+  /** The first event there could be in the window. The mark it starts after may be gone. */
+  const start = from + 1;
   const reasons: string[] = [];
-  if ((numberOf(trace.clearedBeforeSeq) ?? 0) > start) reasons.push("cleared");
-  // What is gone was evicted, but for what `clear` took
-  if (oldest > Math.max(start, numberOf(trace.clearedBeforeSeq) ?? 0)) reasons.push("evicted");
+  // A window with no place for an event has lost none
+  if (to > from) {
+    if ((numberOf(trace.clearedBeforeSeq) ?? 0) > start) reasons.push("cleared");
+    // What is gone was evicted, but for what `clear` took
+    if (oldest > Math.max(start, numberOf(trace.clearedBeforeSeq) ?? 0)) reasons.push("evicted");
+  }
   const wanted = Math.min(to, head) - Math.max(from, oldest - 1);
   const there = events.filter(({ seq }) => seq > from && seq <= to).length;
   if (there < wanted) reasons.push("missing-events");
@@ -316,17 +320,22 @@ export const BUDGETS = Object.keys(MEASURES) as (keyof typeof MEASURES)[];
 /** Throws for a budget there isn't: a typo must not pass for a budget that holds */
 export function readBudgets(value: unknown): BudgetSpec {
   if (typeof value !== "object" || value === null || Array.isArray(value)) throw new Error("Budgets must be an object, such as { maxErrors: 0 }");
-  const isLimit = (limit: unknown): boolean => typeof limit === "number" && limit >= 0;
+  const isLimit = (limit: unknown): boolean => typeof limit === "number" && Number.isFinite(limit) && limit >= 0;
   const entries = Object.entries(value).filter(([, limit]) => limit !== undefined);
+  let checks = 0;
   for (const [name, limit] of entries) {
     if (name === "maxRendersByComponent") {
-      if (typeof limit === "object" && limit !== null && Object.values(limit as object).every(isLimit)) continue;
-      throw new Error('"maxRendersByComponent" must be numbers by component name');
+      const limits: unknown[] | null = typeof limit === "object" && limit !== null && !Array.isArray(limit) ? Object.values(limit) : null;
+      if (!limits?.every(isLimit)) throw new Error('"maxRendersByComponent" must be numbers by component name');
+      checks += limits.length;
+      continue;
     }
     if (!Object.hasOwn(MEASURES, name)) throw new Error(`There is no budget "${name}". There are: ${[...BUDGETS, "maxRendersByComponent"].join(", ")}`);
     if (!isLimit(limit)) throw new Error(`"${name}" must be a number from 0`);
+    checks++;
   }
-  if (entries.length === 0) throw new Error("No budget was given");
+  // An empty list of components checks nothing, and nothing would pass
+  if (checks === 0) throw new Error("No budget was given");
   return Object.fromEntries(entries) as BudgetSpec;
 }
 

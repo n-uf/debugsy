@@ -6,10 +6,10 @@ import { createInterface } from "node:readline";
 import { PassThrough } from "node:stream";
 import { configureDebugsy, createDebugsy, defineModule, dsy, type PointHandle } from "@n-uf/debugsy";
 import { type AgentOptions, disableAgent, enableAgent, getAgentKernel } from "@n-uf/debugsy/agent";
+import { type BridgeNamespaceDef, getPageAgentBridge, registerAgentNamespace } from "@n-uf/debugsy/bridge";
 import { Window } from "happy-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { WebSocket } from "ws";
-import { type BridgeNamespaceDef, getPageAgentBridge, registerAgentNamespace } from "../../debugsy/bridge";
 import { type Broker, linkToBroker, readSessions, startBroker, TOOLS } from "../index";
 import { createDebugsyDevHandlers } from "../next-route";
 import { debugsyPage, type PageLike } from "../playwright";
@@ -17,7 +17,7 @@ import { runCli } from "../src/cli/cli";
 import { readManifest } from "../src/manifest";
 import { serveMcp } from "../src/mcp/server";
 import { readTrace } from "../src/trace";
-import { diffTraces, diffWindow, evaluateBudgets } from "../src/trace-diff";
+import { type BudgetSpec, diffTraces, diffWindow, evaluateBudgets } from "../src/trace-diff";
 
 type Json = Record<string, unknown>;
 const ORIGIN = "http://localhost:3000";
@@ -264,6 +264,23 @@ describe("R21: what the broker lets a page say to a model", () => {
     expect(tools.get("c")!.tier).toBe("control");
     expect(problems).toHaveLength(6);
     expect(problems.join("\n")).toMatch(/\$ref/);
+  });
+
+  it("has no pattern that could take ages, and no parameter that a form without a type forgets", () => {
+    const taken = (a: object): boolean =>
+      readManifest([only(tool({ inputSchema: { type: "object", properties: { a } } }))]).namespaces.get("notes")!.tools.size === 1;
+    const slow = [
+      "^(aa?)+b$", "^(a?){25}a{25}b$", "^a{0,500}a{0,500}a{0,500}a{0,500}b$", "^(?:a|a)+b$", "^[^](a+)+[^]b$",
+      `^${"a?".repeat(30)}${"a".repeat(30)}b$`, `^${"(a|a)".repeat(20)}b$`, `^${"a{0,9}".repeat(12)}b$`,
+    ];
+    for (const pattern of slow) expect(taken({ type: "string", pattern }), pattern).toBe(false);
+    const fine = ["^-?\\d+(\\.\\d+)?$", "^(?:ab)+$", "^https?://", "^(get|put|post)$", "^\\d{1,3}(?:\\.\\d{1,3})?$", "^[a-z]{1,64}$"];
+    for (const pattern of fine) expect(taken({ type: "string", pattern }), pattern).toBe(true);
+
+    expect(taken({ required: ["b"] })).toBe(false);
+    expect(taken({ required: ["b"], properties: {} })).toBe(false);
+    const { tools } = readManifest([only(tool({ inputSchema: { type: "object", properties: { a: { properties: { b: {} } } } } }))]).namespaces.get("notes")!;
+    expect(tools.get("a")!.inputSchema).toMatchObject({ properties: { a: { additionalProperties: false } } });
   });
 
   it("does no harm whatever it is", async () => {
@@ -563,6 +580,17 @@ describe("R21: counts that are true or say that they may not be", () => {
     expect(evaluateBudgets(traceWith([]), { maxRenders: 5 }).warnings).toEqual([]);
   });
 
+  it("take no budget that nothing could break", () => {
+    const trace = traceWith([render(1, "Card")]);
+    const wrong: readonly [unknown, RegExp][] = [
+      [{ maxErrors: Infinity }, /number from 0/], [{ maxErrors: NaN }, /number from 0/], [{ maxErrors: [0] }, /number from 0/],
+      [{ maxRendersByComponent: [1] }, /by component name/], [{ maxRendersByComponent: { Card: Infinity } }, /by component name/], [{ maxRendersByComponent: null }, /by component name/],
+      [{ maxRendersByComponent: {} }, /No budget/], [{ maxErrors: undefined }, /No budget/], [{}, /No budget/],
+    ];
+    for (const [spec, message] of wrong) expect(() => evaluateBudgets(trace, spec as BudgetSpec), JSON.stringify(spec)).toThrow(message);
+    expect(evaluateBudgets(trace, { maxErrors: 0, maxRendersByComponent: {} }).checks).toHaveLength(1);
+  });
+
   it("say why a window isn't whole", () => {
     const lines = (from: number, to: number): Json[] => Array.from({ length: to - from + 1 }, (_, i) => ({ kind: "log", seq: from + i, ts: 1, monoMs: 1, point: "a:b", level: "info", message: "x" }));
     const ring = traceWith(lines(6, 20), { oldestSeq: 6, evictedCount: 5, nextSeq: 21 });
@@ -571,6 +599,13 @@ describe("R21: counts that are true or say that they may not be", () => {
     const cleared = traceWith(lines(11, 20), { oldestSeq: 11, clearedBeforeSeq: 11, nextSeq: 21 });
     expect(diffWindow(cleared, { from: 5, to: 15 })).toMatchObject({ incompleteWindow: true, reasons: ["cleared"] });
     expect(diffWindow(cleared, { from: 11, to: 15 })).toMatchObject({ incompleteWindow: false });
+    // Only what came after the mark counts: the mark itself may be the last thing that is gone
+    expect(diffWindow(cleared, { from: 10, to: 15 })).toMatchObject({ incompleteWindow: false, reasons: [], events: 5 });
+    expect(diffWindow(cleared, { from: 9, to: 15 })).toMatchObject({ reasons: ["cleared"] });
+    expect(diffWindow(ring, { from: 5, to: 10 })).toMatchObject({ incompleteWindow: false, reasons: [], events: 5 });
+    expect(evaluateBudgets(ring, { maxErrors: 0 }, { from: 5 })).toMatchObject({ passed: true, incompleteWindow: false });
+    // Nothing fits between a mark and itself, wherever it was
+    for (const at of [3, 10, 20]) for (const log of [ring, cleared]) expect(diffWindow(log, { from: at, to: at }).reasons, String(at)).toEqual([]);
     const thinned = traceWith([...lines(1, 4), ...lines(8, 10)], { nextSeq: 11 });
     expect(diffWindow(thinned, { from: 2, to: 9 })).toMatchObject({ incompleteWindow: true, reasons: ["missing-events"] });
     expect(diffWindow(thinned, { from: 8, to: 10 })).toMatchObject({ incompleteWindow: false });
@@ -634,6 +669,8 @@ describe("R21: Playwright", () => {
     // From the second mark on nothing is gone
     expect(await debugsy.assertBudgets({ maxErrors: 0 }, { fromMarkId: second.markId })).toMatchObject({ passed: true, incompleteWindow: false });
 
+    // Something for `clear` to take: with nothing after the mark nothing would be lost
+    work().info("gone");
     dsy.clear();
     const third = await debugsy.mark("c");
     expect(await debugsy.diffMarks(second.markId, third.markId)).toMatchObject({ incompleteWindow: true, reasons: ["cleared"] });

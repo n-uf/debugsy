@@ -94,9 +94,11 @@ function start(options: AgentOptions, owner: object): void {
   if (slice.killed && !bridge.getState().killed) bridge.kill();
 
   const end = new AbortController();
+  // Only what was left out is the default. Anything that isn't a permission is none, here as in the bridge.
+  const { mode = "read", namespacePermissions } = options;
+  const { debugsy: asked = mode } = namespacePermissions ?? {};
   // `write` adds nothing here: debugsy's tools read the log or steer it
-  const asked = options.namespacePermissions?.debugsy ?? options.mode;
-  const permission = asked === "control" || asked === "off" ? asked : "read";
+  const permission = asked === "control" ? asked : asked === "read" || asked === "write" ? "read" : "off";
   const update = (): void => {
     slice.overridesActive = overrides.active;
     slice.watchedComponents = overrides.watched;
@@ -138,7 +140,7 @@ function start(options: AgentOptions, owner: object): void {
     call: async (method: string, params?: unknown) => {
       if (end.signal.aborted) return JSON.stringify({ error: { code: ERRORS.killed, message: "The agent was cut off" } });
       // Only its own: other libraries' tools are asked through the bridge
-      return bridge.call(String(method).startsWith("debugsy_") ? method : "", params);
+      return bridge.call(typeof method === "string" && method.startsWith("debugsy_") ? method : "", params);
     },
     kill: bridge.kill,
   });
@@ -180,8 +182,8 @@ function start(options: AgentOptions, owner: object): void {
   watchPanel(end.signal);
   const handle = claimOwn(def, log);
   endSession = bridge.enable({
-    mode: options.mode === "control" || options.mode === "write" ? options.mode : "read",
-    namespacePermissions: { ...options.namespacePermissions, debugsy: permission },
+    mode,
+    namespacePermissions: { ...namespacePermissions, debugsy: permission },
     bridgeUrl: options.bridgeUrl,
     pairingNonce: options.pairingNonce,
     allowRemoteDevOrigin: options.allowRemoteDevOrigin,

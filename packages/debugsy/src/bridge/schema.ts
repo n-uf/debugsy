@@ -31,26 +31,44 @@ export function cleanLine(text: unknown, max = MAX_TEXT): string {
   return visible.length > max ? `${visible.slice(0, max - 1).replace(/[\uD800-\uDBFF]$/, "")}…` : visible;
 }
 
+/** By how many times a repeat may differ from itself: 0 for `{3}`, 1 for `?`, 2 for `{1,3}`, no end for `+` */
+function spanOf(repeat: string): number {
+  if (repeat === "" || repeat === "?") return repeat.length;
+  const [, least, most = least] = /^\{(\d+)(?:,(\d*))?\}$/.exec(repeat) ?? [];
+  return most ? Number(most) - Number(least) : Infinity;
+}
+
 /**
  * Whether a pattern may take ages on some input: a repeated group that chooses, or repeats a varying number of times,
- * inside; more than three repeats without an end; a look around or a reference back
+ * inside; more than three repeats whose count may differ by over 16; more than 1024 ways through its short repeats,
+ * optional parts and choices together; a look around or a reference back
  */
 function isRisky(pattern: string): boolean {
-  const groups = [false];
+  /** Whether each group around this place varies, and how many forms it offers. The first is the pattern itself. */
+  const groups = [{ varies: false, forms: 1 }];
   let endless = 0;
-  // An escape and a class of characters count as one plain character
-  const parts = pattern.replace(/\\[^]/g, "_").replace(/\[\^?\]?[^\]]*\]/g, "_");
+  let ways = 1;
+  // An escape and a class of characters count as one plain character, and the `?` of `(?:` makes nothing optional
+  const parts = pattern.replace(/\\[^]/g, "_").replace(/\[[^\]]*\]/g, "_").replaceAll("(?:", "(");
   for (let i = 0; i < parts.length; i++) {
-    const [repeat = ""] = /^(?:[*+]|\{\d+(?:,\d*)?\})/.exec(parts.slice(i + 1)) ?? [];
-    const varies = repeat !== "" && !/^\{\d+\}$/.test(repeat);
+    const [repeat = ""] = /^(?:[*+?]|\{\d+(?:,\d*)?\})/.exec(parts.slice(i + 1)) ?? [];
+    const span = spanOf(repeat);
     let inner: boolean | undefined;
-    if (parts[i] === "(") groups.push(false);
+    if (parts[i] === "(") groups.push({ varies: false, forms: 1 });
     else if (parts[i] === ")") {
-      inner = groups.pop();
-      if (inner && repeat) return true;
+      const group = groups.pop();
+      inner = group?.varies;
+      ways *= group?.forms ?? 1;
+      // Once or not at all is no repeat
+      if (inner && repeat && repeat !== "?") return true;
     }
-    if (inner || varies || parts[i] === "|") groups[groups.length - 1] = true;
-    if (/^[*+]|,\}$/.test(repeat) && ++endless > 3) return true;
+    const around = groups.at(-1);
+    if (!around) return true;
+    if (inner || span > 0 || parts[i] === "|") around.varies = true;
+    if (parts[i] === "|") around.forms++;
+    if (span > 16) endless++;
+    else ways *= span + 1;
+    if (endless > 3 || ways > 1024) return true;
   }
   return /\\[\dk]|\(\?[=!<]/.test(pattern);
 }
@@ -112,7 +130,8 @@ function clean(raw: unknown, at: string, level: number): JsonSchema {
       schema.properties = Object.fromEntries(names.map((name) => [name, inside((value as Raw)[name], name)]));
     } else schema[key] = Array.isArray(value) ? Object.freeze([...(value as unknown[])]) : value;
   }
-  if (schema.type === "object") {
+  // One that says what an object holds is of an object, also where it leaves the type out
+  if (schema.type === "object" || "properties" in schema || "required" in schema) {
     schema.properties ??= {};
     schema.additionalProperties ??= false;
     const known = schema.properties as object;

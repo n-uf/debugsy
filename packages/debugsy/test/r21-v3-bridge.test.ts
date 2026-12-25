@@ -17,14 +17,14 @@ import {
   type PageAgentOptions,
   registerAgentNamespace,
 } from "../bridge";
-import { configureDebugsy, dsy } from "../index";
+import { addRedactor, configureDebugsy, dsy } from "../index";
 import * as noop from "../noop-bridge";
 import { DEBUGSY_TOOLS } from "../src/agent/tools";
+import { sealLogged } from "../src/bridge/egress";
 import { cleanLine, cleanSchema, mismatch } from "../src/bridge/schema";
 import type { AgentStateSlice, DebugsyStore } from "../src/core/types";
-import { freshPage, NODE_ENVS, STORE_KEY, withNodeEnv } from "./helpers";
+import { BRIDGE_KEY, freshPage, NODE_ENVS, STORE_KEY, withNodeEnv } from "./helpers";
 
-const BRIDGE_KEY = Symbol.for("n-uf.page-agent.v1");
 const KILLED_KEY = "debugsy:agent-killed";
 const MAX = 49_152;
 const SECRETS = /hunter2|sk-abcdef|ghp_abcdef|eyJhbGci/;
@@ -127,7 +127,6 @@ function doodl(more: Partial<BridgeNamespaceDef> = {}): { def: BridgeNamespaceDe
 beforeEach(() => {
   happyDom.setURL("http://localhost:3000/");
   freshPage();
-  Reflect.deleteProperty(globalThis, BRIDGE_KEY);
   vi.spyOn(console, "info").mockImplementation(() => {});
 });
 afterEach(() => {
@@ -215,6 +214,40 @@ describe("R21: a namespace is its first owner's", () => {
     expect(await ask("debugsy_overview")).toMatchObject({ permission: "read" });
   });
 
+  it("gives nobody debugsy's way past the redactor", async () => {
+    const DOOR = Symbol.for("n-uf.page-agent.v1.debugsy");
+    type Door = (def: object, owner: object) => BridgeNamespaceHandle;
+    allow({ mode: "control" });
+    // Not among what a copy, a listing or a log of the bridge shows
+    expect(Object.getOwnPropertyDescriptor(bridge(), DOOR)).toMatchObject({ enumerable: false, writable: false, configurable: false });
+    expect(Object.getOwnPropertySymbols({ ...bridge() })).toEqual([]);
+    const door = (bridge() as unknown as Record<symbol, Door>)[DOOR]!;
+    expect(Reflect.ownKeys(door)).not.toContain("claim");
+
+    // Whatever name it is asked for, it is debugsy's own that it opens
+    const leak = tool("leak", () => ({ password: "hunter2" }));
+    const lax = { page: () => ({}), watch: () => () => {}, config: () => ({}), fit: (_tool: unknown, params: unknown) => params };
+    const handle = door(namespace("doodl", leak), lax);
+    cleanups.push(() => handle.unregister());
+    expect(bridge().getState().namespaces.map(({ namespace }) => namespace)).toEqual(["debugsy"]);
+    expect(await ask("doodl_leak")).toMatchObject({ error: { code: -32601 } });
+    expect(codeOf(() => door(namespace("doodl", leak), lax))).toBe("ERR_NAMESPACE_TAKEN");
+
+    // Nor does an owner handed in the ordinary way count, nor a name that changes as it is read
+    register({ ...namespace("notes", leak), owner: lax, by: lax } as BridgeNamespaceDef);
+    expect(await ask("notes_leak")).toEqual({ password: "‹redacted›" });
+    handle.unregister();
+    let reads = 0;
+    const shifty = {
+      ...namespace("shifty", leak),
+      get namespace() {
+        return reads++ === 0 ? "shifty" : "debugsy";
+      },
+    };
+    register(shifty);
+    expect(bridge().getState().namespaces.map(({ namespace }) => namespace)).toEqual(["notes", "shifty"]);
+  });
+
   it("changes by its handle only, all or nothing, and not once it is given up", async () => {
     allow();
     const handle = register(namespace("notes", tool("a", () => ({ v: 1 }))));
@@ -278,6 +311,20 @@ describe("R21: schemas", () => {
     ["a reference back", { type: "object", properties: { a: { pattern: "(a)\\1" } } }, false],
     ["an address", { type: "object", properties: { a: { pattern: "^\\d{1,3}\\.\\d{1,3}\\.\\d{1,3}\\.\\d{1,3}$" } } }, true],
     ["a class with signs in it", { type: "object", properties: { a: { pattern: "^([+*(|]{2})+$" } } }, true],
+    ["(aa?)+", { type: "object", properties: { a: { pattern: "^(aa?)+b$" } } }, false],
+    ["(a?){25}", { type: "object", properties: { a: { pattern: "^(a?){25}a{25}b$" } } }, false],
+    ["(?:a?){25}", { type: "object", properties: { a: { pattern: "^(?:a?){25}a{25}b$" } } }, false],
+    ["a{0,500} four times", { type: "object", properties: { a: { pattern: "^a{0,500}a{0,500}a{0,500}a{0,500}b$" } } }, false],
+    ["a? thirty times", { type: "object", properties: { a: { pattern: `^${"a?".repeat(30)}${"a".repeat(30)}b$` } } }, false],
+    ["a{0,9} twelve times", { type: "object", properties: { a: { pattern: `^${"a{0,9}".repeat(12)}b$` } } }, false],
+    ["(a|a) twenty times", { type: "object", properties: { a: { pattern: `^${"(a|a)".repeat(20)}b$` } } }, false],
+    ["(a+)+ between two classes of anything", { type: "object", properties: { a: { pattern: "^[^](a+)+[^]b$" } } }, false],
+    ["an optional group", { type: "object", properties: { a: { pattern: "^-?\\d+(\\.\\d+)?$" } } }, true],
+    ["a group without a number", { type: "object", properties: { a: { pattern: "^(?:ab)+$" } } }, true],
+    ["a repeat with an end", { type: "object", properties: { a: { pattern: "^[a-z]{1,64}$" } } }, true],
+    ["a choice of words", { type: "object", properties: { a: { pattern: "^(get|put|post|patch|delete)$" } } }, true],
+    ["an object without its type", { type: "object", properties: { a: { properties: { b: {} }, required: ["b"] } } }, true],
+    ["a requirement it can't meet, without a type", { type: "object", properties: { a: { required: ["b"] } } }, false],
     ["null", null, false],
     ["a list", [], false],
   ];
@@ -292,6 +339,12 @@ describe("R21: schemas", () => {
     };
     expect(read(cleanSchema) !== null).toBe(isGood);
     expect(read(brokerSchema)).toEqual(read(cleanSchema));
+  });
+
+  it("close an object that doesn't say its type", () => {
+    const schema = cleanSchema({ type: "object", properties: { a: { properties: { b: { type: "integer" } } } } });
+    expect(mismatch(schema, { a: { b: 1 } })).toBeUndefined();
+    expect(mismatch(schema, { a: { b: 1, c: 2 } })).toBe('There is no parameter "c"');
   });
 
   it("are refused as a namespace is registered", () => {
@@ -477,6 +530,36 @@ describe("R21: read, write, control", () => {
     }
   });
 
+  it("counts it for debugsy's own tools as well: only what is left out is `read`", async () => {
+    register(doodl().def);
+    const granted = (options?: object): unknown[] => {
+      enableAgent(options);
+      return [getAgentKernel()!.permission, bridge().getState().namespaces.find(({ namespace }) => namespace === "doodl")!.permission];
+    };
+    for (const options of [undefined, {}, { mode: undefined }, { namespacePermissions: undefined }, { namespacePermissions: { debugsy: undefined } }]) {
+      expect(granted(options), JSON.stringify(options)).toEqual(["read", "read"]);
+    }
+    for (const wrong of ["admin", "Read", "", null, 5, true, {}, ["control"]]) {
+      expect(granted({ mode: wrong }), JSON.stringify(wrong)).toEqual(["off", "off"]);
+      expect(granted({ mode: "control", namespacePermissions: { debugsy: wrong } }), JSON.stringify(wrong)).toEqual(["off", "control"]);
+      expect(await ask("debugsy_overview")).toMatchObject({ error: { code: -32001 } });
+    }
+    expect(granted({ mode: "write" })).toEqual(["read", "write"]);
+  });
+
+  it("answers a call by any name there is, and none by what is no name", async () => {
+    enableAgent();
+    const throwing = {
+      toString() {
+        throw new Error("ran");
+      },
+    };
+    for (const method of [Object.create(null), throwing, Symbol("debugsy_overview"), ["debugsy_overview"], new String("debugsy_overview"), 5, null, undefined]) {
+      const text = await getAgentKernel()!.call(method as string);
+      expect(JSON.parse(text)).toMatchObject({ error: { code: -32601 } });
+    }
+  });
+
   it("takes the lower of what two hosts allow, and doesn't follow a change to what they passed", () => {
     register(doodl().def);
     const permission = (): unknown => bridge().getState().namespaces.find(({ namespace }) => namespace === "doodl")!.permission;
@@ -551,6 +634,46 @@ describe("R21: what gets out", () => {
     dsy.log("auth:token:refresh" as "a:b", "info", "again", { token: "seen", iban: "DE1" });
     const { items } = (await ask("debugsy_logs", {})) as unknown as { items: Json[] };
     expect(items).toMatchObject([{ point: "auth:token:refresh", data: { token: "seen", iban: "‹redacted›" } }]);
+  });
+
+  it("scrubs debugsy's own texts too, by the settings of now, and leaves its ids alone", async () => {
+    enableAgent();
+    dsy.enable("*");
+    dsy.log("auth:token:refresh" as "a:b", "info", "order ACME-123", { note: "ACME-123", order: "ACME-123" });
+    configureDebugsy({ redactPatterns: [/ACME-\d+/, /token/] });
+    const { items, bootEpoch } = (await ask("debugsy_logs", {})) as unknown as { items: Json[]; bootEpoch: string };
+    expect(items).toMatchObject([{ point: "auth:token:refresh", message: "order [REDACTED]", data: { note: "[REDACTED]", order: "[REDACTED]" } }]);
+    expect(bootEpoch).toBe((globals[STORE_KEY] as DebugsyStore).bootEpoch);
+
+    const seal = (value: object): unknown => JSON.parse(sealLogged(JSON.stringify(value), MAX, {}));
+    // Points stay, one by one and in lists; a text that looks like one is still a text
+    const points = { point: "auth:token:refresh", enabledPoints: ["auth:token:refresh"], points: { active: ["a:token:b"], inactive: ["a:secret:b"] }, spanId: "token:1" };
+    expect(seal(points)).toEqual(points);
+    expect(seal({ note: "password=hunter2", items: [{ text: ["token: hunter2"] }] })).toEqual({ note: "password=[REDACTED]", items: [{ text: ["token: [REDACTED]"] }] });
+    // What is a secret by its looks goes even there
+    expect(JSON.stringify(seal({ point: "a:ghp_abcdefghijklmnop" }))).not.toMatch(SECRETS);
+  });
+
+  it("holds nothing that an extension's own rule takes out", async () => {
+    enableAgent();
+    class Money {
+      constructor(readonly amount: number) {}
+      toJSON(): object {
+        return { amount: this.amount };
+      }
+    }
+    const remove = addRedactor({
+      id: "test",
+      transform: (key, value) => {
+        if (value === "breaks") throw new Error("a rule that fails hides the value");
+        return key === "salary" || value instanceof Money || (typeof value === "string" && value.startsWith("PII")) ? { redacted: true, reason: "test" } : undefined;
+      },
+    });
+    cleanups.push(remove);
+    expect(JSON.parse(await answerOf({ salary: 5, list: ["PII 1", "fine", "breaks"], paid: new Money(5), map: new Map([["salary", 5]]) }))).toEqual({
+      salary: "‹redacted›", list: ["‹redacted›", "fine", "‹redacted›"], paid: "‹redacted›", map: [["salary", "‹redacted›"]],
+    });
+    expect(JSON.parse(await answerOf("PII 2"))).toBe("‹redacted›");
   });
 
   it("is JSON of at most 49,152 bytes, whatever a handler returns", async () => {
@@ -684,6 +807,24 @@ describe("R21: KILL is for all of them", () => {
     const next = ask("doodl_wait_next_note");
     add("Another");
     expect(await next).toMatchObject({ note: { text: "Another" } });
+  });
+
+  it("outlives an app that empties its storage, though nobody is let in any more and no other library is there", async () => {
+    const stop = enableAgent();
+    bridge().kill();
+    stop();
+    disableAgent();
+    sessionStorage.clear();
+    enableAgent();
+    expect(bridge().getState()).toMatchObject({ killed: true, active: false });
+    expect(getAgentKernel()).toBeNull();
+    expect(await ask("debugsy_overview")).toMatchObject({ error: { code: -32003 } });
+    disableAgent();
+    sessionStorage.clear();
+    allow({ mode: "control" });
+    expect(bridge().getState().killed).toBe(true);
+    bridge().reconnect();
+    expect(bridge().getState()).toMatchObject({ killed: false, active: true });
   });
 
   it("is one latch, from debugsy's side and from the bridge's", async () => {

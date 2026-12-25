@@ -2,7 +2,7 @@
  * The last thing that happens to every answer, whoever made it: secrets out, and cut to size. A library that is
  * careless with what it returns can't leak through here, since there is no other way to an agent.
  */
-import { isSecretKey, redactText } from "../kernel/redact";
+import { isSecretKey, redactText, transformed } from "../kernel/redact";
 import type { StoreConfig } from "../kernel/types";
 import { fits, MAX_BYTES, shrink, squeeze } from "./json";
 
@@ -36,8 +36,14 @@ export function redacted(value: unknown, config: StoreConfig): unknown {
 
   const walk = (raw: unknown, key = ""): unknown => {
     if (++nodes > MAX_NODES) return "…";
+    // What an extension takes out of the log it takes out of here too, as the value is and as it would be written
+    const isTaken = (one: unknown): boolean => transformed(key || undefined, one, config) !== undefined;
+    if (isTaken(raw)) return REDACTED;
     let v = raw;
-    if (typeof v === "object" && v !== null && "toJSON" in v && typeof v.toJSON === "function") v = v.toJSON(key) as unknown;
+    if (typeof v === "object" && v !== null && "toJSON" in v && typeof v.toJSON === "function") {
+      v = v.toJSON(key) as unknown;
+      if (isTaken(v)) return REDACTED;
+    }
     if (typeof v === "string") return scrub(v, config);
     if (typeof v === "bigint") return String(v);
     if (typeof v === "number") return Number.isFinite(v) ? v : null;
@@ -69,12 +75,20 @@ export function seal(value: unknown, cap: number, config: StoreConfig): string {
   return shrink({ truncated: true, value: safe }, cap) ?? squeeze({ truncated: true }, cap);
 }
 
+/** debugsy's own ids and words, and lists of them: agents filter and go on by these, so no setting of the app's may touch them */
+const OWN_WORDS = /^(point|enabledPoints|active|inactive|kind|level|verdict|phase|source|bootEpoch)$|Id$/;
+
 /**
- * The same for debugsy's log, whose values were redacted by the app's own settings as they were logged. Doing that
- * twice would spoil points such as `auth:token:refresh` and what `redactAllowKeys` lets through, so here goes only what
- * is a secret by its looks, which no setting ever allows.
+ * The same for debugsy's log, whose values were redacted by the app's own settings as they were logged. Their keys were
+ * judged then, and what `redactAllowKeys` lets through stays; every text is scrubbed once more by the settings of now.
+ * An id has no labelled values: the point `auth:token:refresh` is no secret.
  */
-export function sealLogged(json: string, cap: number): string {
-  const safe = JSON.parse(json, (_key, value: unknown) => (typeof value === "string" ? redactText(value, {}, true) : value)) as object;
-  return squeeze(safe, cap);
+export function sealLogged(json: string, cap: number, config: StoreConfig): string {
+  const walk = (value: unknown, isOwn: boolean): unknown => {
+    if (typeof value === "string") return isOwn ? redactText(value, {}, true) : redactText(value, config);
+    if (Array.isArray(value)) return value.map((item) => walk(item, isOwn));
+    if (typeof value !== "object" || value === null) return value;
+    return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, walk(item, OWN_WORDS.test(key))]));
+  };
+  return squeeze(walk(JSON.parse(json), false) as object, cap);
 }
