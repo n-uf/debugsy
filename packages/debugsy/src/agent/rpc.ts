@@ -8,11 +8,11 @@
  * - A cursor is the `seq` of the last event seen: every `nextSeq` goes back in as `sinceSeq`, and counts from there.
  */
 import { ERRORS, type Refusal, refuse } from "../bridge/errors";
-import { createApi } from "../core/api";
-import { matches } from "../core/glob";
-import { cleanText, hidesValues } from "../core/snapshot";
-import { isEnabled, LEVELS } from "../core/store";
-import type { AgentStateSlice, DebugEvent, DebugsyStore, LogLevel } from "../core/types";
+import { createApi } from "../core-ext/instance";
+import { matches } from "../kernel/glob";
+import { cleanText, hidesValues } from "../kernel/snapshot";
+import { isEnabled, LEVELS } from "../kernel/store";
+import type { AgentStateSlice, DebugEvent, DebugsyStore, LogLevel } from "../kernel/types";
 import { inspectFiberComponent } from "../react/fiber";
 import {
   entryOf,

@@ -26,7 +26,7 @@ import {
   inspectFiberComponent,
   installEarlyReactHook,
 } from "../react";
-import type { DebugsyStore, ErrorEvent, RenderEvent } from "../src/core/types";
+import type { DebugsyStore, ErrorEvent, RenderEvent } from "../src/kernel/types";
 import { freshPage, STORE_KEY, withNodeEnv } from "./helpers";
 
 let container: HTMLElement;

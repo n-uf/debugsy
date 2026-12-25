@@ -22,7 +22,7 @@ import * as noop from "../noop-bridge";
 import { DEBUGSY_TOOLS } from "../src/agent/tools";
 import { sealLogged } from "../src/bridge/egress";
 import { cleanLine, cleanSchema, mismatch } from "../src/bridge/schema";
-import type { AgentStateSlice, DebugsyStore } from "../src/core/types";
+import type { AgentStateSlice, DebugsyStore } from "../src/kernel/types";
 import { BRIDGE_KEY, freshPage, NODE_ENVS, STORE_KEY, withNodeEnv } from "./helpers";
 
 const KILLED_KEY = "debugsy:agent-killed";

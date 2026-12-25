@@ -25,7 +25,7 @@ import {
 } from "../react";
 import { rendersIn } from "../src/agent/analysis";
 import { createOverrides } from "../src/agent/overrides";
-import type { ChangeRecord, DebugsyStore, DebugValue, RenderEvent } from "../src/core/types";
+import type { ChangeRecord, DebugsyStore, DebugValue, RenderEvent } from "../src/kernel/types";
 import { reactStore } from "../src/react/state";
 import { freshPage, hostileValue, STORE_KEY, withNodeEnv } from "./helpers";
 

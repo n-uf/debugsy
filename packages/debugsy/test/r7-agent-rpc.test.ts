@@ -8,7 +8,7 @@ import { TOOLS as MCP_TOOLS } from "../../debugsy-mcp/src/protocol";
 import { type AgentKernel, type AgentOptions, disableAgent, enableAgent, getAgentKernel } from "../agent";
 import { configureDebugsy, defineModule, dsy } from "../index";
 import { captureBoundaryError, discoverReactRoots } from "../react";
-import type { AgentStateSlice, DebugsyStore, RenderEvent } from "../src/core/types";
+import type { AgentStateSlice, DebugsyStore, RenderEvent } from "../src/kernel/types";
 import { freshPage, NODE_ENVS, settled, STORE_KEY, withNodeEnv } from "./helpers";
 
 const MAX = 49_152;
@@ -733,7 +733,7 @@ describe("R7: React", () => {
 
   it("lists the commits a profiler found slow", async () => {
     open();
-    const { emit } = await import("../src/core/store");
+    const { emit } = await import("../src/kernel/store");
     dsy.enable("perf");
     for (const actualMs of [10, 40, 16, 17]) {
       emit(store(), { kind: "render", point: "perf:profiler", level: "debug", message: "x", component: "List", phase: "update", actualMs, baseMs: 1 });
@@ -759,7 +759,7 @@ describe("R7: React", () => {
       expect(answer).not.toHaveProperty("hint");
     }
 
-    const { emit } = await import("../src/core/store");
+    const { emit } = await import("../src/kernel/store");
     emit(store(), { kind: "render", point: "perf:renders", level: "debug", message: "Card rendered", component: "Card", phase: "update" });
     dsy.disable("perf:renders");
     for (const params of [{ mode: "hotspots" }, { mode: "renders" }]) {

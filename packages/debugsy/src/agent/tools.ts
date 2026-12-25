@@ -5,7 +5,7 @@
  */
 import { MAX_BYTES } from "../bridge/json";
 import type { JsonSchema, ToolTier } from "../bridge/types";
-import { LEVELS } from "../core/store";
+import { LEVELS } from "../kernel/store";
 
 export interface DebugsyTool {
   /** `overview` is `debugsy_overview` to an agent */

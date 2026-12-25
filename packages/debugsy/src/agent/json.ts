@@ -1,5 +1,5 @@
 /** What the log holds, as an agent reads it. How an answer is made to fit is the bridge's to know. */
-import type { DebugValue } from "../core/types";
+import type { DebugValue } from "../kernel/types";
 
 export { byteLength, cut, DEFAULT_BYTES, MAX_BYTES, shrink, squeeze } from "../bridge/json";
 
