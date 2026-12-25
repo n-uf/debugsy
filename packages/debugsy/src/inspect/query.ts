@@ -36,9 +36,19 @@ const MAX_SOURCE = 256;
 const MAX_MS = 100;
 
 /**
+ * By how many times a repeat may differ from itself: 0 for `{3}`, 2 for `{1,3}`, no end for `+`. As in the bridge's
+ * schemas (`src/bridge/schema.ts`), which this layer can't import.
+ */
+function spanOf(repeat: string): number {
+  const [, least, most = least] = /^\{(\d+)(?:,(\d*))?\}$/.exec(repeat) ?? [];
+  return most ? Number(most) - Number(least) : Infinity;
+}
+
+/**
  * A pattern can't be stopped once it runs, so one that could take exponential time never starts: a repeated group
- * that itself repeats or offers a choice (`(a+)+`, `(a|a)*`, `(a?a?)+`), or more than a few repeats of varying length
- * (`a*a*a*a*`, `a{1,99}a{1,99}…`), optional parts (`a?a?a?…`) or choices (`(a|a)(a|a)…`) in a row.
+ * that itself repeats or offers a choice (`(a+)+`, `(a|a)*`, `(a?a?)+`), or more than a few repeats that may differ by
+ * over 16 (`a*a*a*a*`, `a{1,99}a{1,99}…`), or too many ways through its short repeats (`\d{1,3}`), optional parts
+ * (`a?a?a?…`) and choices (`(a|a)(a|a)…`) together.
  */
 function risk(source: string): string | null {
   if (source.length > MAX_SOURCE) return `over ${MAX_SOURCE} characters`;
@@ -69,10 +79,15 @@ function risk(source: string): string | null {
     } else if (rest[0] === "?") {
       vary();
       ways *= 2;
-    } else if (/^(?:[*+]|\{\d+,?\d*\})/.test(rest)) {
-      if (wasClosed) return "a repeated group repeats inside";
-      if (/^(?:[*+]|\{\d+,\d*\})/.test(rest) && ++repeats > MAX_REPEATS) return `more than ${MAX_REPEATS} repeats of varying length`;
-      vary();
+    } else {
+      const [repeat] = /^(?:[*+]|\{\d+,?\d*\})/.exec(rest) ?? [];
+      if (repeat) {
+        if (wasClosed) return "a repeated group repeats inside";
+        const span = spanOf(repeat);
+        if (span <= 16) ways *= span + 1;
+        else if (++repeats > MAX_REPEATS) return `more than ${MAX_REPEATS} repeats of varying length`;
+        vary();
+      }
     }
     if (ways > MAX_WAYS) return "too many optional parts or choices";
   }
