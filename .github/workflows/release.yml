@@ -69,7 +69,6 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
-      packages: read
     outputs:
       sum: ${{ steps.pack.outputs.sum }}
     steps:
@@ -96,13 +95,10 @@ jobs:
         with:
           node-version-file: .nvmrc
           cache: pnpm
-          registry-url: https://npm.pkg.github.com
-          scope: "@n-uf"
 
+      # Every dependency (including apps/web's @n-uf/debugsy@26.12.1) comes from npmjs.
       - name: Install
         run: pnpm install --frozen-lockfile
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Lint, check types, test, build the packages
         run: |
