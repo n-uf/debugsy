@@ -1,5 +1,5 @@
 /** Adapters for `attachStore`. They know the two libraries by shape only, so neither is a dependency. */
-import type { ExternalStoreAdapter, PointId } from "../core/types";
+import type { ExternalStoreAdapter, PointId } from "../kernel/types";
 
 export interface StoreAdapterOptions<TState> {
   readonly name: string;

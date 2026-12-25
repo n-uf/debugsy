@@ -6,11 +6,12 @@
  * The message says what differed and in which element, and no value of the app's: what the server and the client had
  * goes into the event's data, which shows in development and test only.
  */
-import { guard } from "../core/env";
-import { own, text } from "../core/read";
-import { snapshot } from "../core/snapshot";
-import { currentStore, emit, isEnabled } from "../core/store";
-import type { LogLevel } from "../core/types";
+import { guard } from "../kernel/env";
+import { currentStore } from "../kernel/page";
+import { own, text } from "../kernel/read";
+import { snapshot } from "../kernel/snapshot";
+import { emit, isEnabled } from "../kernel/store";
+import type { LogLevel } from "../kernel/types";
 
 const ERRORS = "system:errors";
 const INSTALL = Symbol.for("@n-uf/debugsy.hydration");

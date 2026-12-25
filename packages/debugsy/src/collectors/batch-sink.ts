@@ -2,9 +2,10 @@
  * `createBatchSink`: sends the log on, in batches, to where the app says. Nothing makes one by itself, and without a
  * `send` or a `url` it does nothing at all. It gets what every collector gets: redacted, frozen events.
  */
-import { randomHex } from "../core/env";
-import { api } from "../core/global";
-import type { DebugEvent } from "../core/types";
+// Not the store's sinks by hand: only a collector also gets what a v2 copy of debugsy on the page logs
+import { addCollector } from "../core-ext/collectors";
+import { randomHex } from "../kernel/env";
+import type { DebugEvent } from "../kernel/types";
 
 /** What a browser keeps sending after its page is gone: 64 KB, with room to spare */
 const KEEPALIVE_BYTES = 60_000;
@@ -135,7 +136,7 @@ export function createBatchSink(options: BatchSinkOptions): BatchSink {
     else later(flushIntervalMs);
   }
 
-  const remove = api.addCollector({
+  const remove = addCollector({
     // Unlike any other sink's, also one of another copy of debugsy
     id: `batch-sink:${randomHex(4)}`,
     onBatch(events) {

@@ -1,6 +1,7 @@
-import { snapshot } from "../core/snapshot";
-import { currentStore, emit, isEnabled } from "../core/store";
-import type { LogLevel, PointId } from "../core/types";
+import { currentStore } from "../kernel/page";
+import { snapshot } from "../kernel/snapshot";
+import { emit, isEnabled } from "../kernel/store";
+import type { LogLevel, PointId } from "../kernel/types";
 
 /** Logs entries of one type as finished spans. The browser hands them over; nothing is wrapped. */
 function observe<T extends PerformanceEntry>(
