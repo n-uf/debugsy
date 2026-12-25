@@ -18,10 +18,13 @@ import {
   snapshotValue,
 } from "../index";
 import { runWithDebugsyScope } from "../node";
-import { emit } from "../src/kernel/store";
-import type { DebugEvent, DebugsyStore } from "../src/kernel/types";
+import * as noop from "../noop";
+import * as noopCore from "../noop-core";
+import { createStore, emit, isEnabled, LEVELS } from "../src/kernel/store";
+import type { CollectorRuntime, DebugCollector, DebugEvent, DebugsyPlugin, DebugsyStore } from "../src/kernel/types";
 import { freshPage, getters, hostileValue, NODE_ENVS, SCOPE_KEY, settled, STORE_KEY, withNodeEnv } from "./helpers";
 
+const DEFAULTS_KEY = Symbol.for("@n-uf/debugsy.defaults.v2");
 const pageStore = (): DebugsyStore => (globalThis as unknown as Record<symbol, DebugsyStore>)[STORE_KEY]!;
 /** An event of a custom kind, which the `DebugEvent` type doesn't list */
 const events = (): Record<string, unknown>[] => dsy.getSnapshot().events as unknown as Record<string, unknown>[];
@@ -32,7 +35,145 @@ afterEach(() => {
   vi.unstubAllGlobals();
   vi.unstubAllEnvs();
   Reflect.deleteProperty(globalThis, SCOPE_KEY);
+  Reflect.deleteProperty(globalThis, DEFAULTS_KEY);
   freshPage();
+});
+
+/**
+ * What v2's `addCollector` does to a store, word for word: a runtime in the list by id, with no `remove` and no sink.
+ * Whichever copy logs passes the events on.
+ */
+function addCollectorOfV2(s: DebugsyStore, collector: DebugCollector): () => void {
+  const deliver = (runtime: CollectorRuntime): void => {
+    runtime.timer = void clearTimeout(runtime.timer);
+    const batch = runtime.queue;
+    if (!batch.length) return;
+    runtime.queue = [];
+    void runtime.collector.onBatch(batch);
+  };
+  const runtime: CollectorRuntime = { collector, queue: [] };
+  const known = s.collectors.get(collector.id);
+  if (known) deliver(known);
+  s.collectors.set(collector.id, runtime);
+  return () => {
+    deliver(runtime);
+    if (s.collectors.get(collector.id) === runtime) s.collectors.delete(collector.id);
+  };
+}
+
+describe("R2: v2 and v3 copies on one page", () => {
+  const collect = (id: string, rest?: Partial<DebugCollector>) => {
+    const got: string[] = [];
+    const batches: number[] = [];
+    return { got, batches, collector: { id, onBatch: (batch: readonly DebugEvent[]) => void (batches.push(batch.length), got.push(...batch.map(({ message }) => message))), ...rest } satisfies DebugCollector };
+  };
+  const say = (message: string, level: DebugEvent["level"] = "info", point: `${string}:${string}` = "a:b"): void => dsy.log(point, level, message);
+
+  it("v3 passes its events on to v2's collectors, by their level, points, interval and size, each once", async () => {
+    dsy.enable("*");
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const plain = collect("plain");
+    const picky = collect("picky", { minLevel: "warn", points: ["auth:*"] });
+    const slow = collect("slow", { flushIntervalMs: 50 });
+    const broken = collect("broken", { points: [null as unknown as string], onBatch: () => { throw new Error("collector"); } });
+    const removes = [broken, plain, picky, slow].map(({ collector }) => addCollectorOfV2(pageStore(), collector));
+    const v3 = collect("v3");
+    const removeV3 = addCollector(v3.collector);
+    say("one");
+    say("two", "error", "auth:x");
+    say("three", "info", "auth:x");
+    expect(plain.got).toEqual([]);
+    await settled();
+    expect(plain.got).toEqual(["one", "two", "three"]);
+    expect(plain.batches).toEqual([3]);
+    expect(v3.got).toEqual(plain.got);
+    expect(picky.got).toEqual(["two"]);
+    expect(slow.got).toEqual([]);
+    vi.advanceTimersByTime(60);
+    expect(slow.batches).toEqual([3]);
+    for (let i = 0; i < 1000; i++) say("x");
+    expect(slow.batches).toEqual([3, 1000]);
+    await settled();
+    expect(plain.batches).toEqual([3, 1000]);
+    expect(v3.got).toHaveLength(1003);
+    for (const remove of [...removes, removeV3]) remove();
+    say("gone");
+    await settled();
+    vi.advanceTimersByTime(60);
+    expect([plain.got.length, slow.got.length, v3.got.length]).toEqual([1003, 1003, 1003]);
+    vi.useRealTimers();
+  });
+
+  it("v3 in place of v2's: that one gets the last of its events, and none after", async () => {
+    dsy.enable("*");
+    const old = collect("same", { flushIntervalMs: 10_000 });
+    addCollectorOfV2(pageStore(), old.collector);
+    say("before");
+    const next = collect("same");
+    const remove = addCollector(next.collector);
+    expect(old.got).toEqual(["before"]);
+    say("after");
+    await settled();
+    expect([old.got, next.got]).toEqual([["before"], ["after"]]);
+    remove();
+    expect(pageStore().collectors.size).toBe(0);
+  });
+
+  it("v2's in place of v3's: that one stops, and nothing of it stays in the store", async () => {
+    dsy.enable("*");
+    for (const replaced of [true, false]) {
+      const old = collect("same");
+      const removeOld = addCollector(old.collector);
+      say("before");
+      const next = collect("same");
+      const removeNext = addCollectorOfV2(pageStore(), next.collector);
+      expect(old.got).toEqual(["before"]);
+      // Found out by an event, or by the end of a burst that had none
+      if (replaced) say("after");
+      else dsy.enable("other");
+      await settled();
+      expect(old.got).toEqual(["before"]);
+      expect(next.got).toEqual(replaced ? ["after"] : []);
+      expect([pageStore().sinks!.size, pageStore().subscribers.size]).toEqual([0, 0]);
+      // The old remover leaves the new one alone
+      removeOld();
+      expect(pageStore().collectors.size).toBe(1);
+      removeNext();
+    }
+  });
+
+  it("a server's log is on while there is a collector of either kind", () => {
+    const s = createStore(undefined, true);
+    expect(isEnabled(s, "a:b")).toBe(false);
+    const { collector } = collect("v2");
+    addCollectorOfV2(s, collector);
+    expect(isEnabled(s, "a:b")).toBe(true);
+  });
+});
+
+describe("a point's methods", () => {
+  it("work apart from it, spread, and as callbacks", async () => {
+    const point = defineModule("m", { label: "M", points: { p: { label: "P" } } }).p;
+    dsy.enable("m");
+    const { info, isEnabled: on, lazy, span, trace } = point;
+    info("one", { a: 1 });
+    expect(on()).toBe(true);
+    lazy("warn", () => ({ message: "two" }));
+    span("three").end();
+    expect(trace("four", (inner) => inner.name)).toBe("four");
+    const copy = { ...point };
+    expect(Object.keys(copy).sort()).toEqual(["id", "isEnabled", "lazy", "span", "trace", ...LEVELS].sort());
+    copy.success("five");
+    await Promise.reject(new Error("no")).catch(point.error);
+    expect(events().map(({ message, level, point: id }) => [message, level, id])).toEqual([
+      ["one", "info", "m:p"],
+      ["two", "warn", "m:p"],
+      ["three", "info", "m:p"],
+      ["four", "info", "m:p"],
+      ["five", "success", "m:p"],
+      ["error", "error", "m:p"],
+    ]);
+  });
 });
 
 describe("R16: slices", () => {
@@ -138,6 +279,37 @@ describe("R16: slices", () => {
     expect(() => (dsy.clear(), dsy.emergencyStop(true))).not.toThrow();
     expect(told.mock.calls).toEqual([[7], [7, true]]);
   });
+
+  it.each([
+    ["the real one", { defineSlice, createDebugsy }],
+    ["/noop", noop],
+    ["/noop/core", { ...noopCore, createDebugsy: noop.createDebugsy }],
+  ])("make each state once, one per log: %s", (_name, copy) => {
+    const init = vi.fn(() => ({ n: 0 }));
+    const slice = copy.defineSlice({ id: "once", init });
+    const [a, b] = [copy.createDebugsy(), copy.createDebugsy()];
+    slice.reset(a);
+    slice.get(a).n = 1;
+    expect(init).toHaveBeenCalledTimes(1);
+    expect([slice.get(a).n, slice.get(b).n, slice.get().n]).toEqual([1, 0, 0]);
+    expect(init).toHaveBeenCalledTimes(3);
+    slice.reset(a);
+    slice.get().n = 2;
+    expect([slice.get(a).n, slice.get(b).n, slice.get().n]).toEqual([0, 0, 2]);
+    expect(init).toHaveBeenCalledTimes(4);
+  });
+
+  it("a limit that is no number is the default one, and lifts nothing", () => {
+    for (const wrong of [NaN, Infinity, -Infinity, "9" as unknown as number]) {
+      const debugsy = createDebugsy({ maxEvents: wrong, maxBytes: 5000 });
+      for (let i = 0; i < 100; i++) debugsy.log("a:b", "info", "x".repeat(200));
+      expect(debugsy.getSnapshot().events.length).toBeLessThan(20);
+      const other = createDebugsy({ maxEvents: 10, maxBytes: wrong });
+      defineSlice({ id: "wide", maxBytes: wrong, init: () => 0 }).get(other);
+      for (let i = 0; i < 30; i++) other.log("a:b", "info", "x");
+      expect(other.getSnapshot().events).toHaveLength(10);
+    }
+  });
 });
 
 describe("R16: events of custom kinds", () => {
@@ -186,6 +358,41 @@ describe("R16: events of custom kinds", () => {
       { level: "info", message: "object(1)", tags: ["object(1)"], traceId: "object(1)", spanId: "array(1)", data: { $t: "hidden", shape: "object(1)" } },
       { message: "ext:x" },
     ]);
+  });
+
+  it("take a name of their own after ext:, and leave out what isn't there or would reach a prototype", () => {
+    dsy.enable("*");
+    for (const kind of ["ext:", "ext", "log", "", undefined, null, 7, { toString: () => "ext:x" }] as unknown as "ext:x"[]) {
+      expect(() => registerEventKind({ kind, validate: () => ({}) })()).not.toThrow();
+      expect(pageStore().customEventSchemas?.size ?? 0).toBe(0);
+      emitCustomEvent(kind, { point: "a:b" });
+    }
+    expect(events()).toEqual([]);
+
+    const payload = JSON.parse('{"point":"a:b","__proto__":{"polluted":1},"constructor":1,"prototype":2,"fine":3}') as { point: "a:b" };
+    emitCustomEvent("ext:x", { ...payload, message: undefined, level: undefined, tags: undefined, traceId: undefined, spanId: undefined });
+    emitCustomEvent("ext:x", payload);
+    for (const event of events()) {
+      expect(event).toMatchObject({ kind: "ext:x", level: "info", message: "ext:x", fine: 3 });
+      expect(Object.keys(event).sort()).toEqual(["fine", "kind", "level", "message", "monoMs", "point", "seq", "ts"]);
+      expect(Object.getPrototypeOf(event)).toBe(Object.prototype);
+    }
+    expect(({} as { polluted?: number }).polluted).toBeUndefined();
+  });
+
+  it("have 64 tags at most, read without running any of the app's code", () => {
+    dsy.enable("*");
+    const ran = vi.fn(() => "x");
+    const trap = Object.defineProperty(["a", "b"], "1", { get: ran });
+    trap.map = ran as never;
+    const proxy = new Proxy(["a"], { get: ran });
+    emitCustomEvent("ext:x", { point: "a:b", tags: trap });
+    emitCustomEvent("ext:x", { point: "a:b", tags: proxy });
+    emitCustomEvent("ext:x", { point: "a:b", tags: Array.from({ length: 1e6 }, (_, i) => `t${i}`) });
+    expect(ran).not.toHaveBeenCalled();
+    const tags = events().map((event) => event.tags as string[]);
+    expect(tags.map(({ length }) => length)).toEqual([2, 1, 64]);
+    expect([tags[0]![0], tags[1]![0], tags[2]!.at(-1)]).toEqual(["a", "a", "t63"]);
   });
 
   it("come back from a trace as they went in, once their kind is known", () => {
@@ -270,6 +477,100 @@ describe("R16: events of custom kinds", () => {
   });
 });
 
+describe("R16: a trace file is anybody's", () => {
+  const base = { seq: 1, ts: 1, monoMs: 1, point: "a:b", level: "info", message: "m" };
+  const parse = (events: string, rest = ""): ReturnType<typeof parseTrace> => parseTrace(`{"schemaVersion":2,"events":[${events}]${rest}}`);
+  const read = (event: object): unknown => parse(JSON.stringify({ ...base, ...event })).events[0];
+
+  it("no key of it reaches a prototype, however deep", () => {
+    const trace = parse(
+      '{"seq":1,"ts":1,"monoMs":1,"point":"a:b","level":"info","message":"m","kind":"log","__proto__":{"polluted":1},"constructor":{"prototype":{"polluted":1}}}',
+      ',"__proto__":{"polluted":1},"modules":{"__proto__":{"polluted":1},"m":{"label":"M","constructor":1,"points":{}}}',
+    );
+    const seen = JSON.stringify(trace);
+    expect(seen).not.toMatch(/polluted|__proto__|constructor|prototype/);
+    expect(trace.modules).toEqual({ m: { label: "M", points: {} } });
+    for (const object of [trace, trace.events[0]!, trace.modules]) {
+      expect(Object.getPrototypeOf(object)).toBe(Object.prototype);
+      expect((object as { polluted?: number }).polluted).toBeUndefined();
+    }
+    let handed: object = {};
+    registerEventKind({ kind: "ext:x", validate: (raw) => (handed = raw) });
+    parse('{"seq":1,"ts":1,"monoMs":1,"point":"a:b","level":"info","message":"m","kind":"ext:x","own":{"__proto__":{"polluted":1}}}');
+    expect(JSON.stringify(handed)).toContain('"own":{}');
+  });
+
+  it("what can't be turned into text or a number is dropped, and never throws", () => {
+    const nasty = '{"toString":null,"valueOf":null}';
+    for (const field of ["kind", "seq", "ts", "level", "message", "data"]) {
+      const text = JSON.stringify({ ...base, kind: "log", data: 1 }).replace(new RegExp(`"${field}":("[^"]*"|\\d+)`), `"${field}":${nasty}`);
+      expect(text).toContain(nasty);
+      expect(parse(text)).toMatchObject({ events: [], droppedCount: 1 });
+    }
+    fc.assert(
+      fc.property(fc.array(fc.oneof(fc.jsonValue(), fc.record({ kind: fc.constantFrom("log", "span", "ext:x", "c", "v", "toString"), seq: fc.jsonValue(), data: fc.jsonValue() }))), (list) => {
+        expect(parseTrace(JSON.stringify({ schemaVersion: 2, events: list })).droppedCount).toBe(list.length);
+      }),
+    );
+    expect(() => parseTrace("null")).toThrow("Not a debugsy v2 trace");
+    expect(() => parseTrace('{"schemaVersion":2,"events":{"length":1}}')).toThrow("Not a debugsy v2 trace");
+  });
+
+  it("counts what it drops on top of a number, never of a text", () => {
+    expect(parse("7", ',"droppedCount":"9"').droppedCount).toBe(1);
+    expect(parse("7", ',"droppedCount":1e999').droppedCount).toBe(1);
+    expect(parse("7", ',"droppedCount":{"valueOf":null}').droppedCount).toBe(1);
+    expect(parse("7", ',"droppedCount":4').droppedCount).toBe(5);
+    expect(parse("").droppedCount).toBe(0);
+  });
+
+  it("a schema can't fill in what every event has, not even where the file has nothing", () => {
+    const forget = registerEventKind({
+      kind: "ext:x",
+      validate: () => ({ kind: "log", seq: 9, ts: 9, monoMs: 9, point: "x:y", level: "error", message: "x", tags: "boom", traceId: 1, spanId: {}, data: [1], mine: 1 }),
+    });
+    expect(read({ kind: "ext:x" })).toEqual({ ...base, kind: "ext:x", mine: 1 });
+    expect(read({ kind: "ext:x", tags: ["a"], data: { $t: "undefined" } })).toEqual({ ...base, kind: "ext:x", tags: ["a"], data: { $t: "undefined" }, mine: 1 });
+    forget();
+  });
+
+  it("keeps the listed fields of what is in an event too, and only words it knows", () => {
+    const change = { key: "a", verdict: "added", to: { $t: "undefined" }, count: 1, frequent: true, phase: "init" };
+    const crumb = { ts: 1, type: "navigation", target: "/" };
+    const more = { html: "<img onerror>" };
+    expect(read({ kind: "store", store: "s", changes: [{ ...change, ...more, to: { ...change.to, ...more } }] })).toEqual({ ...base, kind: "store", store: "s", changes: [change] });
+    expect(read({ kind: "error", source: "s", count: 1, breadcrumbs: [{ ...crumb, ...more }] })).toEqual({ ...base, kind: "error", source: "s", count: 1, breadcrumbs: [crumb] });
+    for (const type of ["click", "navigation", "nav", "input", "visibility", "focus"]) expect(read({ kind: "error", source: "s", count: 1, breadcrumbs: [{ ...crumb, type }] })).toBeDefined();
+    for (const type of ["boom", ["click"], null, 1]) expect(read({ kind: "error", source: "s", count: 1, breadcrumbs: [{ ...crumb, type }] })).toBeUndefined();
+    for (const status of ["ok", "error", "cancelled", "expired"]) expect(read({ kind: "span", status, durationMs: 1 })).toBeDefined();
+    for (const status of ["boom", ["ok"], "", null, "toString"]) expect(read({ kind: "span", status, durationMs: 1 })).toBeUndefined();
+  });
+
+  it("takes every value a snapshot can be, and none that only looks like one", () => {
+    const wide = { maxMs: 0, s: "x", n: [NaN, -0, 1n, Symbol("s"), new Date(0), /x/g, () => {}, undefined, null, true], m: new Map([[{ a: 1 }, new Set([1])]]), e: new Error("no", { cause: 1 }), b: new Uint8Array(3), el: { $$typeof: Symbol.for("react.element"), type: "a" }, get g() { return 1; }, password: "x" };
+    const self = Object.assign(wide, { long: "é".repeat(3000), deep: [[[[[[[[1]]]]]]]] });
+    const value = snapshotValue({ self, again: self });
+    expect(read({ kind: "log", data: value })).toEqual({ ...base, kind: "log", data: value });
+    fc.assert(
+      fc.property(hostileValue, (make) => {
+        const data = snapshotValue(make());
+        expect(read({ kind: "log", data })).toEqual(JSON.parse(JSON.stringify({ ...base, kind: "log", data })));
+      }),
+      { numRuns: 100 },
+    );
+    const bad = [
+      {}, [], [1], { $t: "boom" }, { $t: 1 }, { $t: ["undefined"] }, { $t: "toString" }, { $t: "number" }, { $t: "number", v: 1 }, { $t: "string", v: "x" }, { $t: "function", name: "f" },
+      { $t: "error", name: "E" }, { $t: "array", size: 1 }, { $t: "array", size: 1, items: {} }, { $t: "array", size: 1, items: [[1]] }, { $t: "map", size: 1, entries: [[1]] },
+      { $t: "map", size: 1, entries: [[1, 2, 3]] }, { $t: "object", size: 1, entries: [[1, 1]] }, { $t: "object", size: 1, entries: [["a", { $t: "boom" }]] }, { $t: "bytes", type: "x", byteLength: 1, preview: ["1"] },
+      { $t: "dom" }, { $t: "ref" }, { $t: "redacted" }, { $t: "hidden", shape: 1 },
+    ];
+    for (const data of bad) expect(read({ kind: "log", data }), JSON.stringify(data)).toBeUndefined();
+    let deep: unknown = 1;
+    for (let i = 0; i < 200; i++) deep = { $t: "array", id: 1, size: 1, items: [deep] };
+    expect(read({ kind: "log", data: deep })).toBeUndefined();
+  });
+});
+
 describe("R16: redaction on every way in", () => {
   it.each(NODE_ENVS)("scrubs custom events, and hides their values outside development and test (NODE_ENV %s)", async (env) => {
     vi.stubEnv("NODE_ENV", env);
@@ -350,6 +651,18 @@ describe("R16: redaction on every way in", () => {
     remove();
     expect(snapshotValue(42)).toBe(42);
   });
+
+  it("goes by what a transform says, not by whether it says something", () => {
+    const answers: unknown[] = [{ redacted: true, reason: "pii" }, { redacted: true }, { redacted: true, reason: { raw: "MARK" } }, { redacted: false, reason: "no" }, {}, true, "yes", null];
+    const seen = answers.map((answer) => {
+      const remove = addRedactor({ id: "t", transform: () => answer as undefined });
+      const value = snapshotValue(1);
+      remove();
+      return value;
+    });
+    const redacted = (reason: string) => ({ $t: "redacted", reason });
+    expect(seen).toEqual([redacted("pii"), redacted("custom"), redacted("custom"), 1, 1, 1, 1, 1]);
+  });
 });
 
 describe("R16: plugins", () => {
@@ -377,6 +690,36 @@ describe("R16: plugins", () => {
     expect(pageStore().customEventSchemas!.size).toBe(0);
     stayed();
     expect(redactString(text)).toBe(text);
+  });
+
+  it("are undone the last thing first: a cleanup still logs under the plugin's own redactors, and no subscriber stays", async () => {
+    dsy.enable("*");
+    const order: string[] = [];
+    const heard = vi.fn();
+    const plugin: DebugsyPlugin = {
+      id: "p",
+      setup: (kernel) => {
+        kernel.addRedactor({ id: "p", patterns: [/plugged/] });
+        kernel.dsy.subscribe(heard);
+        kernel.use({ id: "inner", setup: () => () => void order.push("inner") });
+        return () => {
+          order.push("outer");
+          kernel.dsy.log("a:b", "info", "plugged");
+        };
+      },
+    };
+    const remove = getKernel().use(plugin);
+    dsy.log("a:b", "info", "plugged");
+    await settled();
+    expect(heard).toHaveBeenCalledTimes(1);
+    remove();
+    expect(order).toEqual(["outer", "inner"]);
+    expect(events().map(({ message }) => message)).toEqual(["[REDACTED]", "[REDACTED]"]);
+    expect(pageStore().subscribers.size).toBe(0);
+    dsy.log("a:b", "info", "plugged");
+    await settled();
+    expect(heard).toHaveBeenCalledTimes(1);
+    expect(events().at(-1)!.message).toBe("plugged");
   });
 
   it("that throw leave the app alone, and what they had added can still be undone", () => {
@@ -444,7 +787,7 @@ describe("R16: the built-in points", () => {
 describe("R16: on a server", () => {
   beforeEach(() => vi.stubGlobal("window", undefined));
 
-  it("nothing of it lands on globalThis, and no event is kept", async () => {
+  it("only what is there to redact by lands on globalThis, for as long as it is there, and no event is kept", async () => {
     vi.resetModules();
     const { addCollector: collect, ...core } = await import("../index");
     const before = Reflect.ownKeys(globalThis);
@@ -452,8 +795,13 @@ describe("R16: on a server", () => {
     const remove = collect({ id: "ssr", onBatch: (batch) => void received.push(...batch) });
     const slice = core.defineSlice({ id: "ssr", init: () => ({ n: 0 }) });
     slice.get().n++;
+    core.dsy.log("a:b", "info", "an ordinary line");
+    await settled();
+    expect(received.splice(0)).toHaveLength(1);
+    expect(Reflect.ownKeys(globalThis)).toEqual(before);
     const removeRedactor = core.addRedactor({ id: "ssr", patterns: [/inner/] });
-    core.registerEventKind({ kind: "ext:ssr", validate: () => ({}) });
+    const removeKind = core.registerEventKind({ kind: "ext:ssr", validate: () => ({}) });
+    expect(Reflect.ownKeys(globalThis)).toEqual([...before, DEFAULTS_KEY]);
     core.getKernel().use({ id: "ssr", setup: () => undefined });
     core.defineModule("m", { label: "M", points: { p: { label: "P" } } }).p.info("inner");
     core.emitCustomEvent("ext:ssr", { point: "m:p", password: "hunter2" });
@@ -466,7 +814,54 @@ describe("R16: on a server", () => {
     expect(core.dsy.getSnapshot().marks).toBeUndefined();
     remove();
     removeRedactor();
+    expect(Reflect.ownKeys(globalThis)).toEqual([...before, DEFAULTS_KEY]);
+    removeKind();
+    removeKind();
     expect(Reflect.ownKeys(globalThis)).toEqual(before);
+  });
+
+  it("what is added as the server starts holds in every scope after it, whichever copy added it", async () => {
+    const early = runWithDebugsyScope((debugsy) => debugsy);
+    vi.resetModules();
+    const other = await import("../core");
+    const forget = [
+      other.addRedactor({ id: "start", keys: ["iban"], patterns: [/start-\w+/] }),
+      other.registerEventKind({ kind: "ext:start", validate: ({ total }) => ({ total }) }),
+    ];
+    const own = [
+      addRedactor({ id: "own", patterns: [/own-\w+/] }),
+    ];
+    const read = (): unknown =>
+      parseTrace(JSON.stringify({ schemaVersion: 2, events: [{ kind: "ext:start", seq: 1, ts: 1, monoMs: 1, point: "a:b", level: "info", message: "m", total: 1 }] })).events.length;
+    const { p } = defineModule("m", { label: "M", points: { p: { label: "P" } } });
+    const run = (name: string, wait: number) =>
+      runWithDebugsyScope(async (debugsy) => {
+        addRedactor({ id: name, patterns: [new RegExp(`only-${name}`)] });
+        registerEventKind({ kind: `ext:${name}`, validate: () => ({}) });
+        // Replaces the default for this request alone
+        if (name === "b") addRedactor({ id: "own", patterns: [/nothing/] });
+        await new Promise((resolve) => setTimeout(resolve, wait));
+        p.info("start-1 own-1 only-a only-b", { iban: "MARK" });
+        return [debugsy.getSnapshot().events[0]!, read()] as const;
+      });
+    const [a, b] = await Promise.all([run("a", 6), run("b", 1)]);
+    expect([a[0].message, b[0].message]).toEqual([
+      "[REDACTED] [REDACTED] [REDACTED] only-b",
+      "[REDACTED] own-1 only-a [REDACTED]",
+    ]);
+    for (const [event, known] of [a, b]) {
+      expect(JSON.stringify(event)).not.toContain("MARK");
+      expect(known).toBe(1);
+    }
+    // Nothing of a request's got into the defaults, nor the defaults into a scope that was there before them
+    const defaults = (globalThis as unknown as Record<symbol, Pick<DebugsyStore, "customRedactors" | "customEventSchemas">>)[DEFAULTS_KEY]!;
+    expect([...defaults.customRedactors!.keys()]).toEqual(["start", "own"]);
+    expect([...defaults.customEventSchemas!.keys()]).toEqual(["ext:start"]);
+    early.log("a:b", "info", "start-1");
+    expect(early.getSnapshot().events[0]!.message).toBe("start-1");
+    for (const remove of [...forget, ...own]) remove();
+    expect(DEFAULTS_KEY in globalThis).toBe(false);
+    expect(await run("c", 0)).toMatchObject([{ message: "start-1 own-1 only-a only-b" }, 0]);
   });
 
   it("each scope has its own slices, redactors and custom events", async () => {

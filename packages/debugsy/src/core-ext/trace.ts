@@ -1,4 +1,5 @@
 /** `.debugsy.json` files: the log as text, and that text read back */
+import { RESERVED } from "../kernel/extend";
 import { currentStore } from "../kernel/page";
 import { LEVELS, runtimeSnapshot } from "../kernel/store";
 import type { DebugEvent, DebugsyInstance, DebugsyTrace } from "../kernel/types";
@@ -9,62 +10,94 @@ export const exportTrace: DebugsyInstance["exportTrace"] = () => JSON.stringify(
 type Raw = Record<string, unknown>;
 
 /**
- * The fields of an event, by kind: `name:type`, or `name?type` for one that may be missing. The types are the keys of
- * `CHECKS`. An event with a field of another type is dropped, and so is any field not listed.
+ * What may be in a file: `name:type`, or `name?type` for a field that may be missing, and `*` after the type for a
+ * list. The type is a letter that `read` knows or that is a shape below. An event with a field of another type is
+ * dropped, and a field that isn't listed is left out, all the way down.
  */
-const BASE = "kind:s seq:n ts:n monoMs:n point:s level:l message:s tags?S traceId?s spanId?s data?v ";
-const KINDS: Raw = {
+const BASE = "kind:s seq:n ts:n monoMs:n point:s level:l message:s tags?s* traceId?s spanId?s data?v ";
+const SHAPES: Readonly<Record<string, string>> = {
+  // Events, by kind
   log: "cause?v",
-  span: "status:s durationMs:n parentSpanId?s annotations?V result?v",
-  render: "component:s commits?n changes?C phase?s actualMs?n baseMs?n",
-  error: "source:s count:n componentStack?s ownerStack?s breadcrumbs?B",
-  store: "store:s changes:C",
+  span: "status:o durationMs:n parentSpanId?s annotations?v* result?v",
+  render: "component:s commits?n changes?c* phase?s actualMs?n baseMs?n",
+  error: "source:s count:n componentStack?s ownerStack?s breadcrumbs?u*",
+  store: "store:s changes:c*",
   mark: "markId:s",
+  // What is in them: a change, a user's action, and the entries of a map and of an object
+  c: "key:s verdict:s from?v to?v count?n frequent?b phase?s",
+  u: "ts:n type:t target:s",
+  m: "0:v 1:v",
+  e: "0:s 1:v",
 };
-
-const isRecord = (value: unknown): value is Raw => typeof value === "object" && value !== null && !Array.isArray(value);
-
-const CHECKS: Record<string, (value: unknown) => boolean> = {
-  s: (value) => typeof value === "string",
-  n: (value) => Number.isFinite(value),
-  l: (value) => LEVELS.includes(value as DebugEvent["level"]),
-  /** A `DebugValue`, by its outside */
-  v: (value) => (isRecord(value) ? typeof value.$t === "string" : !Array.isArray(value)),
-  C: (value) => isRecord(value) && !!pick(value, "key:s verdict:s from?v to?v count?n frequent?b phase?s"),
-  B: (value) => isRecord(value) && !!pick(value, "ts:n type:s target:s"),
-  b: (value) => typeof value === "boolean",
+/** The shapes of a tagged `DebugValue`, and the `$t`s that have it */
+const TAGGED = [
+  ["", "undefined getter opaque"],
+  ["v:s", "number bigint symbol date regexp"],
+  ["v:s length:n", "string"],
+  ["name:s", "element dom fiber"],
+  ["name:s arity:n", "function"],
+  ["name:s message:s stack?s cause?v", "error"],
+  ["size:n items:v*", "array set"],
+  ["size:n entries:m*", "map"],
+  ["name?s size:n entries:e*", "object"],
+  ["type:s byteLength:n preview:n*", "bytes"],
+  ["id:n", "ref"],
+  ["reason:s", "redacted"],
+  ["shape:s", "cut hidden"],
+] as const;
+const WORDS: Readonly<Record<string, readonly unknown[]>> = {
+  l: LEVELS,
+  o: ["ok", "error", "cancelled", "expired"],
+  t: ["click", "navigation", "nav", "input", "visibility", "focus"],
 };
-/** A capital letter that isn't a check of one item's own is a list of the small one */
-const check = (type: string, value: unknown): boolean =>
-  /[A-Z]/.test(type)
-    ? Array.isArray(value) && value.every(CHECKS[type] ?? CHECKS[type.toLowerCase()]!)
-    : CHECKS[type]!(value);
+/** Deeper than any snapshot goes. An entry of a map or an object is a step of its own. */
+const MAX_DEPTH = 128;
+
+/** The value as it may be used, or undefined, which no JSON value is, when it's of another type */
+function read(type: string, value: unknown, depth: number): unknown {
+  if (type === "n") return Number.isFinite(value) ? value : undefined;
+  if (WORDS[type]) return WORDS[type].includes(value) ? value : undefined;
+  if (typeof value !== "object" || value === null) {
+    return type === "v" || typeof value === { s: "string", b: "boolean" }[type] ? value : undefined;
+  }
+  const isPair = type === "m" || type === "e";
+  if (Array.isArray(value) ? !isPair || value.length !== 2 : isPair) return undefined;
+  if (depth > MAX_DEPTH) return undefined;
+  const raw = value as Raw;
+  const shape = type === "v" ? TAGGED.find(([, tags]) => tags.split(" ").includes(raw.$t as string)) : [SHAPES[type]];
+  const kept = shape?.[0] !== undefined && pick(raw, type === "v" ? `$t:s id?n ${shape[0]}` : shape[0], depth + 1);
+  return kept ? (isPair ? Object.values(kept) : kept) : undefined;
+}
 
 /** The listed fields and no others, in the order they came, or nothing when one of them is wrong */
-function pick(raw: Raw, fields: string): Raw | undefined {
-  const names = new Set<string>();
-  for (const [, name, need, type] of fields.matchAll(/(\w+)([:?])(\w)/g)) {
+function pick(raw: Raw, fields: string, depth = 0): Raw | undefined {
+  const kept = new Map<string, unknown>();
+  for (const [, name, need, type, many] of fields.matchAll(/([$\w]+)([:?])(\w)(\*?)/g)) {
     const value = raw[name!];
-    if (value === undefined ? need === ":" : !check(type!, value)) return undefined;
-    names.add(name!);
+    if (value === undefined && need === "?") continue;
+    const all = (many ? value : [value]) as unknown[];
+    const found = Array.isArray(all) ? all.map((one) => read(type!, one, depth)) : [undefined];
+    if (found.includes(undefined)) return undefined;
+    kept.set(name!, many ? found : found[0]);
   }
-  return Object.fromEntries(Object.entries(raw).filter(([key]) => names.has(key)));
+  return Object.fromEntries(Object.keys(raw).flatMap((key) => (kept.has(key) ? [[key, kept.get(key)]] : [])));
 }
 
 /** One event of a file as it may be used, or nothing */
-function readEvent(raw: unknown, last: number): Raw | undefined {
-  if (!isRecord(raw)) return undefined;
-  const kind = String(raw.kind);
+function readEvent(raw: Raw | null, last: number): Raw | undefined {
   // In the order they were logged, each with a number of its own
-  if (!((raw.seq as number) > last)) return undefined;
-  if (Object.hasOwn(KINDS, kind)) return pick(raw, `${BASE}${KINDS[kind] as string}`);
+  if (typeof raw?.kind !== "string" || typeof raw.seq !== "number" || !(raw.seq > last)) return undefined;
+  const { kind } = raw;
+  // The names of events are longer than those of their parts
+  if (kind[1] && Object.hasOwn(SHAPES, kind)) return pick(raw, BASE + SHAPES[kind]);
   const base = pick(raw, BASE);
-  const schema = kind.startsWith("ext:") && base && currentStore().customEventSchemas?.get(kind);
+  const schema = base && currentStore().customEventSchemas?.get(kind);
   if (!schema) return undefined;
   try {
     const own: unknown = schema.validate(raw);
-    // What every event has isn't the schema's to change
-    return isRecord(own) ? { ...base, ...own, ...base } : undefined;
+    if (typeof own !== "object" || !own || Array.isArray(own)) return undefined;
+    // What every event has isn't the schema's to say, not even where the file has nothing
+    return { ...Object.fromEntries(Object.entries(own).filter(([key]) => !RESERVED.test(key) && key !== "data")), ...base };
   } catch {
     return undefined;
   }
@@ -76,13 +109,16 @@ function readEvent(raw: unknown, last: number): Raw | undefined {
  * `registerEventKind` doesn't know or whose schema turns it down.
  */
 export function parseTrace(json: string): DebugsyTrace {
-  const trace = JSON.parse(json) as DebugsyTrace | null;
+  // No key that reaches a prototype once an object is copied
+  const trace = JSON.parse(json, (key, value: unknown) =>
+    /^(__proto__|constructor|prototype)$/.test(key) ? undefined : value,
+  ) as DebugsyTrace | null;
   if (trace?.schemaVersion !== 2 || !Array.isArray(trace.events)) throw new Error("Not a debugsy v2 trace");
   const events: DebugEvent[] = [];
-  for (const raw of trace.events as unknown[]) {
+  for (const raw of trace.events as (Raw | null)[]) {
     const event = readEvent(raw, events.at(-1)?.seq ?? 0);
     if (event) events.push(event as unknown as DebugEvent);
   }
-  const dropped = trace.events.length - events.length;
-  return { ...trace, events, ...(dropped && { droppedCount: (trace.droppedCount || 0) + dropped }) };
+  const before = Number.isFinite(trace.droppedCount) ? trace.droppedCount : 0;
+  return { ...trace, events, droppedCount: before + trace.events.length - events.length };
 }

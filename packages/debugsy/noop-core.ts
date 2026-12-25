@@ -6,6 +6,7 @@
 import type * as real from "./core";
 import type {
   DebugsyGlobal,
+  DebugsyInstance,
   DebugSpan,
   DebugsyTrace,
   ModuleDef,
@@ -82,9 +83,17 @@ export const dsy: DebugsyGlobal = {
   subscribe: stop,
 };
 
+/** A slice still has its state, one per instance: the extension that defined it reads it */
 export const defineSlice: typeof real.defineSlice = <T>(def: SliceDef<T>): SliceHandle<T> => {
-  let made: { state: T } | undefined;
-  return { get: () => (made ??= { state: def.init() }).state, reset: () => void (made = undefined) };
+  const states = new WeakMap<object, { state: T }>();
+  return {
+    get(debugsy = dsy as DebugsyInstance) {
+      const made = states.get(debugsy) ?? { state: def.init() };
+      states.set(debugsy, made);
+      return made.state;
+    },
+    reset: (debugsy = dsy as DebugsyInstance) => void states.delete(debugsy),
+  };
 };
 export const addRedactor: typeof real.addRedactor = stop;
 export const registerEventKind: typeof real.registerEventKind = stop;

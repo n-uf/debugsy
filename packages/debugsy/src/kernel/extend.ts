@@ -1,21 +1,30 @@
 /** What extensions build on: state of their own, more secrets to redact, and events of their own kinds */
 import { asText, defineModule, dsy } from "./api";
 import { guard } from "./env";
-import { currentStore, STORE_KEY } from "./page";
+import { type Additions, currentStore, dropEmptyDefaults, serverDefaults, STORE_KEY } from "./page";
 import { own } from "./read";
 import { cleanText, snapshot } from "./snapshot";
-import { emit, fit, isEnabled, LEVELS, touch, type EventInput } from "./store";
+import { each, emit, fit, isEnabled, LEVELS, touch, type EventInput } from "./store";
 import type { DebugsyInstance, DebugsyKernel, DebugsyStore, LogLevel, SliceDef, SliceHandle, StoredSlice } from "./types";
 
 /** The store behind an instance, or the one `dsy` works on */
 const storeOf = (debugsy?: DebugsyInstance): DebugsyStore =>
   (debugsy as { [STORE_KEY]?: () => DebugsyStore } | undefined)?.[STORE_KEY]?.() ?? currentStore();
 
-/** Adds an entry. The call it returns takes out that one only, not one that has replaced it since. */
-function register<T>(map: Map<string, T>, key: string, value: T): () => void {
-  map.set(key, value);
+/**
+ * Adds an entry to the current store. The call it returns takes out that one only, not one that has replaced it since.
+ * On a server outside any request the store has the defaults' own map, which every later request starts from.
+ */
+function register(field: keyof Additions, key: string, value: unknown): () => void {
+  const s = currentStore();
+  const map = (((s.stateless ? serverDefaults() : s)[field] as unknown) ??= new Map()) as Map<string, never>;
+  map.set(key, value as never);
+  s[field] = map;
+  // Whoever redacts goes by the settings
+  s.config = { ...s.config, customRedactors: s.customRedactors };
   return () => {
     if (map.get(key) === value) map.delete(key);
+    if (s.stateless) dropEmptyDefaults();
   };
 }
 
@@ -27,8 +36,7 @@ export function defineSlice<T>(def: SliceDef<T>): SliceHandle<T> {
     const slices = (s.slices ??= new Map());
     let slice = slices.get(id);
     if (!slice) {
-      // What isn't a size (NaN, a negative) must not widen the ring's own limit
-      slice = { state: def.init(), maxBytes: maxBytes > 0 ? maxBytes : 0, onClear, onEmergencyStop };
+      slice = { state: def.init(), maxBytes, onClear, onEmergencyStop };
       slices.set(id, slice);
       fit(s);
       touch(s);
@@ -37,58 +45,80 @@ export function defineSlice<T>(def: SliceDef<T>): SliceHandle<T> {
   };
   return {
     get: (debugsy) => at(debugsy).state as T,
-    reset: (debugsy) => void (at(debugsy).state = def.init()),
+    reset(debugsy) {
+      // Made anew, so that `init` runs once whether or not there was one
+      storeOf(debugsy).slices?.delete(id);
+      at(debugsy);
+    },
   };
 }
 
-export const addRedactor: DebugsyKernel["addRedactor"] = (redactor) => {
-  const s = currentStore();
-  const customRedactors = (s.customRedactors ??= new Map());
-  s.config = { ...s.config, customRedactors };
-  return register(customRedactors, redactor.id, redactor);
-};
+export const addRedactor: DebugsyKernel["addRedactor"] = (redactor) => register("customRedactors", redactor.id, redactor);
 
+/** Whatever the types say: this runs as the app starts, where a throw would stop it */
+const isExtKind = (kind: unknown): boolean => typeof kind === "string" && kind.length > 4 && kind.startsWith("ext:");
+
+/** Of another name than `ext:…` it is none of an extension's business, and nothing happens */
 export const registerEventKind: DebugsyKernel["registerEventKind"] = (schema) =>
-  register((currentStore().customEventSchemas ??= new Map()), schema.kind, schema);
+  isExtKind(schema.kind) ? register("customEventSchemas", schema.kind, schema) : () => {};
+
+const MAX_TAGS = 64;
+
+/** What every event has beside its `data`, and what would reach a prototype: no field of an extension's own */
+export const RESERVED = /^(kind|seq|ts|monoMs|point|level|message|tags|traceId|spanId|__proto__|constructor|prototype)$/;
 
 export const emitCustomEvent: DebugsyKernel["emitCustomEvent"] = (kind, payload) =>
   void guard(() => {
     const s = currentStore();
+    /** Text, whatever was passed: a value may leave only as a snapshot. Read without running a getter. */
+    const text = (key: string): string | undefined => {
+      const value = own(payload, key);
+      return value === undefined ? value : asText(value);
+    };
     const point = own(payload, "point");
-    if (!kind.startsWith("ext:") || typeof point !== "string" || !isEnabled(s, point)) return;
+    const level = own(payload, "level");
+    const tags = own(payload, "tags");
+    if (!isExtKind(kind) || typeof point !== "string" || !isEnabled(s, point)) return;
     const event: Record<string, unknown> = {};
     for (const key of Object.keys(payload)) {
-      const value = own(payload, key);
-      // What every event has is text, whatever was passed: a value may leave only as a snapshot. The rest of an
-      // event's head isn't the caller's to say.
-      if (/^(point|level|message|traceId|spanId)$/.test(key)) event[key] = asText(value);
-      else if (key === "tags") event.tags = Array.isArray(value) ? value.map(asText) : undefined;
-      else if (!/^(seq|ts|monoMs|kind)$/.test(key)) event[cleanText(key, s.config)] = snapshot(value, s.config, key);
+      if (!RESERVED.test(key)) event[cleanText(key, s.config)] = snapshot(own(payload, key), s.config, key);
     }
-    if (!LEVELS.includes(event.level as LogLevel)) event.level = "info";
-    emit(s, { message: kind, ...event, kind } as unknown as EventInput);
+    emit(s, {
+      ...event,
+      kind,
+      point,
+      level: LEVELS.includes(level as LogLevel) ? level : "info",
+      message: text("message") ?? kind,
+      traceId: text("traceId"),
+      spanId: text("spanId"),
+      tags: Array.isArray(tags)
+        ? Array.from({ length: Math.min(MAX_TAGS, own(tags, "length") as number) }, (_, i) => asText(own(tags, String(i))))
+        : undefined,
+    } as unknown as EventInput);
   });
 
 const use: DebugsyKernel["use"] = (plugin) => {
+  /** The last first: a plugin's own cleanup may still log, and what it has added to redact by must hold until then */
   const undo: (void | (() => void))[] = [];
   const tracked =
     <A extends unknown[]>(add: (...args: A) => () => void) =>
     (...args: A): (() => void) => {
       const remove = add(...args);
-      undo.push(remove);
+      undo.unshift(remove);
       return remove;
     };
   void guard(() =>
-    undo.push(
+    undo.unshift(
       plugin.setup({
         ...getKernel(),
+        dsy: { ...dsy, subscribe: tracked(dsy.subscribe) },
         addRedactor: tracked(addRedactor),
         registerEventKind: tracked(registerEventKind),
         use: tracked(use),
       }),
     ),
   );
-  return () => undo.splice(0).forEach((remove) => void guard(() => remove?.()));
+  return () => each(undo.splice(0), (remove) => remove?.());
 };
 
 export const getKernel = (): DebugsyKernel => ({

@@ -488,7 +488,7 @@ export interface CollectorRuntime {
   timer?: ReturnType<typeof setTimeout>;
   /** Set while `onBatch` runs: what it logs itself isn't sent back to it */
   busy?: boolean;
-  /** Takes it out, after a last batch */
+  /** Takes it out, after a last batch. A runtime without it is a v2 copy's, which has no sink of its own. */
   remove?: () => void;
 }
 

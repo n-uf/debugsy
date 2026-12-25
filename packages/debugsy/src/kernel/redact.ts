@@ -61,7 +61,7 @@ export function transformed(key: string | undefined, value: unknown, config: Sto
   for (const redactor of config.customRedactors?.values() ?? []) {
     try {
       const verdict = redactor.transform?.(key, value);
-      if (verdict) return { $t: "redacted", reason: verdict.reason };
+      if (verdict?.redacted === true) return { $t: "redacted", reason: typeof verdict.reason === "string" ? verdict.reason : "custom" };
     } catch {
       return { $t: "redacted", reason: "error" };
     }

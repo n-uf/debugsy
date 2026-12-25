@@ -44,8 +44,11 @@ export const hidesValues = (config: SnapshotConfig): boolean => config.valueMode
 
 export function snapshot(value: unknown, config: SnapshotConfig, key = ""): DebugValue {
   if (isSecretKey(key, config)) return { $t: "redacted", reason: "key" };
-  // The second half is the same question, put so that a bundler can answer it and drop `openValue`
-  return /*#__PURE__*/ hidesValues(config) || process.env.NODE_ENV === "production"
-    ? { $t: "hidden", shape: shapeOf(value) }
-    : openValue(value, config, key || undefined);
+  try {
+    // The first half is part of the second, put so that a bundler can answer it and drop the whole branch
+    if (process.env.NODE_ENV !== "production" && !hidesValues(config)) return openValue(value, config, key || undefined);
+  } catch {
+    // no `process`, and no bundler that replaced it: a live site
+  }
+  return { $t: "hidden", shape: shapeOf(value) };
 }

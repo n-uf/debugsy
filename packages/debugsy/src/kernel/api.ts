@@ -21,14 +21,14 @@ import type {
 } from "./types";
 
 /** A span that never ends is given up after this long */
-const SPAN_TTL_MS = 5 * 60_000;
+const SPAN_TTL_MS = 300_000;
 
 /** `[data]`, `[data, opts]` or `[]`: how many there are tells an explicit `undefined` from no data */
 type Rest = [data?: unknown, opts?: LogOptions];
 
-/** The copy of the data there is, or nothing */
-const dataOf = (s: DebugsyStore, rest: Rest): { data?: DebugValue } =>
-  rest.length ? { data: snapshot(rest[0], s.config) } : {};
+/** The copy of the data there is, or nothing: `emit` leaves an undefined field out */
+const dataOf = (s: DebugsyStore, rest: Rest): DebugValue | undefined =>
+  rest.length ? snapshot(rest[0], s.config) : undefined;
 
 /** One logging method per level */
 const lines = <T>(write: (level: LogLevel) => T): Record<LogLevel, T> =>
@@ -55,8 +55,8 @@ function log(
     tags,
     traceId,
     spanId,
-    ...dataOf(s, rest),
-    ...(cause !== undefined && { cause: snapshot(cause, s.config) }),
+    data: dataOf(s, rest),
+    cause: dataOf(s, cause === undefined ? [] : [cause]),
   });
 }
 
@@ -90,8 +90,8 @@ export function startSpan(
     if (live && (s.stateless || openSpans.delete(spanId))) {
       emitSpan(s, open, result.status ?? "ok", {
         annotations: notes.length ? notes : undefined,
-        ...dataOf(s, rest),
-        ...("data" in result && { result: snapshot(result.data, s.config) }),
+        data: dataOf(s, rest),
+        result: dataOf(s, "data" in result ? [result.data] : []),
       });
     }
     live = false;
@@ -128,20 +128,19 @@ function trace<T>(span: DebugSpan, fn: (span: DebugSpan) => T): T {
     span.end({ status: "error", data: error });
     throw error;
   };
-  let result: T;
   try {
-    result = fn(span);
+    const result = fn(span);
+    if (result instanceof Promise) {
+      return result.then((value: unknown) => {
+        span.end();
+        return value;
+      }, fail) as T;
+    }
+    span.end();
+    return result;
   } catch (error) {
     return fail(error);
   }
-  if (result instanceof Promise) {
-    return result.then((value: unknown) => {
-      span.end();
-      return value;
-    }, fail) as T;
-  }
-  span.end();
-  return result;
 }
 
 export function defineModuleIn<const TPoints extends Record<string, PointDef>>(
@@ -155,63 +154,51 @@ export function defineModuleIn<const TPoints extends Record<string, PointDef>>(
     const s = get();
     if (redefine || !s.modules.has(id)) {
       // The parts debugsy knows, copied: whatever else hangs on the definition is never read
-      const copy = JSON.stringify(def, ["label", "description", "tags", "points", ...names]);
-      s.modules.set(id, JSON.parse(copy) as ModuleDef);
+      s.modules.set(id, JSON.parse(JSON.stringify(def, ["label", "description", "tags", "points", ...names])) as ModuleDef);
       touch(s);
     }
     return s;
   };
   at(true);
 
-  /** Every point's methods, once: a handle of its own is an `id` over these */
-  const shared: ThisType<PointHandle> & Omit<PointHandle, "id"> = {
-    isEnabled() {
-      return isEnabled(at(), this.id);
-    },
-    ...lines<PointHandle["info"]>(
-      (level) =>
-        function (this: PointHandle, message, ...rest: Rest) {
-          log(at(), this.id, level, message, rest);
-        },
-    ),
-    lazy(level, build) {
-      if (!this.isEnabled()) return;
-      void guard(() => {
-        const built = build();
-        log(at(), this.id, level, built.message, "data" in built || built.opts ? [built.data, built.opts] : []);
-      });
-    },
-    span(name, ...rest: [data?: unknown]) {
-      return startSpan(at, this.id, name, rest);
-    },
-    trace(name, fn, ...rest: [data?: unknown]) {
-      return trace(this.span(name, ...rest), fn);
-    },
-  };
   const points = Object.fromEntries(
-    names.map((name) => [name, { __proto__: shared, id: `${id}:${name}` } as unknown as PointHandle]),
+    names.map((name): [string, PointHandle] => {
+      const point: PointId = `${id}:${name}`;
+      const span = (spanName: string, ...rest: [data?: unknown]): DebugSpan => startSpan(at, point, spanName, rest);
+      // None of them needs `this`: an app takes them apart, spreads them, and hands them on as callbacks
+      const handle: PointHandle = {
+        id: point,
+        isEnabled: () => isEnabled(at(), point),
+        ...lines<PointHandle["info"]>((level) => (message, ...rest: Rest) => log(at(), point, level, message, rest)),
+        lazy(level, build) {
+          if (!isEnabled(at(), point)) return;
+          void guard(() => {
+            const built = build();
+            log(at(), point, level, built.message, "data" in built || built.opts ? [built.data, built.opts] : []);
+          });
+        },
+        span,
+        trace: (spanName, fn, ...rest) => trace(span(spanName, ...rest), fn),
+      };
+      return [name, handle];
+    }),
   );
   return { ...points, id, points } as unknown as ModuleHandle<TPoints>;
 }
 
 /** Every method works on the store `get` names at that moment */
 export function createGlobal(get: () => DebugsyStore): DebugsyGlobal {
-  const change = (pattern: string, on: boolean): void => {
-    const s = get();
-    setEnabled(s, pattern, on);
-    saveSettings(s);
-  };
   return {
     log: (point, level, message, ...rest: Rest) => log(get(), point, level, message, rest),
     mark(label, ...rest: [data?: unknown]) {
       const s = get();
       const markId = `mark-${s.nextSeq}`;
-      emit(s, { kind: "mark", point: "system:marks", level: "info", message: asText(label), markId, ...dataOf(s, rest) });
+      emit(s, { kind: "mark", point: "system:marks", level: "info", message: asText(label), markId, data: dataOf(s, rest) });
       // Its own `seq`; when stopped the last one, still a position to read from
       return { markId, seq: s.nextSeq - 1 };
     },
-    enable: (pattern) => change(pattern, true),
-    disable: (pattern) => change(pattern, false),
+    enable: (pattern) => saveSettings(setEnabled(get(), pattern, true)),
+    disable: (pattern) => saveSettings(setEnabled(get(), pattern, false)),
     isEnabled: (point) => isEnabled(get(), point),
     clear: () => clear(get()),
     setConsole(on) {

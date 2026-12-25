@@ -3,32 +3,40 @@ import { guard, now, randomHex, revealsValues } from "./env";
 import { matches, normalizePattern } from "./glob";
 import { redactText } from "./redact";
 import { cleanText } from "./snapshot";
-import type { DebugEvent, DebugsyConfig, DebugsyStore, LogLevel, RuntimeSnapshot, StoredSlice } from "./types";
+import type { CollectorRuntime, DebugEvent, DebugsyConfig, DebugsyStore, LogLevel, PointDef, RuntimeSnapshot } from "./types";
 
 export const MAX_OPEN_SPANS = 256;
 const MAX_MARKS = 32;
 export const LEVELS: readonly LogLevel[] = ["debug", "info", "success", "warn", "error", "critical"];
 
-const BUILTINS = {
-  system: "errors react stores marks network",
-  perf: "renders profiler longtasks resources",
-};
+/** A module's name, then those of its points */
+const BUILTINS = ["system errors react stores marks network", "perf renders profiler longtasks resources"];
 
-/** What the panel says of the built-in points. A production build holds none of it. */
-const describe = (id: string): string | undefined =>
-  ({
-    errors: "Errors React caught or didn't, rejected promises, and errors you hand over yourself",
-    react: "React's own warnings, one event per warning with a count",
-    stores: "What changed in the stores you attached with attachStore",
-    marks: "The marks you made with dsy.mark, always recorded",
-    network: "Requests sent through wrapFetch",
-    renders: "Commits of the components you track, with the props that changed",
-    profiler: "Render times from <DebugsyProfiler>",
-    longtasks: "Work that kept the main thread busy for more than 50 ms",
-    resources: "Files the page loaded, with their timing",
-  })[id];
+/** A built-in point, with what the panel says of it. A production build holds none of that. */
+function builtin(label: string): PointDef {
+  try {
+    // The first half is for the bundler, which then drops the whole branch
+    if (process.env.NODE_ENV !== "production" && revealsValues()) {
+      const descriptions: Record<string, string> = {
+        errors: "Errors React caught or didn't, rejected promises, and errors you hand over yourself",
+        react: "React's own warnings, one event per warning with a count",
+        stores: "What changed in the stores you attached with attachStore",
+        marks: "The marks you made with dsy.mark, always recorded",
+        network: "Requests sent through wrapFetch",
+        renders: "Commits of the components you track, with the props that changed",
+        profiler: "Render times from <DebugsyProfiler>",
+        longtasks: "Work that kept the main thread busy for more than 50 ms",
+        resources: "Files the page loaded, with their timing",
+      };
+      return { label, description: descriptions[label] };
+    }
+  } catch {
+    // no `process`: a live site
+  }
+  return { label };
+}
 
-export function createStore(config: DebugsyConfig = {}, stateless = false): DebugsyStore {
+export function createStore(config?: DebugsyConfig, stateless = false): DebugsyStore {
   const s: DebugsyStore = {
     schemaVersion: 2,
     // Nothing random on a server's default path: frameworks take that as a dynamic render
@@ -50,18 +58,9 @@ export function createStore(config: DebugsyConfig = {}, stateless = false): Debu
     collectors: new Map(),
     openSpans: new Map(),
   };
-  for (const [label, points] of Object.entries(BUILTINS)) {
-    s.modules.set(label, {
-      label,
-      points: Object.fromEntries(
-        points.split(" ").map((point) => [
-          point,
-          /*#__PURE__*/ revealsValues() && process.env.NODE_ENV !== "production"
-            ? { label: point, description: describe(point) }
-            : { label: point },
-        ]),
-      ),
-    });
+  for (const names of BUILTINS) {
+    const [label, ...points] = names.split(" ") as [string, ...string[]];
+    s.modules.set(label, { label, points: Object.fromEntries(points.map((point) => [point, builtin(point)])) });
   }
   return s;
 }
@@ -71,7 +70,7 @@ export function createStore(config: DebugsyConfig = {}, stateless = false): Debu
 // =============================================================================
 
 export function isEnabled(s: DebugsyStore, point: string): boolean {
-  if (s.stopped || (s.stateless && !s.sinks?.size)) return false;
+  if (s.stopped || (s.stateless && !s.sinks?.size && !s.collectors.size)) return false;
   let on = s.enabledCache.get(point);
   if (on === undefined) {
     const { mode, patterns, excluded } = s.activation;
@@ -84,17 +83,18 @@ export function isEnabled(s: DebugsyStore, point: string): boolean {
   return on;
 }
 
-/** Turns a pattern on or off. It overrides every earlier pattern it covers. */
-export function setEnabled(s: DebugsyStore, pattern: string, on: boolean): void {
+/** Turns a pattern on or off in a store, and returns that. It overrides every earlier pattern it covers. */
+export function setEnabled(s: DebugsyStore, pattern: string, on: boolean): DebugsyStore {
   const p = normalizePattern(pattern);
-  const { activation } = s;
-  for (const set of [activation.patterns, activation.excluded]) {
+  const { patterns, excluded } = s.activation;
+  for (const set of [patterns, excluded]) {
     for (const known of set) if (matches(p, known)) set.delete(known);
   }
-  if (p === "*") activation.mode = on ? "all" : "selective";
-  else (on ? activation.patterns : activation.excluded).add(p);
+  if (p === "*") s.activation.mode = on ? "all" : "selective";
+  else (on ? patterns : excluded).add(p);
   s.enabledCache.clear();
   touch(s);
+  return s;
 }
 
 // =============================================================================
@@ -103,34 +103,39 @@ export function setEnabled(s: DebugsyStore, pattern: string, on: boolean): void 
 
 const sizeOfEvent = (event: DebugEvent): number => JSON.stringify(event).length;
 
+/** A limit below zero is zero. What is no number at all (NaN, Infinity) must not lift the limit. */
+const limit = (value: number | undefined, otherwise: number): number =>
+  Number.isFinite(value) ? Math.max(0, value!) : otherwise;
+
 /** Evicts from the head, one step each, until both limits hold. What the slices may take is not the ring's to use. */
 export function fit(s: DebugsyStore): void {
-  const { maxEvents = 4096, maxBytes = 2 ** 23 } = s.config;
-  let room = maxBytes;
-  s.slices?.forEach((slice) => (room -= slice.maxBytes));
-  // A limit below zero is zero: an empty ring has nothing left to evict
-  while (s.events.size > Math.max(0, maxEvents) || s.estimatedBytes > Math.max(0, room)) {
+  const maxEvents = limit(s.config.maxEvents, 4096);
+  let room = limit(s.config.maxBytes, 2 ** 23);
+  s.slices?.forEach((slice) => (room -= limit(slice.maxBytes, 0)));
+  while (s.events.size > maxEvents || s.estimatedBytes > Math.max(0, room)) {
     s.estimatedBytes -= sizeOfEvent(s.events.get(s.oldestSeq)!);
     s.events.delete(s.oldestSeq++);
     s.evictedCount++;
   }
 }
 
-/** Runs one of the slices' callbacks. One that throws doesn't keep the others from theirs. */
-const tellSlices = (s: DebugsyStore, tell: (slice: StoredSlice, state: never) => void): void =>
-  s.slices?.forEach((slice) => void guard(() => tell(slice, slice.state as never)));
+/** Runs the app's callback of each one. One that throws doesn't keep the others from theirs. */
+export const each = <T>(
+  all: { forEach(run: (one: T) => void): void } | undefined,
+  run: (one: T) => unknown,
+): void => all?.forEach((one) => void guard(() => run(one)));
 
 export function clear(s: DebugsyStore): void {
   s.events.clear();
   s.estimatedBytes = 0;
   s.oldestSeq = s.clearedBeforeSeq = s.nextSeq;
-  tellSlices(s, (slice, state) => slice.onClear?.(state));
+  each(s.slices, (slice) => slice.onClear?.(slice.state as never));
   touch(s);
 }
 
 export function stop(s: DebugsyStore, on: boolean): void {
   s.stopped = on;
-  tellSlices(s, (slice, state) => slice.onEmergencyStop?.(state, on));
+  each(s.slices, (slice) => slice.onEmergencyStop?.(slice.state as never, on));
   touch(s);
 }
 
@@ -166,12 +171,13 @@ export function emit(s: DebugsyStore, input: EventInput): void {
     counts[kind] = (counts[kind] ?? 0) + 1;
     if (kind === "mark") {
       const { error: errors = 0, render: renders = 0 } = counts;
-      const marks = (s.marks ??= []);
-      if (marks.push({ markId: event.markId, seq, total: seq, errors, renders }) > MAX_MARKS) marks.shift();
+      s.marks = [...(s.marks ?? []), { markId: event.markId, seq, total: seq, errors, renders }].slice(-MAX_MARKS);
     }
   }
   if (s.config.console) echo(s, event);
-  s.sinks?.forEach((sink) => void guard(() => sink(event)));
+  each(s.sinks, (sink) => sink(event));
+  // One that a v2 copy of debugsy has added: it has no sink, and counts on whoever logs to pass the event on
+  each(s.collectors, (runtime) => runtime.remove || enqueue(runtime, event));
   touch(s);
 }
 
@@ -197,9 +203,36 @@ export function touch(s: DebugsyStore): void {
   (s.flushing ? setTimeout : queueMicrotask)(() => {
     s.dirty = false;
     s.flushing = true;
-    for (const listener of [...s.subscribers]) void guard(listener);
+    each([...s.subscribers], (listener) => listener());
+    each(s.collectors, (runtime) => runtime.remove || runtime.timer || deliver(runtime));
     s.flushing = false;
   });
+}
+
+/** A slow collector's batch goes out early at this size */
+const MAX_BATCH = 999;
+
+/** Keeps an event for a collector, if it wants it, until the end of the burst or of its interval */
+export function enqueue(runtime: CollectorRuntime, event: DebugEvent): void {
+  const { minLevel, points, flushIntervalMs } = runtime.collector;
+  if (
+    runtime.busy ||
+    LEVELS.indexOf(event.level) < LEVELS.indexOf(minLevel!) ||
+    (points && !points.some((p) => matches(p, event.point)))
+  ) {
+    return;
+  }
+  if (runtime.queue.push(event) > MAX_BATCH) deliver(runtime);
+  else if (flushIntervalMs) runtime.timer ??= setTimeout(deliver, flushIntervalMs, runtime);
+}
+
+export function deliver(runtime: CollectorRuntime): void {
+  runtime.timer = void clearTimeout(runtime.timer);
+  const batch = runtime.queue.splice(0);
+  if (!batch.length) return;
+  runtime.busy = true;
+  void guard(() => runtime.collector.onBatch(batch));
+  runtime.busy = false;
 }
 
 /** The fields a snapshot takes over as they are */
@@ -218,7 +251,8 @@ export function runtimeSnapshot(s: DebugsyStore, after = 0): RuntimeSnapshot {
     activation: { mode, patterns: [...patterns], excluded: [...excluded] },
     droppedCount: Math.max(0, s.oldestSeq - 1 - after),
     events: [...s.events.values()].filter((event) => event.seq > after),
-    ...(s.marks && { marks: [...s.marks] }),
+    // A new list with each mark, so this one stays as it is
+    marks: s.marks,
   };
   if (!after) s.snapshot = result;
   return result;

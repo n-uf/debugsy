@@ -104,10 +104,17 @@ export const createDebugsy: typeof import("./index").createDebugsy = () => ({
   exportTrace,
 });
 
-/** A slice still has its state: the extension that defined it reads it */
+/** A slice still has its state, one per instance: the extension that defined it reads it */
 export const defineSlice: typeof import("./index").defineSlice = <T>(def: SliceDef<T>): SliceHandle<T> => {
-  let made: { state: T } | undefined;
-  return { get: () => (made ??= { state: def.init() }).state, reset: () => void (made = undefined) };
+  const states = new WeakMap<object, { state: T }>();
+  return {
+    get(debugsy = dsy as DebugsyInstance) {
+      const made = states.get(debugsy) ?? { state: def.init() };
+      states.set(debugsy, made);
+      return made.state;
+    },
+    reset: (debugsy = dsy as DebugsyInstance) => void states.delete(debugsy),
+  };
 };
 export const addRedactor: typeof import("./index").addRedactor = stop;
 export const registerEventKind: typeof import("./index").registerEventKind = stop;
