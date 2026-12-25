@@ -633,6 +633,42 @@ describe("R16: redaction on every way in", () => {
     expect(send().text).toContain("1234-5678");
   });
 
+  it.each([
+    ["the app's redactPatterns", () => configureDebugsy({ redactPatterns: [/ORD-\d+/], persistKey: false })],
+    ["an addRedactor", () => void addRedactor({ id: "orders", patterns: [/ORD-\d+/] })],
+  ])("scrubs every field of a custom event by %s, whatever it is called, on every way out", async (_by, set) => {
+    dsy.enable("*");
+    set();
+    const collected: DebugEvent[] = [];
+    const remove = addCollector({ id: "r16", onBatch: (batch) => void collected.push(...batch) });
+    // Names that are debugsy's own words on its own events, and ids of the app's
+    const names = ["orderId", "markId", "parentSpanId", "source", "type", "status", "reason", "verdict", "phase", "shape", "$t", "store", "plain"];
+    const own = Object.fromEntries(names.map((name) => [name, `see ORD-1234`]));
+    emitCustomEvent("ext:order", { point: "shop:ORD-1", traceId: "ORD-2", spanId: "ORD-3", ...own });
+    // Past the snapshots `emitCustomEvent` makes, which are scrubbed already: `emit` lets nothing through by itself
+    emit(pageStore(), { kind: "ext:order", point: "shop:ORD-1", level: "info", message: "ORD-1234", traceId: "ORD-2", spanId: "ORD-3", ...own } as never);
+    await settled();
+    remove();
+
+    const scrubbed = Object.fromEntries(names.map((name) => [name, "see [REDACTED]"]));
+    // What every event has stays: filters and traces go by it
+    const kept = { kind: "ext:order", point: "shop:ORD-1", level: "info", traceId: "ORD-2", spanId: "ORD-3" };
+    const { events: exported } = JSON.parse(exportTrace()) as { events: unknown[] };
+    for (const [way, found] of Object.entries({ ring: events(), collected, exported })) {
+      expect(found, way).toHaveLength(2);
+      for (const event of found) expect(event, way).toMatchObject({ ...kept, ...scrubbed });
+      expect(JSON.stringify(found), way).not.toContain("ORD-1234");
+    }
+  });
+
+  it("leaves debugsy's own ids and words on its own events to filter by", () => {
+    dsy.enable("*");
+    configureDebugsy({ redactPatterns: [/mark|manual/], persistKey: false });
+    const { markId } = dsy.mark("here");
+    emit(pageStore(), { kind: "error", point: "system:errors", level: "error", message: "manual", source: "manual", count: 1 });
+    expect(events()).toMatchObject([{ kind: "mark", point: "system:marks", markId }, { source: "manual", message: "[REDACTED]" }]);
+  });
+
   it("asks a transform about every value it opens, and redacts when it throws", () => {
     const remove = addRedactor({
       id: "t",

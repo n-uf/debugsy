@@ -1066,7 +1066,7 @@ describe("R15: the look", () => {
   it.skipIf(!existsSync(join(root, "dist", "index.js")))("leaves the built entries as small as they were", () => {
     const sizes = execFileSync(process.execPath, [join(root, "scripts", "check-dist.mjs")], { encoding: "utf8" });
     const size = (name: string): number => Number(new RegExp(`^  ${name.replace(/[()]/g, "\\$&")}: (\\d+)$`, "m").exec(sizes)![1]);
-    expect(size("index, defineModule and dsy (at most 4100)")).toBeLessThanOrEqual(4100);
+    expect(size("index, defineModule and dsy (at most 4150)")).toBeLessThanOrEqual(4150);
     expect(size("core, every export (at most 5000)")).toBeLessThanOrEqual(5000);
     expect(size("index, every export (at most 7350)")).toBeLessThanOrEqual(7350);
     for (const name of ["panel", "agent"]) expect(size(name)).toBeLessThanOrEqual(150);

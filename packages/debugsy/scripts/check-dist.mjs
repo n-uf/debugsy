@@ -32,7 +32,7 @@ const dist = join(root, "dist");
 /** Bytes gzip of a production bundle, by what an app imports. test/r9-bundler-dce.test.ts has most of them too. */
 const LIMITS = [
   ["core, every export", 'export * from "./core.js";', 5000],
-  ["index, defineModule and dsy", 'export { defineModule, dsy } from "./index.js";', 4100],
+  ["index, defineModule and dsy", 'export { defineModule, dsy } from "./index.js";', 4150],
   ["index, every export", 'export * from "./index.js";', 7350],
   ["react, every export", 'export * from "./react.js";', 4850],
   ["react, hooks", 'export { useWhyRendered, useRenderTracker, DebugsyProfiler } from "./react.js";', 300],

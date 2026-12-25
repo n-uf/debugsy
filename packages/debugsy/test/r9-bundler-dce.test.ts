@@ -156,7 +156,7 @@ describe("R9: what a production bundle holds", () => {
   // The limits of scripts/check-dist.mjs, in decimal bytes gzip
   it.each([
     ['export * from "@n-uf/debugsy";', 7350, /^(index\.ts|src\/(kernel|core-ext)\/.*)$/],
-    ['export { defineModule, dsy } from "@n-uf/debugsy";', 4100, /^src\/kernel\/.*$/],
+    ['export { defineModule, dsy } from "@n-uf/debugsy";', 4150, /^src\/kernel\/.*$/],
     ['export * from "@n-uf/debugsy/core";', 5000, /^(core\.ts|src\/kernel\/.*)$/],
   ])("keeps %s within %i bytes gzip, without React, panel or agent", async (source, limit, own) => {
     const core = await bundle(source);

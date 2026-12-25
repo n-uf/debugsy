@@ -152,15 +152,20 @@ export function emit(s: DebugsyStore, input: EventInput): void {
   const seq = s.nextSeq++;
   // Through JSON: what is stored is a copy with nothing of the app's in it, and undefined fields fall out.
   // The keys below hold debugsy's own ids and words. The app's `redactPatterns` must not touch those: filters and
-  // the console go by them. The app's own keys never get here, because a snapshot lists them as values.
+  // the console go by them. The app's own keys never get here, because a snapshot lists them as values: but for those
+  // of an event of its own kind, where only what every event has is debugsy's, whatever the others are called.
   const event = JSON.parse(
     JSON.stringify({ seq, ts: Date.now(), monoMs: now(), ...input }),
-    (key, value: unknown) =>
-      typeof value !== "string"
+    function (this: Partial<DebugEvent>, key, value: unknown) {
+      return typeof value !== "string"
         ? Object.freeze(value)
-        : /^(point|type|\$t|kind|level|status|reason|verdict|phase|source|shape)$|Id$/.test(key)
+        : (/^ext:/.test(this.kind!)
+              ? /^(point|kind|level|traceId|spanId)$/
+              : /^(point|kind|level|status|reason|verdict|phase|source|shape|type|\$t)$|Id$/
+            ).test(key)
           ? redactText(value, {}, true)
-          : cleanText(value, s.config),
+          : cleanText(value, s.config);
+    },
   ) as DebugEvent;
   if (!s.stateless) {
     s.events.set(seq, event);
