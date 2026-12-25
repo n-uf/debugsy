@@ -8,11 +8,12 @@
 // 5. the layers of the source, dynamic imports and type imports included: src/kernel (L0) and core.ts import
 //    src/kernel only, src/core-ext (L1) and index.ts those two only, src/inspect (L1) src/kernel and itself, src/ui-dom
 //    itself only, src/bridge those two and itself, and none of them any package; src/ui-react imports src/ui-dom and
-//    React;
+//    React; src/panel (L3) all of these, src/react and React, and never the collectors or the agent tools;
 // 6. production bundles (made here with tsup's own esbuild, React left out, gzip -9): the budgets in LIMITS, in
 //    decimal bytes; the built-in points' descriptions and the questions about the environment are gone; the panel is
-//    `() => null` to a Server Component and next to nothing in the browser, as are the agent tools; `panel/live` stays
-//    whole; hooks bring none of them; what `noop` leaves behind;
+//    `() => null` to a Server Component and next to nothing in the browser, as are the agent tools; `panel/live`
+//    keeps its shell and all it fetches later, bundled with splitting, within a budget each; hooks bring none of them;
+//    what `noop` leaves behind;
 // 7. Node imports the entries without a window, the server's default log keeps nothing on globalThis, concurrent
 //    scopes don't mix, and what a server adds to redact as it starts holds in them;
 // 8. the UI kit's stylesheet, gzip -9.
@@ -43,6 +44,9 @@ const COLLECTOR_LIMITS = { breadcrumbsCollector: 2200, createBatchSink: 2200, in
 const COLLECTOR_LIMIT = 4600;
 /** `HOST_CSS` and `UI_CSS`, before any plugin adds to them */
 const UI_CSS_LIMIT = 2650;
+/** `panel/live` in an app that splits its code: what is in the page from the start, and all chunks fetched later */
+const PANEL_SHELL_LIMIT = 15000;
+const PANEL_LAZY_LIMIT = 42000;
 const SHELL_LIMIT = 150;
 const NOOP_LIMIT = 100;
 
@@ -63,7 +67,15 @@ const LAYERS = [
   ["src/ui-dom/", ["src/ui-dom/"]],
   ["ui-dom.ts", ["src/ui-dom/"]],
   ["src/ui-react/", ["src/ui-react/", "src/ui-dom/", "react/", "react-dom/"]],
+  [
+    "src/panel/",
+    ["src/panel/", "src/kernel/", "src/core-ext/", "src/inspect/", "src/ui-dom/", "src/ui-react/", "src/bridge/", "src/react/", "react/", "react-dom/"],
+  ],
+  ["panel.ts", ["src/panel/", "react/"]],
+  ["panel-live.ts", ["src/panel/"]],
 ];
+/** Folders whose files have moved to a layer of their own, and may not come back */
+const GONE = ["src/panel-ux"];
 
 const problems = [];
 const sizes = {};
@@ -107,6 +119,7 @@ for (const [layer, allowed] of LAYERS) {
   // Without these the check would pass on nothing
   check(seen > 0, `layers: no import was read in ${layer}`);
 }
+for (const folder of GONE) check(!existsSync(join(root, folder)), `layers: ${folder} is back`);
 
 const files = existsSync(dist) ? readdirSync(dist).filter((f) => f.endsWith(".js")) : [];
 const missing = problems.length;
@@ -163,6 +176,8 @@ function closure(entry) {
   }
   return [...seen];
 }
+/** Never `agent.js` or `collectors.js` */
+const PANEL_DOWNWARD = ["ui.js", "ui-dom.js", "inspect.js", "bridge.js", "react.js", "index.js", "core.js"];
 /** The entries a module may load besides chunks; none may load anything above it */
 const DOWNWARD = {
   "core.js": [],
@@ -170,10 +185,10 @@ const DOWNWARD = {
   "ui-dom.js": [],
   "bridge.js": ["ui-dom.js"],
   "ui.js": ["ui-dom.js"],
-  "panel.js": ["react.js", "index.js"],
-  "panel-live.js": ["react.js", "index.js"],
+  "panel.js": PANEL_DOWNWARD,
+  "panel-live.js": PANEL_DOWNWARD,
   "agent.js": ["react.js", "index.js"],
-  "panel-server.js": ["panel.js", "react.js", "index.js"],
+  "panel-server.js": ["panel.js", ...PANEL_DOWNWARD],
 };
 for (const entry of ENTRIES) {
   for (const file of closure(entry)) {
@@ -256,9 +271,49 @@ for (const file of ["panel.js", "agent.js"]) {
   check(gzip <= SHELL_LIMIT, `${file}: ${gzip} bytes gzip in production, over ${SHELL_LIMIT}`);
 }
 
-const live = await whole("panel-live.js");
-sizes["panel-live"] = live.gzip;
-check(live.text.includes("debugsy-host"), "panel-live: a production bundle lacks the panel");
+{
+  // As an app's bundler splits it: what comes with the page, and what is fetched as the panel's parts first show
+  const { outputFiles, metafile: split } = await build({
+    entryPoints: [join(dist, "panel-live.js")],
+    bundle: true,
+    splitting: true,
+    minify: true,
+    write: false,
+    metafile: true,
+    format: "esm",
+    target: "es2022",
+    packages: "external",
+    define: { "process.env.NODE_ENV": '"production"' },
+    outdir: "out",
+    logLevel: "silent",
+  });
+  const chunks = new Map(outputFiles.map(({ path, contents, text }) => [basename(path), { gzip: gzipSync(contents, { level: 9 }).length, text }]));
+  const loads = new Map(Object.entries(split.outputs).map(([path, { imports: list }]) => [basename(path), list.filter(({ external }) => !external)]));
+  /** A chunk and those it imports, without what it only fetches later */
+  const statically = (entry) => {
+    const seen = new Set([entry]);
+    for (const file of seen) for (const { kind, path } of loads.get(file)) if (kind === "import-statement") seen.add(basename(path));
+    return seen;
+  };
+  const sum = (names) => [...names].reduce((total, name) => total + chunks.get(name).gzip, 0);
+  const shell = statically("panel-live.js");
+  const lazy = [...chunks.keys()].filter((name) => !shell.has(name));
+  sizes[`panel-live, what it imports (at most ${PANEL_SHELL_LIMIT})`] = sum(shell);
+  sizes[`panel-live, all it fetches later (at most ${PANEL_LAZY_LIMIT})`] = sum(lazy);
+  // For whoever wonders what a panel that is open costs. No limits of their own: they are parts of the two above
+  const fetched = (part) => new Set([...chunks.keys()].filter((name) => name.startsWith(`${part}-`)).flatMap((name) => [...statically(name)]));
+  const [tray, log] = [fetched("tray"), fetched("log-view")];
+  check(tray.size > 0 && log.size > 0, "panel-live: its parts weren't found by their names");
+  sizes["panel-live, with the tray open"] = sum(new Set([...shell, ...tray]));
+  sizes["panel-live, with the full log open"] = sum(new Set([...shell, ...tray, ...log]));
+  check(sum(shell) <= PANEL_SHELL_LIMIT, `panel-live: imports ${sum(shell)} bytes gzip in production, over ${PANEL_SHELL_LIMIT}`);
+  check(sum(lazy) <= PANEL_LAZY_LIMIT, `panel-live: fetches ${sum(lazy)} bytes gzip in production, over ${PANEL_LAZY_LIMIT}`);
+  check(lazy.length >= 8, `panel-live: only ${lazy.length} chunks are fetched later`);
+  const inShell = [...shell].map((name) => chunks.get(name).text).join("\n");
+  check(inShell.includes("debugsy-host"), "panel-live: a production bundle lacks the panel");
+  // The help, the value tree and the palette come when they are asked for
+  for (const marker of ["What it does", "dbg-node", "dbg-palette-", "treegrid"]) check(!inShell.includes(marker), `panel-live: the shell holds "${marker}"`);
+}
 
 const hooks = await bundle('export { useWhyRendered, useRenderTracker, DebugsyProfiler } from "./react.js";');
 for (const marker of ["DebugsyPanel", "enableAgent", "data-debugsy-highlight", "__REACT_DEVTOOLS_GLOBAL_HOOK__", "churns"]) {
