@@ -3,5 +3,15 @@
   "framework": "nextjs",
   "installCommand": "cd ../.. && pnpm install --frozen-lockfile",
   "buildCommand": "cd ../.. && pnpm turbo build --filter=web",
-  "outputDirectory": ".next"
+  "outputDirectory": ".next",
+  "ignoreCommand": "case \"$VERCEL_GIT_COMMIT_REF\" in main|v2|promote/*|release/*) exit 1 ;; *) exit 0 ;; esac",
+  "git": {
+    "deploymentEnabled": {
+      "**": false,
+      "main": true,
+      "v2": true,
+      "promote/**": true,
+      "release/**": true
+    }
+  }
 }
