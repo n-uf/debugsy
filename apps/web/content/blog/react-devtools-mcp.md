@@ -179,9 +179,9 @@ That's a lead, not an explanation: in the first commit the list takes most of th
 
 ## Where debugsy comes in
 
-debugsy is an in-process [React debug panel](/) by n-uf. Its `enableAgent()` lets a coding agent on your machine read the log. With `debugsy_react` in `inspect` mode it also reads a live component's props, hook values and contexts, with or without a debugsy hook, and all of that goes to the agent's model. It works in development and test only, and is read-only unless you ask for `mode: "control"`. With `enableDevToolsMcpAdapter: true`, as in the entry file above, nine `debugsy_*` tools show up beside React's; [its README](https://github.com/n-uf/debugsy/blob/v0.0.0-v2/packages/debugsy/README.md#coding-agents) lists them. Listed this way, they carry no parameter schema, so tell your agent the arguments.
+debugsy is an in-process [React debug panel](/) by n-uf. Its `enableAgent()` lets a coding agent on your machine read the log. With `debugsy_react` in `inspect` mode it also reads a live component's props, hook values and contexts, with or without a debugsy hook, and all of that goes to the agent's model. It works in development and test only, and is read-only unless you ask for `mode: "control"`. With `enableDevToolsMcpAdapter: true`, as in the entry file above, nine `debugsy_*` tools show up beside React's; [its README](https://github.com/n-uf/debugsy/blob/v0.0.0-v2/packages/debugsy/README.md#coding-agents) lists them. In the server's third-party list each tool comes with its parameters, so your agent can see which modes and filters it may ask for.
 
-You have to add the hook to a component first, as our app does, with debugsy's `perf:renders` point on (we used `?debug=perf:renders` in the URL). It compares from the component's second commit. So when you don't know which component misbehaves, start with React's tools: the profiler tells you where to put the hook.
+In read-only mode you have to add the hook to a component first, as our app does, with debugsy's `perf:renders` point on (we used `?debug=perf:renders` in the URL). It compares from the component's second commit. So when you don't know which component misbehaves, start with React's tools: the profiler tells you where to put the hook.
 
 After three clicks, `debugsy_react` with `{"mode":"renders","component":"ResultList"}` answered (trimmed):
 
@@ -225,7 +225,7 @@ The verdicts point at the fix: `options` is a new object equal by value, and `on
 +  const onSelect = useCallback((item) => setSelected(item), []);
 ```
 
-After the same three clicks, `renderDuration` was 1.0, 0.4 and 0.4 ms, against 7.2, 6.0 and 4.9 before, and `Memo(ResultList)` was gone from the commit's component list. `debugsy_react` now returned an empty list, the same answer it gives with the point off, so read it with `debugsy_status` (which lists the points that are on) and the profiler. That's one dev-server run, not a benchmark. If you only need to count renders, see how to check the [React render count](/use-cases/react-render-count) of a component. For when `useMemo` and `useCallback` are worth it at all, see how to [prevent re-renders in React](/blog/prevent-re-renders-react).
+After the same three clicks, `renderDuration` was 1.0, 0.4 and 0.4 ms, against 7.2, 6.0 and 4.9 before, and `Memo(ResultList)` was gone from the commit's component list. `debugsy_react` now returned an empty list. With the point off the list is empty too, but then a `hint` in the answer says that `perf:renders` is off. A component without the hook also gives an empty list, with no hint, so check the result against the profiler. That's one dev-server run, not a benchmark. If you only need to count renders, see how to check the [React render count](/use-cases/react-render-count) of a component. For when `useMemo` and `useCallback` are worth it at all, see how to [prevent re-renders in React](/blog/prevent-re-renders-react).
 
 ## What leaves your machine
 
@@ -251,12 +251,12 @@ Our token estimate is the answer's UTF-8 bytes divided by 4 (low) and by 3 (high
 |---|---|---|
 | Chrome DevTools MCP tool list, 37 tools | 35.6 KB | 8.9k to 11.9k |
 | `new_page` answer with React's tool list | 6.0 KB | 1.5k to 2.0k |
-| Same with debugsy's list too | 7.6 KB | 1.9k to 2.5k |
+| Same with debugsy's list too | 13.9 KB | 3.5k to 4.6k |
 | `react_get_component_tree`, 88 nodes | 14.4 KB | 3.6k to 4.8k |
 | `react_get_commit_report`, one commit | 11.9 KB | 3.0k to 4.0k |
 | `debugsy_react` renders, 3 clicks | 1.1 KB | 0.3k to 0.4k |
 
-The fixed costs dominate: the tool definitions (37.1 KB with the category on), and a third-party tool list that every `new_page`, `list_pages`, `navigate_page` and `select_page` answer repeats, 1.7 KB more with debugsy. A single debugsy answer ran 0.2 to 4.1 KB. The tree and commit report are large because they list DOM nodes and idle components; `react_find_components` returned 0.25 KB.
+The fixed costs dominate: the tool definitions (37.1 KB with the category on), and a third-party tool list that every `new_page`, `list_pages`, `navigate_page` and `select_page` answer repeats. debugsy's part of that list is 7.9 KB, more than React's, because its tools take many more parameters. Leave out the adapter or the category flag and you don't pay for it; the `evaluate_script` call above needs neither. A single debugsy answer ran 0.2 to 4.1 KB. The tree and commit report are large because they list DOM nodes and idle components; `react_find_components` returned 0.25 KB.
 
 ## Limits and status of React DevTools MCP
 

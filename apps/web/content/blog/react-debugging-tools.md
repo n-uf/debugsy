@@ -230,7 +230,7 @@ What it doesn't do:
 - Its render lines cover only the components where you call its hooks, and only the values you pass in. To have a state or context change named, pass that value too.
 - It doesn't stop a render loop. `useRenderTracker` warns and calls your `onExcessive`.
 - Its hooks and panel need React 19 and `react-dom`, so not React 18 or React Native.
-- In a production build the panel from `/panel` renders nothing and the hooks do nothing. The core stays, `dsy` and your modules, with logged values shown as type and size, and a build plugin can strip it too. The package README gives about 5.1 KB (minified and gzipped, without React) for the core with every export, about 240 bytes for `useWhyRendered`, `useRenderTracker` and `<DebugsyProfiler>` together and about 80 bytes for `/panel`.
+- In a production build the panel from `/panel` renders nothing and the hooks do nothing. The core stays, `dsy` and your modules, with logged values shown as type and size, and a build plugin can strip it too. The package README gives about 4.1 KB (minified and gzipped, without React) for `defineModule` and `dsy`, about 7.3 KB for everything `@n-uf/debugsy` exports, about 240 bytes for `useWhyRendered`, `useRenderTracker` and `<DebugsyProfiler>` together and about 132 bytes for `/panel`.
 - It sends no telemetry and has no hosted service. Log lines leave the page only if you set that up, with a collector, a batch sink or `enableAgent()` for a coding agent.
 
 Install debugsy with `npm i @n-uf/debugsy`. The licence is PolyForm Perimeter 1.0.1: the source is public and any use is allowed except providing others a product that competes with debugsy. It isn't MIT, and no price is published. The mount steps are on the [home page](/).

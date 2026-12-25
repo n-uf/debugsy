@@ -346,7 +346,7 @@ const nextConfig: NextConfig = {};
 export default withDebugsyNext(nextConfig, { prodMode: "strip" });
 ```
 
-We built the layout and `CartSummary` above with Next.js 16.5.3 and debugsy 0.0.0-v2 on 2026-12-25, and compared the gzip level 9 size of the JavaScript the home page requests with the same page without debugsy. Without the plugin it grew by 4,706 bytes with Turbopack and 4,721 bytes with webpack. With `prodMode: "strip"` it grew by 225 and 227 bytes. Your app will measure differently.
+We built the layout and `CartSummary` above with Next.js 16.5.3 and debugsy 0.0.0-v2 on 2026-12-25, and compared the gzip level 9 size of the JavaScript the home page requests with the same page without debugsy. Without the plugin it grew by 3,434 bytes with Turbopack and 3,428 bytes with webpack. With `prodMode: "strip"` it grew by 343 and 347 bytes. Your app will measure differently.
 
 debugsy itself sends no telemetry, and keeps what you switch on in `localStorage`. `useWhyRendered` sees only the components where you call it, and only the values you pass in. For plain logging in the browser, here's [how logging libraries for React compare](/blog/react-logging-library).
 
