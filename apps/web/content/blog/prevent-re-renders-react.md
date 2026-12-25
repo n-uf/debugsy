@@ -65,12 +65,9 @@ sources:
   - title: "React DevTools source: Profiler.js (Flamegraph and Ranked views)"
     url: "https://raw.githubusercontent.com/facebook/react/main/packages/react-devtools-shared/src/devtools/views/Profiler/Profiler.js"
     checked: 2026-11-03
-  - title: "debugsy 26.12.0: package README"
-    url: "https://github.com/n-uf/debugsy/blob/v26.12.0/packages/debugsy/README.md"
-    checked: 2026-12-12
-  - title: "debugsy 26.12.0: changelog"
-    url: "https://github.com/n-uf/debugsy/blob/v26.12.0/packages/debugsy/CHANGELOG.md"
-    checked: 2026-12-12
+  - title: "debugsy 0.0.0-v2: package README"
+    url: "https://github.com/n-uf/debugsy/blob/v0.0.0-v2/packages/debugsy/README.md"
+    checked: 2026-12-25
 related:
   - /blog/when-does-react-re-render
   - /use-cases/why-did-this-component-render
@@ -270,31 +267,31 @@ It also says the compiler memoizes only components and hooks, not every function
 
 ## Check that the fix worked, with debugsy
 
-debugsy is an in-process [React debug panel](/): a component you mount in your own app, with one ordered log for debug messages, render counts and dependency changes. When `memo` doesn't skip a child, its `useWhyDidYouUpdate` hook names the props that differ from the previous render. Add it to the memoized component from the snippet above:
+debugsy is an in-process [React debug panel](/): a component you mount in your own app, with one ordered log for debug messages, render counts and dependency changes. When `memo` doesn't skip a child, its `useWhyRendered` hook names the props that differ from the previous commit. Add it to the memoized component from the snippet above:
 
 ```tsx
 import { memo } from "react";
-import { useWhyDidYouUpdate } from "@n-uf/debugsy/core";
+import { useWhyRendered } from "@n-uf/debugsy/react";
 
 const ResultsList = memo(function ResultsList({ items, onPick }: ResultsProps) {
-  useWhyDidYouUpdate("ResultsList", { items, onPick });
+  useWhyRendered("ResultsList", { items, onPick });
   return <ul>{/* the same list as above */}</ul>;
 });
 ```
 
-With the unfixed `SearchPage`, a theme toggle puts these lines in the log (our jsdom test with debugsy 26.12.0 on 2026-12-12):
+**Still on debugsy 26.12.x or older?** There the hook is `useWhyDidYouUpdate` from `@n-uf/debugsy/core`, the panel is `<DebugsyLook />`, and the point is `dependencies`. None of these names work in the new version; the [migration notes](https://github.com/n-uf/debugsy/blob/v0.0.0-v2/packages/debugsy/README.md#migrating-from-v1) list them all.
+
+With the unfixed `SearchPage`, a theme toggle puts this line in the log (our run with debugsy 0.0.0-v2, React 19.3.1, 2026-12-25):
 
 ```text
-🔄 [ResultsList] Dependencies changed:
-📦 [ResultsList] items: object changed (#1), same value 🚀
-📝 [ResultsList] onPick: function changed (#1) (function → function) 🚀
+ResultsList: items equal-recreated, onPick fn-recreated
 ```
 
-An array counts as an object here. `same value` says the new `items` array holds what the old one did: the `filter` ran again for nothing. `onPick` is a different function, which `useCallback` fixes here. `(#1)` counts that key's changes since the page loaded, and 🚀 marks debugsy's start-up phase (until 5 seconds after the last tracked change). After the `useMemo` and `useCallback` fix, a toggle logs nothing for `ResultsList`: `memo` skips it, so the hook never runs. We saw both outputs in our jsdom test.
+`equal-recreated` says the new `items` array holds what the old one did: the `filter` ran again for nothing. `fn-recreated` says `onPick` is a different function, which `useCallback` fixes here. After the `useMemo` and `useCallback` fix, the same toggle logs nothing for `ResultsList`: `memo` skips it, so the hook never runs. We ran both versions.
 
-The hook compares the values you pass with `Object.is`, and sees only the components where you call it. It does nothing until the Deps toggle (the `dependencies` debug point) is on, in the panel or with `window.debugsy.enable("dependencies")`. Lines are written at most once per 100 ms by default, but every render is compared and no change is lost to that. It logs; it never stops a render. For a count instead of a reason, `useRenderTracker` counts committed renders. The [React render count](/use-cases/react-render-count) guide shows it.
+The hook sees only the components where you call it and only the values you pass. Its lines show while the `perf:renders` debug point is on: click **Deps** in the panel, or add `?debug=perf:renders` to the address in development. It logs; it never stops a render. For a count instead of a reason, `useRenderTracker` counts committed renders. The [React render count](/use-cases/react-render-count) guide shows it.
 
-Install debugsy with `npm i @n-uf/debugsy`. It needs React 19. Mount `<DebugsyLook />` once near the root; it starts hidden, and ⌘+D opens it. debugsy doesn't remove itself from production builds, and a static import leaves the panel in the build whatever check surrounds the mount, so load it with a dynamic `import()` behind a development check. The hook call ships until you delete it. It is independent and not affiliated with Meta or the React team.
+Install debugsy with `npm i @n-uf/debugsy`. It needs React 19. Mount `<DebugsyPanel />` from `@n-uf/debugsy/panel` once near the root; it starts hidden, and Alt+Shift+D opens it. In a production build the panel and the hook do nothing. It is independent and not affiliated with Meta or the React team.
 
 ## Which fix for which problem
 

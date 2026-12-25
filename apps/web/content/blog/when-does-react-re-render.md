@@ -80,12 +80,9 @@ sources:
   - title: "React source, v19.3.1: ReactJSXElement.js (the JSX transform passes a new props object)"
     url: "https://raw.githubusercontent.com/facebook/react/v19.3.1/packages/react/src/jsx/ReactJSXElement.js"
     checked: 2026-11-03
-  - title: "debugsy 26.12.0: package README"
-    url: "https://github.com/n-uf/debugsy/blob/v26.12.0/packages/debugsy/README.md"
-    checked: 2026-12-12
-  - title: "debugsy 26.12.0: changelog"
-    url: "https://github.com/n-uf/debugsy/blob/v26.12.0/packages/debugsy/CHANGELOG.md"
-    checked: 2026-12-12
+  - title: "debugsy 0.0.0-v2: package README"
+    url: "https://github.com/n-uf/debugsy/blob/v0.0.0-v2/packages/debugsy/README.md"
+    checked: 2026-12-25
 related:
   - /use-cases/why-did-this-component-render
   - /use-cases/react-render-count
@@ -347,19 +344,33 @@ What you can't do is make React render "just because". A component's output foll
 
 The rules narrow the search, but only your app can tell you which one fired. To [find what causes a re-render in React](/use-cases/why-did-this-component-render) for a given component, compare the props, state and context it got on two renders and look for the one that's a new value. That guide does it three ways: the React DevTools Profiler (react.dev says DevTools adds Components and Profiler panels to a page), a small hook you paste in, and debugsy. If the render comes from an effect's dependencies, [check which useEffect dependency changed](/use-cases/useeffect-which-dependency-changed). To put a number on it, [counting renders](/use-cases/react-render-count) works from the same rules.
 
-debugsy is an in-process [React debug panel](/): a component you mount in your own app, with one ordered log for debug messages, render counts and dependency changes. Its `useWhyDidYouUpdate` hook compares the values you pass with the previous render, key by key, with `Object.is`. That catches the new-object and new-function cases from the memo section:
+debugsy is an in-process [React debug panel](/): a component you mount in your own app, with one ordered log for debug messages, render counts and dependency changes. Its `useWhyRendered` hook compares the values you pass, key by key, between one commit and the next. That catches the new-object and new-function cases from the memo section:
 
 ```tsx
-import { useWhyDidYouUpdate } from "@n-uf/debugsy/core";
+import { useWhyRendered } from "@n-uf/debugsy/react";
 
 type ResultsProps = { filters: { limit: number }; onPick: () => void };
 
 function Results({ filters, onPick }: ResultsProps) {
-  useWhyDidYouUpdate("Results", { filters, onPick });
+  useWhyRendered("Results", { filters, onPick });
   return <ul>{/* ... */}</ul>;
 }
 ```
 
-A changed object shows up as `📦 [Results] filters: object changed (#2)`, with `, same value` added when the new object equals the old one (an inline `{ limit: 20 }` does), and a changed function as `📝 [Results] onPick: function changed (#3) (function → function)`. When the component renders and none of the keys changed, the log says so, once for a run of such renders at the Normal level: `🔁 [Results] Rendered with no passed value changed: own state, context or its parent`. That points at the parent, a context or the component's own state. The hook sees only components where you call it and only the values you pass, and it does nothing until the Deps toggle (the `dependencies` debug point) is on. It logs. It never stops a render.
+**Still on debugsy 26.12.x or older?** There the hook is `useWhyDidYouUpdate` from `@n-uf/debugsy/core`, the panel is `<DebugsyLook />`, and the point is `dependencies`. None of these names work in the new version; the [migration notes](https://github.com/n-uf/debugsy/blob/v0.0.0-v2/packages/debugsy/README.md#migrating-from-v1) list them all.
 
-Install debugsy with `npm i @n-uf/debugsy`. debugsy doesn't remove itself from production builds, and guarding the mount doesn't change that: load the panel with a dynamic `import()` behind a development check. That check doesn't cover the hook, which ships wherever you call it. It is independent and not affiliated with Meta or the React team.
+In our run with debugsy 0.0.0-v2 (React 19.3.1, 2026-12-25), a parent that passed an inline `{ limit: 20 }` and an inline `onPick` rendered once more, and the log got this line:
+
+```text
+Results: filters equal-recreated, onPick fn-recreated
+```
+
+`equal-recreated` is a new object with the old contents, and `fn-recreated` is a new function. With both props kept the same, the line was:
+
+```text
+Results: no passed value changed (own state, context or parent)
+```
+
+The hook sees only the values you pass, in the components where you call it. Its lines show while the `perf:renders` debug point is on: click **Deps** in the panel (Alt+Shift+D opens it) or add `?debug=perf:renders` to the address in development. It never stops a render.
+
+Install debugsy with `npm i @n-uf/debugsy` and mount `<DebugsyPanel />` from `@n-uf/debugsy/panel` near the root. In a production build the panel renders nothing and the hook does nothing. It is independent and not affiliated with Meta or the React team.
