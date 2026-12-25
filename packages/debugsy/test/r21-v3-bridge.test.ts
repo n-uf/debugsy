@@ -17,7 +17,7 @@ import {
   type PageAgentOptions,
   registerAgentNamespace,
 } from "../bridge";
-import { addRedactor, configureDebugsy, dsy } from "../index";
+import { addRedactor, configureDebugsy, dsy, emitCustomEvent } from "../index";
 import * as noop from "../noop-bridge";
 import { DEBUGSY_TOOLS } from "../src/agent/tools";
 import { sealLogged } from "../src/bridge/egress";
@@ -652,6 +652,39 @@ describe("R21: what gets out", () => {
     expect(seal({ note: "password=hunter2", items: [{ text: ["token: hunter2"] }] })).toEqual({ note: "password=[REDACTED]", items: [{ text: ["token: [REDACTED]"] }] });
     // What is a secret by its looks goes even there
     expect(JSON.stringify(seal({ point: "a:ghp_abcdefghijklmnop" }))).not.toMatch(SECRETS);
+  });
+
+  it("scrubs the app's fields whatever they are called, also those named as debugsy's own are", async () => {
+    enableAgent();
+    dsy.enable("*");
+    dsy.log("app:orders" as "a:b", "info", "placed", { orderId: "ACME-1", source: "ACME-2", point: "ACME-3", deeper: [{ traceId: "ACME-4" }] });
+    emitCustomEvent("ext:order", { point: "app:orders", orderId: "ACME-5", source: "ACME-6", kindOf: { level: "ACME-7" } });
+    // Added after all of it was logged
+    configureDebugsy({ redactPatterns: [/ACME-\d+/] });
+    for (const raw of [false, true]) {
+      const text = await bridge().call("debugsy_logs", { raw });
+      expect(text).not.toMatch(/ACME/);
+      const { items } = JSON.parse(text) as { items: Json[] };
+      expect(items.map(({ kind, point }) => [kind, point])).toEqual([["log", "app:orders"], ["ext:order", "app:orders"]]);
+    }
+  });
+
+  it("keeps the wire's ids and cursors, and takes nothing for one inside the app's values", () => {
+    const patterns = { redactPatterns: [/ACME-\d+/] };
+    const seal = (value: object): unknown => JSON.parse(sealLogged(JSON.stringify(value), MAX, patterns));
+    const wire = {
+      tabId: "ACME-1", bootEpoch: "ACME-2", markId: "ACME-3", traceId: "ACME-4", spanId: "ACME-5", parentSpanId: "ACME-6", point: "a:ACME-7",
+      items: [{ kind: "span", level: "info", traceId: "ACME-8", source: "ACME-9", changes: [{ verdict: "ACME-10" }] }],
+    };
+    expect(seal(wire)).toEqual(wire);
+    const own = { tabId: "ACME-1", bootEpoch: "ACME-2", markId: "ACME-3", traceId: "ACME-4", spanId: "ACME-5", parentSpanId: "ACME-6", point: "ACME-7", source: "ACME-8", kind: "ACME-9" };
+    for (const holder of ["data", "props", "hooks", "contexts", "from", "to", "cause", "result", "annotations"]) {
+      for (const value of [own, [own], { nested: [own] }]) {
+        expect(JSON.stringify(seal({ items: [{ [holder]: value }] })), holder).not.toMatch(/ACME/);
+      }
+    }
+    // Not by the whole of its name, so not one of debugsy's
+    expect(seal({ orderId: "ACME-1", sessionId: "ACME-2" })).toEqual({ orderId: "[REDACTED]", sessionId: "[REDACTED]" });
   });
 
   it("holds nothing that an extension's own rule takes out", async () => {

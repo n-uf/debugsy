@@ -75,8 +75,15 @@ export function seal(value: unknown, cap: number, config: StoreConfig): string {
   return shrink({ truncated: true, value: safe }, cap) ?? squeeze({ truncated: true }, cap);
 }
 
-/** debugsy's own ids and words, and lists of them: agents filter and go on by these, so no setting of the app's may touch them */
-const OWN_WORDS = /^(point|enabledPoints|active|inactive|kind|level|verdict|phase|source|bootEpoch)$|Id$/;
+/**
+ * debugsy's own ids and words, and lists of them: agents filter and go on by these, so no setting of the app's may
+ * touch them. Each by its whole name: an app has `orderId`s of its own.
+ */
+const OWN_WORDS = /^(point|enabledPoints|active|inactive|kind|level|verdict|phase|source|bootEpoch|tabId|markId|traceId|spanId|parentSpanId)$/;
+/** Where an answer holds the app's values. Nothing inside is debugsy's own, whatever it is called. */
+const APP_VALUES = /^(data|props|hooks|contexts|from|to|cause|result|annotations)$/;
+/** What every event has. On an event of an extension's kind, whatever else there is is the app's. */
+const EVENT_FIELDS = /^(seq|ts|monoMs|kind|point|level|message|tags|traceId|spanId)$/;
 
 /**
  * The same for debugsy's log, whose values were redacted by the app's own settings as they were logged. Their keys were
@@ -84,11 +91,17 @@ const OWN_WORDS = /^(point|enabledPoints|active|inactive|kind|level|verdict|phas
  * An id has no labelled values: the point `auth:token:refresh` is no secret.
  */
 export function sealLogged(json: string, cap: number, config: StoreConfig): string {
-  const walk = (value: unknown, isOwn: boolean): unknown => {
+  const walk = (value: unknown, isOwn: boolean, isApp: boolean): unknown => {
     if (typeof value === "string") return isOwn ? redactText(value, {}, true) : redactText(value, config);
-    if (Array.isArray(value)) return value.map((item) => walk(item, isOwn));
+    if (Array.isArray(value)) return value.map((item) => walk(item, isOwn, isApp));
     if (typeof value !== "object" || value === null) return value;
-    return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, walk(item, OWN_WORDS.test(key))]));
+    const isExtension = !isApp && String((value as { readonly kind?: unknown }).kind).startsWith("ext:");
+    return Object.fromEntries(
+      Object.entries(value).map(([key, item]) => {
+        const inside = isApp || APP_VALUES.test(key) || (isExtension && !EVENT_FIELDS.test(key));
+        return [key, walk(item, !inside && OWN_WORDS.test(key), inside)];
+      }),
+    );
   };
-  return squeeze(walk(JSON.parse(json), false) as object, cap);
+  return squeeze(walk(JSON.parse(json), false, false) as object, cap);
 }
