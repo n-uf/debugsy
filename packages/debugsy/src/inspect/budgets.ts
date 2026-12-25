@@ -93,14 +93,14 @@ export function evaluateBudgets(snapshot: RuntimeSnapshot, budgets: BudgetSpec, 
   const events = all.filter(({ point }) => point !== BUDGETS_POINT);
   const incompleteWindow = reasons.length > 0;
   const verdict = (budget: keyof BudgetSpec, limit: unknown, [unit, measure]: Rule, component?: string): BudgetVerdict => {
-    if (typeof limit !== "number" || !(limit >= 0)) throw new TypeError(`Budget ${budget} needs a number of 0 or more`);
+    if (typeof limit !== "number" || !Number.isFinite(limit) || limit < 0) throw new TypeError(`Budget ${budget} needs a number of 0 or more`);
     const measured = measure(events);
     return { budget, ...(component !== undefined && { component }), limit, measured, unit, pass: measured <= limit, incompleteWindow };
   };
   const verdicts = Object.entries(budgets).flatMap(([name, limit]: [string, unknown]): BudgetVerdict[] => {
     if (limit === undefined) return [];
     if (name === "maxRendersByComponent") {
-      if (typeof limit !== "object" || !limit) throw new TypeError(`Budget ${name} needs a limit for each component`);
+      if (typeof limit !== "object" || !limit || Array.isArray(limit)) throw new TypeError(`Budget ${name} needs a limit for each component`);
       const counts = commitsIn(events);
       return Object.entries(limit).map(([component, most]) =>
         verdict(name, most, ["count", () => counts.get(component)?.commits ?? 0], component),

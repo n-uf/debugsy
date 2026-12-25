@@ -55,9 +55,10 @@ export function windowOf(log: RuntimeSnapshot, { fromMarkId, toMarkId, bootEpoch
   // Nothing has a `seq` below 1, so a log that was cleared or starts there has lost nothing
   const start = Math.max(1, after);
   if (clearedBeforeSeq > start) reasons.push("cleared");
-  if (oldestSeq > Math.max(start, clearedBeforeSeq)) reasons.push("evicted");
-  // Not "less than": where a number is missing no comparison holds, and that must not pass
-  if (reasons.length === 0 && !isWhole(inside, after, until)) reasons.push("gap");
+  if (oldestSeq > Math.max(start, clearedBeforeSeq || 0)) reasons.push("evicted");
+  // Where one of the two is missing no comparison holds, and that must not pass for a log that has lost nothing
+  const isKnown = Number.isFinite(clearedBeforeSeq) && Number.isFinite(oldestSeq);
+  if (!isKnown || (reasons.length === 0 && !isWhole(inside, after, until))) reasons.push("gap");
   if (log.stopped && !to) reasons.push("stopped");
   return { events: inside, reasons, from, to };
 }

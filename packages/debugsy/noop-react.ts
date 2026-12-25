@@ -68,7 +68,13 @@ const deps: real.DepsControlState = {
   phase: "runtime",
 };
 export const getDepsControl: typeof real.getDepsControl = () => deps;
-export const diffDebugValues: typeof real.diffDebugValues = () => ({ entries: [], summary: "no changes", truncated: 0, unknown: 0 });
+export const diffDebugValues: typeof real.diffDebugValues = () => ({
+  entries: [],
+  summary: "hidden",
+  truncated: 0,
+  unknown: 0,
+  hidden: "hidden",
+});
 export const analyzeChangeDelta: typeof real.analyzeChangeDelta = () => ({ kind: "hidden", delta: "hidden", impact: "low" });
 export const explainRender: typeof real.explainRender = () => "";
 export const fanoutsIn: typeof real.fanoutsIn = () => [];

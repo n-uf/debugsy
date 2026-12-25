@@ -16,10 +16,12 @@ import * as collectors from "../collectors";
 import { dsy, exportTrace, parseTrace, snapshotValue } from "../index";
 import * as inspect from "../inspect";
 import * as noop from "../noop-inspect";
+import * as noopReact from "../noop-react";
 import * as react from "../react";
-import { filterEvents } from "../src/panel/query";
+import { filterEvents, parseQuery as panelParse } from "../src/panel/query";
 import { errorGroups, renderGroups } from "../src/panel/groups";
 import { pruneDebugValue as panelPrune } from "../src/panel-ux/depth-prune";
+import { recordError, recordProblem } from "../src/react/errors";
 import { clear, createStore, emit, type EventInput, runtimeSnapshot, stop } from "../src/kernel/store";
 import type { DebugEvent, DebugsyStore, RuntimeSnapshot } from "../src/kernel/types";
 import { freshPage, hostileValue } from "./helpers";
@@ -159,6 +161,8 @@ describe("R20: /inspect is pure", () => {
     expect(noop.diffMarks(logOf(), "a", "b").incompleteWindow).toBe(true);
     expect(noop.evaluateBudgets(logOf(), { maxErrors: 0 })).toMatchObject({ pass: false, incompleteWindow: true });
     expect(() => noop.assertBudget(logOf(), { maxErrors: 0 })).not.toThrow();
+    expect(noop.diffDebugValues(1, 2)).toEqual({ entries: [], summary: "hidden", truncated: 0, unknown: 0, hidden: "hidden" });
+    expect(noopReact.diffDebugValues(1, 2)).toEqual(noop.diffDebugValues(1, 2));
   });
 });
 
@@ -193,6 +197,48 @@ describe("R20: /react and /collectors on top of it", () => {
     expect(events).toMatchObject([{ kind: "error", source: "boundary", message: "TypeError", level: "error", count: 1 }]);
     expect(JSON.stringify(events)).not.toContain("hunter2");
     vi.resetModules();
+  });
+
+  it("logs what a root reports on a live site, by its name only, and hands it on", async () => {
+    vi.resetModules();
+    vi.stubEnv("NODE_ENV", "production");
+    const { createReactErrorHandlers, useDebugsy: getDsy } = await import("../react");
+    const onUncaughtError = vi.fn();
+    const print = vi.spyOn(console, "error").mockImplementation(() => {});
+    const report = vi.fn();
+    vi.stubGlobal("reportError", report);
+    const handlers = createReactErrorHandlers({ onUncaughtError });
+    const [a, b, c] = [new TypeError("hunter2"), new RangeError("hunter2"), new Error("hunter2")];
+    const info = { componentStack: "\n at Card" };
+    handlers.onUncaughtError(a, info);
+    handlers.onCaughtError(b, info);
+    handlers.onRecoverableError(c, undefined as never);
+    // The same error by another route is the same error
+    handlers.onCaughtError(a, info);
+    const { events } = getDsy().getSnapshot();
+    expect(events).toMatchObject([
+      { kind: "error", point: "system:errors", source: "uncaught", level: "critical", message: "TypeError", componentStack: "\n at Card", count: 1 },
+      { source: "caught", level: "error", message: "RangeError" },
+      { source: "recoverable", level: "warn", message: "Error" },
+    ]);
+    expect(events).toHaveLength(3);
+    expect(JSON.stringify(events)).not.toContain("hunter2");
+    expect(onUncaughtError).toHaveBeenCalledExactlyOnceWith(a, info);
+    expect([print.mock.calls, report.mock.calls]).toEqual([[[b], [a]], [[c]]]);
+    vi.resetModules();
+  });
+
+  it("takes a detail that is there and undefined for none", () => {
+    const none = { level: undefined, point: undefined, componentStack: undefined };
+    recordError("test", new Error("one"), none);
+    recordProblem("test", "two", none);
+    recordProblem("test", "three");
+    recordError("test", new Error("four"), { level: "critical", point: "system:react" });
+    dsy.disable("system:react");
+    recordError("test", new Error("five"), { point: "system:react" });
+    expect(dsy.getSnapshot().events.map(({ level, point }) => [level, point])).toEqual([
+      ["error", "system:errors"], ["warn", "system:react"], ["warn", "system:react"], ["critical", "system:react"],
+    ]);
   });
 
   it("keeps the counts of errors made before anything else of /react was used", () => {
@@ -280,6 +326,11 @@ describe("R20: diffMarks", () => {
     expect(why({ ...log, events: log.events.filter(({ kind }) => kind !== "error") })).toEqual(["gap"]);
     // A trace file may hold anything
     expect(why({ ...log, events: [] })).toEqual(["gap"]);
+    // A log that doesn't say what it has lost, all of the window's events though it has
+    for (const unknown of [NaN, undefined, null, Infinity]) {
+      for (const field of ["clearedBeforeSeq", "oldestSeq"]) expect(why({ ...log, [field]: unknown }), `${field} ${unknown}`).toContain("gap");
+    }
+    expect(why({ ...log, clearedBeforeSeq: NaN, oldestSeq: 3 })).toEqual(["evicted", "gap"]);
     clear(s);
     expect(diffMarks(runtimeSnapshot(s), from, to)).toMatchObject({ reasons: ["cleared"], recorded: { total: 1, errors: 1, renders: 0 } });
     const full = play(["mark", "error", "log", "log", "mark"], 3);
@@ -514,10 +565,53 @@ describe("R20: budgets", () => {
     stop(s, true);
     expect(evaluateBudgets(runtimeSnapshot(s), {}, { fromMarkId: marks[0] }).reasons).toEqual(["stopped"]);
     expect(evaluateBudgets(runtimeSnapshot(s), {}, { fromMarkId: marks[0], toMarkId: marks[1] }).reasons).toEqual([]);
-    for (const wrong of [{ maxError: 0 }, { toString: 0 }, { maxErrors: "0" }, { maxErrors: null }, { maxErrors: NaN }, { maxRenders: -1 }, { maxRendersByComponent: 3 }]) {
-      expect(() => evaluateBudgets(log, wrong as inspect.BudgetSpec), JSON.stringify(wrong)).toThrow(TypeError);
+    for (const wrong of [
+      { maxError: 0 }, { toString: 0 }, { maxErrors: "0" }, { maxErrors: null }, { maxErrors: NaN }, { maxErrors: Infinity }, { maxErrors: [0] }, { maxRenders: -1 },
+      { maxRendersByComponent: 3 }, { maxRendersByComponent: [3] }, { maxRendersByComponent: { Card: Infinity } },
+    ]) {
+      expect(() => evaluateBudgets(log, wrong as unknown as inspect.BudgetSpec), JSON.stringify(wrong)).toThrow(TypeError);
     }
     expect(evaluateBudgets(logOf(), { maxErrors: undefined })).toMatchObject({ pass: true, verdicts: [] });
+  });
+
+  it("throw at a breach even where lost events are accepted", () => {
+    const { s } = play(["log", "clear", "error"]);
+    const log = runtimeSnapshot(s);
+    expect(() => assertBudget(log, { maxErrors: 0 }, { allowIncomplete: true })).toThrow(/^Budget failed: maxErrors is 1, at most 0$/);
+    expect(() => assertBudget(log, { maxErrors: 0 })).toThrow("maxErrors is 1, at most 0; events are missing (cleared)");
+    expect(() => assertBudget(log, { maxErrors: 1 }, { allowIncomplete: true })).not.toThrow();
+  });
+
+  it("don't count a fan-out of their own point", () => {
+    // By the clock of these events, not of the machine
+    const tick = (point: string, from: number, monoMs: number): DebugEvent[] =>
+      ["A", "B", "C"].map((component, i) => ({ kind: "render", seq: from + i, ts: 1, monoMs, point, level: "debug", message: component, component }) as DebugEvent);
+    const measured = (...events: DebugEvent[]): number =>
+      evaluateBudgets({ ...logOf(), events, nextSeq: events.length + 1 }, { maxFanouts: 0 }).verdicts[0]!.measured;
+    expect(measured(...tick("perf:renders", 1, 10))).toBe(1);
+    expect(measured(...tick("system:budgets", 1, 10))).toBe(0);
+    expect(measured(...tick("perf:renders", 1, 10), ...tick("system:budgets", 4, 50))).toBe(1);
+    // Nor do its events help two others over the line
+    expect(measured(...tick("perf:renders", 1, 10).slice(0, 2), ...tick("system:budgets", 3, 10).slice(2))).toBe(0);
+  });
+
+  it("see nothing in a point that is off", async () => {
+    vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+    dsy.disable("perf:renders");
+    let set = (_n: number): void => {};
+    const Card = (): null => {
+      const [n, setN] = useState(0);
+      set = setN;
+      react.useWhyRendered("Card", { n }, { throttleMs: 0 });
+      return null;
+    };
+    const at = createRoot(document.createElement("div"));
+    await act(async () => at.render(createElement(Card)));
+    for (const n of [1, 2]) await act(async () => set(n));
+    const log = dsy.getSnapshot();
+    expect(log.events.filter(({ kind }) => kind === "render")).toEqual([]);
+    expect(evaluateBudgets(log, { maxRenders: 0, maxRendersByComponent: { Card: 0 } }).verdicts.map(({ measured, pass }) => [measured, pass])).toEqual([[0, true], [0, true]]);
+    await act(async () => at.unmount());
   });
 
   it("fail in one line, with the report on the error", () => {
@@ -563,7 +657,19 @@ describe("R20: queries, groups, pruning and health", () => {
 
   it("start no pattern that could hang the page", () => {
     const { events } = logOf(input.log("a".repeat(2000)));
-    for (const text of ["/(a+)+$/", "/(a|a)*b/", "/a*a*a*a*b/"]) expect(queryEvents(events, text)).toMatchObject({ error: expect.stringContaining("too slow") });
+    const slow = [
+      "(a+)+$", "(a|a)*b", "a*a*a*a*b",
+      // Repeats with an end, options and choices in a row, and what is too long to look through
+      "a{1,100}a{1,100}a{1,100}a{1,100}a{1,100}b", `${"a?".repeat(35)}${"a".repeat(35)}`, "a?".repeat(9), "(a|a)".repeat(9), "(?:a|a|a|a)".repeat(5), "a".repeat(257),
+    ];
+    const started = performance.now();
+    for (const source of slow) {
+      for (const ask of [queryEvents, filterEvents]) expect(ask(events, `/${source}/`, false), source).toMatchObject({ error: expect.stringContaining("too slow") });
+    }
+    expect(performance.now() - started).toBeLessThan(500);
+    for (const source of ["a?".repeat(8), "(?:error|warn|fatal|info|debug|trace|log|mark|span)", "a|b|c|d|e|f|g|h|i|j", "\\d{4}-\\d{2}-\\d{2}", "a{1,3}b{1,3}c*", "https?://", "a".repeat(256)]) {
+      for (const parse of [parseQuery, panelParse]) expect(parse(`/${source}/`).error, source).toBeNull();
+    }
   });
 
   it("group like the panel does, and sum up the log", () => {
@@ -603,6 +709,9 @@ describe("R20: queries, groups, pruning and health", () => {
     expect(live.debugsy).toMatchObject({ eventCount: 1, errorCount: 1, stopped: false });
     expect(live.debugsy.activePoints).toBeGreaterThan(0);
     expect(inspect.readHealthMetrics({ log: parseTrace(exportTrace()) }).debugsy).toEqual(live.debugsy);
+    // An older file doesn't count what it has lost, and a page has a clock of its own
+    expect(inspect.readHealthMetrics({ log: { ...dsy.getSnapshot(), evictedCount: undefined as never } }).debugsy.evictedCount).toBe(0);
+    expect(inspect.readHealthMetrics({ page: { performance: { now: () => 1234.5 } } }).uptimeMs).toBe(1235);
     expect(live).not.toHaveProperty("viewport");
     expect(inspect.readHealthMetrics({ page: window })).toMatchObject({ viewport: { width: window.innerWidth }, visibilityState: "visible" });
     const { timestamp: _at, uptimeMs: _up, ...page } = inspect.readHealthMetrics({ page: window });

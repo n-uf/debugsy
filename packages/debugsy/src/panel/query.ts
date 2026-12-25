@@ -28,16 +28,24 @@ const KEYS: Readonly<Record<string, (event: DebugEvent, value: string) => boolea
 /** A pattern sees this much of an event */
 const MAX_SUBJECT = 256;
 const MAX_REPEATS = 3;
+/** Ways to go through the optional parts and the choices of a pattern: as many as eight `?` make */
+const MAX_WAYS = 256;
+const MAX_SOURCE = 256;
 /** And all events together get this long */
 const MAX_MS = 100;
 
 /**
  * A pattern can't be stopped once it runs, so one that could take exponential time never starts: a repeated group
- * that itself repeats or offers a choice (`(a+)+`, `(a|a)*`, `(a?a?)+`), or more than a few open-ended repeats in a row.
+ * that itself repeats or offers a choice (`(a+)+`, `(a|a)*`, `(a?a?)+`), or more than a few repeats of varying length
+ * (`a*a*a*a*`, `a{1,99}a{1,99}…`), optional parts (`a?a?a?…`) or choices (`(a|a)(a|a)…`) in a row.
  */
 function risk(source: string): string | null {
-  const groups: boolean[] = [];
+  if (source.length > MAX_SOURCE) return `over ${MAX_SOURCE} characters`;
+  /** The groups around this place: whether each may match in several ways, and how many forms it offers */
+  const groups: { varies: boolean; forms: number }[] = [];
+  const vary = (): void => groups.forEach((group) => (group.varies = true));
   let repeats = 0;
+  let ways = 1;
   let closed = false;
   for (let i = 0; i < source.length; i++) {
     const rest = source.slice(i);
@@ -46,16 +54,26 @@ function risk(source: string): string | null {
     if (rest[0] === "\\") i++;
     else if (rest[0] === "[") i += (/^\[(?:\\.|[^\]\\])*\]/.exec(rest)?.[0].length ?? 1) - 1;
     else if (rest[0] === "(") {
-      groups.push(false);
+      groups.push({ varies: false, forms: 1 });
       // The `?` of `(?:` and its like says what kind of group it is; any other makes something optional
       if (rest[1] === "?") i++;
-    } else if (rest[0] === ")") closed = groups.pop() ?? false;
-    else if (rest[0] === "|" || rest[0] === "?") groups.fill(true);
-    else if (/^(?:[*+]|\{\d+,?\d*\})/.test(rest)) {
+    } else if (rest[0] === ")") {
+      const group = groups.pop();
+      closed = group?.varies ?? false;
+      ways *= group?.forms ?? 1;
+    } else if (rest[0] === "|") {
+      vary();
+      const group = groups.at(-1);
+      if (group) group.forms++;
+    } else if (rest[0] === "?") {
+      vary();
+      ways *= 2;
+    } else if (/^(?:[*+]|\{\d+,?\d*\})/.test(rest)) {
       if (wasClosed) return "a repeated group repeats inside";
-      if (/^(?:[*+]|\{\d+,\})/.test(rest) && ++repeats > MAX_REPEATS) return `more than ${MAX_REPEATS} open-ended repeats`;
-      groups.fill(true);
+      if (/^(?:[*+]|\{\d+,\d*\})/.test(rest) && ++repeats > MAX_REPEATS) return `more than ${MAX_REPEATS} repeats of varying length`;
+      vary();
     }
+    if (ways > MAX_WAYS) return "too many optional parts or choices";
   }
   return null;
 }

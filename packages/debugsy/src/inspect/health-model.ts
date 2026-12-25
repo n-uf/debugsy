@@ -62,13 +62,18 @@ export interface HealthSource {
   readonly page?: HealthPage;
 }
 
-/** A snapshot, or a trace file's, as a store again, so that one rule says which points are on */
+/**
+ * A snapshot, or a trace file's, as a store again, so that one rule says which points are on. Made as a server's is,
+ * with nothing random in it, and then one that keeps events: a server's own points are off while nobody collects them.
+ */
 const storeOf = ({ modules, activation, events, evictedCount, stopped }: RuntimeSnapshot): DebugsyStore =>
-  Object.assign(createStore(), {
+  Object.assign(createStore(undefined, true), {
+    stateless: false,
     modules: new Map(Object.entries(modules ?? {})),
     activation: { mode: activation?.mode, patterns: new Set(activation?.patterns), excluded: new Set(activation?.excluded) },
     events: new Map(events.map((event) => [event.seq, event])),
-    evictedCount,
+    // An older file may not say
+    evictedCount: evictedCount ?? 0,
     stopped,
   });
 
@@ -106,7 +111,9 @@ function pageHealth({ performance, navigator, document, innerWidth, innerHeight,
 
 /** For whoever has the store itself */
 export function healthOf(s: DebugsyStore, page: HealthPage = {}): HealthSnapshot {
-  const health = { timestamp: new Date().toISOString(), uptimeMs: Math.round(now()), ...pageHealth(page), debugsy: logHealth(s) };
+  // The page's own clock: it may be another's than the one this runs in
+  const uptimeMs = Math.round(page.performance?.now() ?? now());
+  const health = { timestamp: new Date().toISOString(), uptimeMs, ...pageHealth(page), debugsy: logHealth(s) };
   // Without the fields that are undefined, so that it is the same after a trip through JSON
   return JSON.parse(JSON.stringify(health)) as HealthSnapshot;
 }

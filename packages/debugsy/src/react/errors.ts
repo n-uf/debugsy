@@ -41,8 +41,8 @@ export interface ErrorDetails {
 
 /** Records an error once, whichever route reports it first */
 export function recordError(source: string, error: unknown, details?: ErrorDetails): void {
+  const { level = "error", point = "system:errors", componentStack } = details ?? {};
   const s = errorStore();
-  const point = "system:errors";
   if (!isEnabled(s, point)) return;
   const isObject = error instanceof Object;
   if (isObject) {
@@ -57,26 +57,29 @@ export function recordError(source: string, error: unknown, details?: ErrorDetai
     if (typeof error === "string" && !hidesValues(s.config)) message = error;
     else if (typeof data === "object" && data !== null && "$t" in data && data.$t === "error") message = `${data.name}: ${data.message}`;
   }
-  recordProblem(source, message, { level: "error", point, data, ...details });
+  recordProblem(source, message, { level, point, componentStack, data });
 }
 
 /** Adds a problem to the log with what led to it, and how many like it there have been */
 export function recordProblem(
   source: string,
   message: string,
-  { componentStack, ...details }: ErrorDetails & { readonly data?: DebugValue },
+  details?: ErrorDetails & { readonly data?: DebugValue },
 ): void {
+  // By name, not spread: a field that is there and undefined is no answer either
+  const { level = "warn", point = "system:react", componentStack, data } = details ?? {};
   const s = errorStore();
-  const event = { level: "warn", point: "system:react", ...details } as const;
-  if (!isEnabled(s, event.point)) return;
+  if (!isEnabled(s, point)) return;
   const groups = (s.warningGroups ??= new Map());
   const group = `${source}|${message}`;
   const count = (groups.get(group) ?? 0) + 1;
   // On a server the groups would outlive the request
   if (!s.stateless) putBounded(groups, group, count, MAX_WARNING_GROUPS);
   emit(s, {
-    ...event,
     kind: "error",
+    level,
+    point,
+    data,
     message,
     source,
     count,
