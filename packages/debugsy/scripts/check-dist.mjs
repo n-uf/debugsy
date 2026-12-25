@@ -1,18 +1,20 @@
 // Checks the built package (dist/) after `tsup`:
 // 1. every module imports only react, react-dom, its own files and, for the Node entries, node:*; no CSS, no @n-uf/*;
-// 2. "use client" starts react.js, panel.js, panel-live.js and agent.js, and nothing else (a client core couldn't log
-//    on a server);
+// 2. "use client" starts react.js, panel.js, panel-live.js, agent.js and ui.js, and nothing else (a client core
+//    couldn't log on a server);
 // 3. process.env.NODE_ENV is left for the app's bundler;
-// 4. the core, with every chunk it loads, holds no React, panel or agent tools; the entries import each other downward
-//    only;
+// 4. the core and ui-dom.js, with every chunk they load, hold no React, and the core no panel or agent tools; the
+//    entries import each other downward only;
 // 5. the layers of the source, dynamic imports and type imports included: src/kernel (L0) and core.ts import
-//    src/kernel only, src/core-ext (L1) those two only, and none of them any package;
+//    src/kernel only, src/core-ext (L1) and index.ts those two only, src/ui-dom itself only, and none of them any
+//    package; src/ui-react imports src/ui-dom and React;
 // 6. production bundles (made here with tsup's own esbuild, React left out, gzip -9): the budgets in LIMITS, in
-//    decimal bytes; the built-in points' descriptions are gone; the panel is `() => null` to a Server Component and
-//    next to nothing in the browser, as are the agent tools; `panel/live` stays whole; hooks bring none of them; what
-//    `noop` leaves behind;
-// 7. Node imports the entries without a window, the server's default log keeps nothing on globalThis, and
-//    concurrent scopes don't mix.
+//    decimal bytes; the built-in points' descriptions and the questions about the environment are gone; the panel is
+//    `() => null` to a Server Component and next to nothing in the browser, as are the agent tools; `panel/live` stays
+//    whole; hooks bring none of them; what `noop` leaves behind;
+// 7. Node imports the entries without a window, the server's default log keeps nothing on globalThis, concurrent
+//    scopes don't mix, and what a server adds to redact as it starts holds in them;
+// 8. the UI kit's stylesheet, gzip -9.
 // Prints the sizes, and a list of problems. Exits 1 when there is one.
 
 import { existsSync, readdirSync, readFileSync } from "node:fs";
@@ -25,24 +27,31 @@ import ts from "typescript";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const dist = join(root, "dist");
-/** Bytes gzip of a production bundle, by what an app imports */
+/** Bytes gzip of a production bundle, by what an app imports. test/r9-bundler-dce.test.ts has the first three too. */
 const LIMITS = [
-  ["core, every export", 'export * from "./core.js";', 1300],
-  ["index, defineModule and dsy", 'export { defineModule, dsy } from "./index.js";', 1400],
-  ["index, every export", 'export * from "./index.js";', 3800],
+  ["core, every export", 'export * from "./core.js";', 5000],
+  ["index, defineModule and dsy", 'export { defineModule, dsy } from "./index.js";', 4100],
+  ["index, every export", 'export * from "./index.js";', 7350],
+  ["ui-dom, mountHeadlessAgentPill", 'export { mountHeadlessAgentPill } from "./ui-dom.js";', 1500],
 ];
+/** `HOST_CSS` and `UI_CSS`, before any plugin adds to them */
+const UI_CSS_LIMIT = 2650;
 const SHELL_LIMIT = 150;
 const NOOP_LIMIT = 100;
 
-const CLIENT = ["react.js", "panel.js", "panel-live.js", "agent.js"];
-const NOOP = ["noop.js", "noop-core.js", "noop-react.js", "noop-panel.js", "noop-agent.js", "noop-collectors.js"];
+const CLIENT = ["react.js", "panel.js", "panel-live.js", "agent.js", "ui.js"];
+const NOOP = ["noop.js", "noop-core.js", "noop-react.js", "noop-panel.js", "noop-agent.js", "noop-collectors.js", "noop-ui.js"];
 const NODE = ["vite.js", "next.js", "webpack.js", "node.js"];
-const ENTRIES = ["index.js", "core.js", "collectors.js", "panel-server.js", ...CLIENT, ...NOOP, ...NODE];
-/** What the files of a layer may import, by where they are */
+const ENTRIES = ["index.js", "core.js", "collectors.js", "panel-server.js", "ui-dom.js", ...CLIENT, ...NOOP, ...NODE];
+/** What the files of a layer may import, by where they are: folders of the source, and packages */
 const LAYERS = [
   ["src/kernel/", ["src/kernel/"]],
   ["core.ts", ["src/kernel/"]],
   ["src/core-ext/", ["src/kernel/", "src/core-ext/"]],
+  ["index.ts", ["src/kernel/", "src/core-ext/"]],
+  ["src/ui-dom/", ["src/ui-dom/"]],
+  ["ui-dom.ts", ["src/ui-dom/"]],
+  ["src/ui-react/", ["src/ui-react/", "src/ui-dom/", "react/", "react-dom/"]],
 ];
 
 const problems = [];
@@ -80,7 +89,8 @@ for (const [layer, allowed] of LAYERS) {
     for (const name of importsOf(path)) {
       seen++;
       const to = name.startsWith(".") ? posix(resolve(dirname(path), name)) : name;
-      check(allowed.some((folder) => to.startsWith(folder)), `layers: ${posix(path)} imports ${name}`);
+      // `../ui-dom` is the folder's own index
+      check(allowed.some((folder) => `${to}/`.startsWith(folder)), `layers: ${posix(path)} imports ${name}`);
     }
   }
   // Without these the check would pass on nothing
@@ -144,6 +154,9 @@ function closure(entry) {
 }
 /** The entries a module may load besides chunks; none may load anything above it */
 const DOWNWARD = {
+  "core.js": [],
+  "ui-dom.js": [],
+  "ui.js": ["ui-dom.js"],
   "panel.js": ["react.js", "index.js"],
   "panel-live.js": ["react.js", "index.js"],
   "agent.js": ["react.js", "index.js"],
@@ -156,9 +169,14 @@ for (const entry of ENTRIES) {
   }
 }
 for (const leaf of [...NOOP, ...NODE]) check(closure(leaf).length === 1, `${leaf}: loads ${closure(leaf).slice(1).join(", ")}`);
-for (const entry of ["index.js", "core.js"]) {
-  // Names of the layers above; for `/core` that's the rest of the core too
-  const above = ["DebugsyPanel", "enableAgent", "getAgentKernel", ...(entry === "core.js" ? ["computeChangeVerdict", "configureDebugsy"] : [])];
+const UPPER = ["DebugsyPanel", "enableAgent", "getAgentKernel"];
+/** Names that the files of an entry may not hold: of the layers above, and for `/core` of the rest of the core too */
+const ABOVE = {
+  "index.js": UPPER,
+  "core.js": [...UPPER, "computeChangeVerdict", "configureDebugsy", "exportTrace", "parseTrace", "exposeConsole", "snapshotValue"],
+  "ui-dom.js": [...UPPER, "@n-uf/debugsy.store", "DevtoolsShell"],
+};
+for (const [entry, above] of Object.entries(ABOVE)) {
   for (const file of closure(entry)) {
     const code = read(file);
     for (const marker of above) check(!code.includes(marker), `${entry}: ${file} holds ${marker}`);
@@ -166,8 +184,8 @@ for (const entry of ["index.js", "core.js"]) {
   }
 }
 
-/** An app's production bundle of `contents`, with React left out of it */
-async function bundle(contents) {
+/** An app's production bundle of `contents`, with React left out of it. `options` are esbuild's */
+async function bundle(contents, options) {
   const { outputFiles } = await build({
     stdin: { contents, resolveDir: dist },
     bundle: true,
@@ -178,6 +196,7 @@ async function bundle(contents) {
     packages: "external",
     define: { "process.env.NODE_ENV": '"production"' },
     logLevel: "silent",
+    ...options,
   });
   const [{ text, contents: bytes }] = outputFiles;
   return { text, gzip: gzipSync(bytes, { level: 9 }).length };
@@ -193,6 +212,12 @@ for (const [name, contents, limit] of LIMITS) {
   for (const marker of ["Commits of the components", "react.transitional.element"]) {
     check(!text.includes(marker), `${name}: a production bundle holds "${marker}"`);
   }
+}
+{
+  // Whether values show is settled in a production build, so nothing is left that asks. Read by name, so not minified.
+  const { text } = await bundle('export * from "./core.js";', { minifyIdentifiers: false, minify: false, minifySyntax: true });
+  check(text.includes("shapeOf"), "core: the names in a production bundle weren't read");
+  for (const name of ["revealsValues", "hidesValues", "openValue"]) check(!text.includes(name), `core: a production bundle holds ${name}`);
 }
 
 const server = await bundle('export { DebugsyPanel } from "./panel-server.js";');
@@ -231,9 +256,12 @@ for (const name of ["noop-panel", "noop-agent"]) {
     check(typeof window === "undefined", "Node check: a window exists, so this is no server check");
     const before = Reflect.ownKeys(globalThis).length;
     const load = (file) => import(pathToFileURL(join(dist, file)).href);
-    const [lib, panel, node, core] = await Promise.all(
-      ["index.js", "panel-server.js", "node.js", "core.js", "collectors.js", "vite.js", "next.js", "webpack.js", ...NOOP].map(load),
+    const [lib, panel, node, core, ui] = await Promise.all(
+      ["index.js", "panel-server.js", "node.js", "core.js", "ui-dom.js", "collectors.js", "vite.js", "next.js", "webpack.js", ...NOOP].map(load),
     );
+    const css = gzipSync(ui.HOST_CSS + ui.UI_CSS, { level: 9 }).length;
+    sizes[`ui-dom, HOST_CSS and UI_CSS (at most ${UI_CSS_LIMIT})`] = css;
+    check(css <= UI_CSS_LIMIT, `ui-dom: ${css} bytes gzip of CSS, over ${UI_CSS_LIMIT}`);
     check(core.dsy === lib.dsy && core.getKernel().dsy === lib.dsy, "core.js: its dsy isn't the one of index.js");
 
     const point = lib.defineModule("check", { label: "Check", points: { dist: { label: "dist" } } }).dist;
@@ -258,6 +286,14 @@ for (const name of ["noop-panel", "noop-agent"]) {
     const [a, b] = await Promise.all([request("a"), request("b")]);
     check(a.join() === "a starts,a ends" && b.join() === "b starts,b ends", `node: scopes mix: ${JSON.stringify([a, b])}`);
     check(lib.dsy.getSnapshot().events.length === 0, "node: a scope's events reached the default log");
+
+    // node.js is a bundle of its own: it finds what the others have added on globalThis, there from the first to the last
+    const keys = Reflect.ownKeys(globalThis).length;
+    const forget = core.addRedactor({ id: "check", patterns: [/starts|ends/] });
+    const redacted = await request("c");
+    check(redacted.join() === "c [REDACTED],c [REDACTED]", `node: a redactor added at startup is lost in a scope: ${JSON.stringify(redacted)}`);
+    forget();
+    check(Reflect.ownKeys(globalThis).length === keys, "server: a redactor that was removed leaves something on globalThis");
   } catch (error) {
     problems.push(`Node check failed: ${error instanceof Error ? error.stack : String(error)}`);
   }

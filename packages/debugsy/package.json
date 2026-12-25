@@ -63,6 +63,14 @@
         "types": "./dist/agent.d.ts",
         "default": "./dist/agent.js"
       },
+      "./ui": {
+        "types": "./dist/ui.d.ts",
+        "default": "./dist/ui.js"
+      },
+      "./ui/dom": {
+        "types": "./dist/ui-dom.d.ts",
+        "default": "./dist/ui-dom.js"
+      },
       "./noop": {
         "types": "./dist/noop.d.ts",
         "default": "./dist/noop.js"
@@ -86,6 +94,10 @@
       "./noop/collectors": {
         "types": "./dist/noop-collectors.d.ts",
         "default": "./dist/noop-collectors.js"
+      },
+      "./noop/ui": {
+        "types": "./dist/noop-ui.d.ts",
+        "default": "./dist/noop-ui.js"
       },
       "./vite": {
         "types": "./dist/vite.d.ts",
@@ -183,6 +195,14 @@
       "types": "./agent.ts",
       "default": "./agent.ts"
     },
+    "./ui": {
+      "types": "./ui.ts",
+      "default": "./ui.ts"
+    },
+    "./ui/dom": {
+      "types": "./ui-dom.ts",
+      "default": "./ui-dom.ts"
+    },
     "./noop": {
       "types": "./noop.ts",
       "default": "./noop.ts"
@@ -206,6 +226,10 @@
     "./noop/collectors": {
       "types": "./noop-collectors.ts",
       "default": "./noop-collectors.ts"
+    },
+    "./noop/ui": {
+      "types": "./noop-ui.ts",
+      "default": "./noop-ui.ts"
     },
     "./vite": {
       "types": "./vite.ts",

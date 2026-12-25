@@ -1,5 +1,14 @@
 import { config } from "@workspace/eslint-config/react-internal";
 
+/**
+ * What the files of a layer may import: names that start as one of `allowed` does, with no `..` anywhere after that,
+ * which would lead back out.
+ */
+const layer = (files, allowed, message) => ({
+  files,
+  rules: { "no-restricted-imports": ["error", { patterns: [{ regex: `^(?!(?:${allowed})(?!.*\\.\\.))`, message }] }] },
+});
+
 /** @type {import("eslint").Linter.Config} */
 export default [
   ...config,
@@ -29,22 +38,10 @@ export default [
     },
   },
   // The layers, bottom up. scripts/check-dist.mjs follows the same imports once more, dynamic ones too.
-  {
-    files: ["src/kernel/**/*.{ts,tsx}"],
-    rules: {
-      "no-restricted-imports": [
-        "error",
-        { patterns: [{ regex: "^(?!\\./(?!\\.\\.))", message: "src/kernel (L0) imports its own files only: no React, no package, no other layer." }] },
-      ],
-    },
-  },
-  {
-    files: ["src/core-ext/**/*.{ts,tsx}"],
-    rules: {
-      "no-restricted-imports": [
-        "error",
-        { patterns: [{ regex: "^(?!\\./(?!\\.\\.)|\\.\\./kernel/(?!\\.\\.))", message: "src/core-ext (L1) imports src/kernel and its own files only." }] },
-      ],
-    },
-  },
+  layer(["src/kernel/**/*.{ts,tsx}"], "\\./", "src/kernel (L0) imports its own files only: no React, no package, no other layer."),
+  layer(["core.ts"], "\\./src/kernel/", "core.ts exports src/kernel (L0) and nothing else."),
+  layer(["src/core-ext/**/*.{ts,tsx}"], "\\./|\\.\\./kernel/", "src/core-ext (L1) imports src/kernel and its own files only."),
+  layer(["index.ts"], "\\./src/(?:kernel|core-ext)/", "index.ts exports src/kernel and src/core-ext only."),
+  layer(["src/ui-dom/**/*.{ts,tsx}"], "\\./", "src/ui-dom imports its own files only: no React, no package, nothing of debugsy's log."),
+  layer(["src/ui-react/**/*.{ts,tsx}"], "\\./|\\.\\./ui-dom(?:/|$)|react(?:-dom)?(?:/|$)", "src/ui-react imports react, react-dom, src/ui-dom and its own files only."),
 ];

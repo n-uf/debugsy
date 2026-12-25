@@ -81,9 +81,27 @@ async function bundle(contents: string, options: BuildOptions = {}, env = "produ
   };
 }
 
+/** Every entry an app may import at runtime, by its path, and the file that stands in for it */
+const STAND_INS = {
+  "": "noop.ts",
+  "/core": "noop-core.ts",
+  "/react": "noop-react.ts",
+  "/panel": "noop-panel.ts",
+  "/agent": "noop-agent.ts",
+  "/collectors": "noop-collectors.ts",
+  "/ui": "noop-ui.ts",
+  "/ui/dom": "noop-ui.ts",
+} as const;
+const ENTRIES = Object.keys(STAND_INS) as (keyof typeof STAND_INS)[];
+/** `noop-ui.ts` is `@n-uf/debugsy/noop/ui` */
+const noopOf = (path: keyof typeof STAND_INS): string => `@n-uf/debugsy/${STAND_INS[path].replace(".ts", "").replace("-", "/")}`;
+
 /** An app that uses all of debugsy in the ordinary ways */
 const APP = `
   import { configureDebugsy, defineModule, dsy } from "@n-uf/debugsy";
+  import { defineSlice, getKernel, usePlugin } from "@n-uf/debugsy/core";
+  import { DevtoolsShell, VirtualList } from "@n-uf/debugsy/ui";
+  import { mountHeadlessAgentPill, mountShadowHost } from "@n-uf/debugsy/ui/dom";
   import { createReactErrorHandlers, DebugsyProfiler, useRenderTracker, useWhyRendered } from "@n-uf/debugsy/react";
   import { DebugsyPanel, mountDebugsyPanel } from "@n-uf/debugsy/panel";
   import { enableAgent } from "@n-uf/debugsy/agent";
@@ -95,12 +113,15 @@ const APP = `
   breadcrumbsCollector();
   enableAgent();
   mountDebugsyPanel();
+  usePlugin({ id: "app", setup: () => {} });
+  export const slice = defineSlice({ id: "app", init: () => getKernel() });
+  export const pill = mountHeadlessAgentPill({ mode: "read", shadowHost: mountShadowHost(), onKill() {} });
   export const load = wrapFetch(fetch);
   export const handlers = createReactErrorHandlers();
   export function App(props) {
     useWhyRendered("App", props);
     useRenderTracker("App");
-    return [DebugsyPanel, DebugsyProfiler];
+    return [DebugsyPanel, DebugsyProfiler, DevtoolsShell, VirtualList];
   }
 `;
 
@@ -123,14 +144,34 @@ describe("R9: the package's shape", () => {
 });
 
 describe("R9: what a production bundle holds", () => {
-  it("keeps the core at 5,120 bytes gzip, without React, panel or agent", async () => {
-    const core = await bundle('export * from "@n-uf/debugsy";');
-    expect(core.gzip).toBeLessThanOrEqual(5120);
-    expect(core.files.filter((f) => !f.startsWith("src/core/") && f !== "index.ts")).toEqual([]);
+  // The limits of scripts/check-dist.mjs, in decimal bytes gzip
+  it.each([
+    ['export * from "@n-uf/debugsy";', 7350, /^(index\.ts|src\/(kernel|core-ext)\/.*)$/],
+    ['export { defineModule, dsy } from "@n-uf/debugsy";', 4100, /^src\/kernel\/.*$/],
+    ['export * from "@n-uf/debugsy/core";', 5000, /^(core\.ts|src\/kernel\/.*)$/],
+  ])("keeps %s within %i bytes gzip, without React, panel or agent", async (source, limit, own) => {
+    const core = await bundle(source);
+    expect(core.gzip).toBeLessThanOrEqual(limit);
+    expect(core.files.filter((f) => !own.test(f))).toEqual([]);
+    expect(core.files).toContain("src/kernel/store.ts");
     expect(core.text).not.toMatch(/from\s*"react/);
     // Values are hidden there, so the code that opens them is gone
-    expect(core.files).not.toContain("src/core/value.ts");
-    expect((await bundle('export * from "@n-uf/debugsy";', {}, "development")).files).toContain("src/core/value.ts");
+    expect(core.files).not.toContain("src/kernel/value.ts");
+    expect((await bundle(source, {}, "development")).files).toContain("src/kernel/value.ts");
+  });
+
+  it("asks nothing about the environment in /core, where that is settled", async () => {
+    const readable = { minify: false, minifySyntax: true } as BuildOptions;
+    const source = 'export * from "@n-uf/debugsy/core";';
+    expect((await bundle(source, readable)).text).not.toMatch(/revealsValues|hidesValues|openValue/);
+    expect((await bundle(source, readable, "development")).text).toMatch(/revealsValues[^]*hidesValues/);
+  });
+
+  it("brings the headless pill without the kit's stylesheet, keys or shell, within 1,500 bytes gzip", async () => {
+    const pill = await bundle('export { mountHeadlessAgentPill } from "@n-uf/debugsy/ui/dom";');
+    expect(pill.gzip).toBeLessThanOrEqual(1500);
+    expect(pill.files.sort()).toEqual(["src/ui-dom/agent-pill.ts", "src/ui-dom/bare-host.ts", "src/ui-dom/styles.ts"]);
+    expect(pill.text).not.toMatch(/dbg-shell|data-theme|from\s*"/);
   });
 
   it("brings no panel, agent or collector along with the hooks", async () => {
@@ -153,8 +194,8 @@ describe("R9: what a production bundle holds", () => {
     expect((await bundle(`export * from "@n-uf/debugsy/${name}";`)).gzip).toBeLessThanOrEqual(150);
   });
 
-  it.each(["", "/react", "/panel", "/agent", "/collectors"])("leaves nothing of an unused import of %s, stripped or not", async (path) => {
-    for (const from of [`@n-uf/debugsy${path}`, `@n-uf/debugsy/noop${path}`]) {
+  it.each(ENTRIES)("leaves nothing of an unused import of %s, stripped or not", async (path) => {
+    for (const from of [`@n-uf/debugsy${path}`, noopOf(path)]) {
       const { text } = await bundle(`import * as unused from "${from}"; export const app = 1;`);
       expect(text).toMatch(/^var (\w+)=1;export\{\1 as app\};\s*$/);
     }
@@ -165,9 +206,9 @@ describe("R9: what a production bundle holds", () => {
   });
 
   it("has a leaf behind every noop entry", async () => {
-    for (const path of ["", "/react", "/panel", "/agent", "/collectors"]) {
-      const { files, text } = await bundle(`export * from "@n-uf/debugsy/noop${path}";`);
-      expect(files).toEqual([`noop${path.replace("/", "-")}.ts`]);
+    for (const path of ENTRIES) {
+      const { files, text } = await bundle(`export * from "${noopOf(path)}";`);
+      expect(files).toEqual([STAND_INS[path]]);
       expect(text).not.toContain("import");
     }
   });
@@ -214,7 +255,7 @@ describe("R9: prodMode strip", () => {
     };
     onlyNoop(await modulesIn({ prodMode: "strip" }));
     const kept = await modulesIn({});
-    expect(kept).toContain("src/core/store.ts");
+    for (const file of ["src/kernel/store.ts", "src/core-ext/configure.ts", "src/ui-react/shell.tsx"]) expect(kept).toContain(file);
     expect(kept.some((f) => f.startsWith("noop"))).toBe(false);
   }, 30_000);
 
@@ -222,9 +263,8 @@ describe("R9: prodMode strip", () => {
     const { config } = debugsyVite({ prodMode: "strip", devBridge: { url: "ws://127.0.0.1:1", nonce: "n" } });
     const alias = config({}, { command: "build", mode: "production" }).resolve?.alias ?? [];
     const apply = (path: string): string => alias.reduce((p, { find, replacement }) => p.replace(find, replacement), path);
-    expect(["", "/react", "/panel", "/agent", "/collectors", "/node", "/noop"].map((p) => apply(`@n-uf/debugsy${p}`))).toEqual(
-      ["/noop", "/noop/react", "/noop/panel", "/noop/agent", "/noop/collectors", "/node", "/noop"].map((p) => `@n-uf/debugsy${p}`),
-    );
+    for (const path of ENTRIES) expect(apply(`@n-uf/debugsy${path}`)).toBe(noopOf(path));
+    for (const path of ["/node", "/noop", "/noop/ui", "/noop/core", "/uix", "/core/x"]) expect(apply(`@n-uf/debugsy${path}`)).toBe(`@n-uf/debugsy${path}`);
     expect(config({}, { command: "build", mode: "production" }).define).toBeUndefined();
     expect(config({}, { command: "build", mode: "development" })).toEqual({});
     expect(config({}, { command: "serve", mode: "development" })).toEqual({
@@ -249,6 +289,7 @@ describe("R9: prodMode strip", () => {
     expect(JSON.stringify(config)).not.toContain("secret");
     expect(config).toMatchObject({ reactStrictMode: true, turbopack: { root: "/x", resolveAlias: { mine: "yours" } } });
     const turbopack = config.turbopack.resolveAlias as Record<string, string>;
+    for (const path of ENTRIES) expect(turbopack[`@n-uf/debugsy${path}`]).toBe(noopOf(path));
     onlyNoop((await bundle(APP, withAliases((path) => turbopack[path]))).files);
     const hook = config.webpack as unknown as (c: object, context: object) => { resolve: { alias: Record<string, string> } };
     const webpack = hook({}, { dev: false }).resolve.alias;
@@ -269,6 +310,7 @@ describe("R9: prodMode strip", () => {
     const config = debugsyWebpack({ mode: "production", resolve: { extensions: [".ts"], alias: { a: "b" } } }, strip);
     expect(config.resolve).toMatchObject({ extensions: [".ts"], alias: { a: "b", "@n-uf/debugsy$": "@n-uf/debugsy/noop" } });
     const alias = config.resolve.alias as Record<string, string>;
+    for (const path of ENTRIES) expect(alias[`@n-uf/debugsy${path}$`]).toBe(noopOf(path));
     onlyNoop((await bundle(APP, withAliases((path) => alias[`${path}$`]))).files);
     const list = debugsyWebpack({ mode: "production", resolve: { alias: [{ name: "a", alias: "b" }] } }, strip).resolve.alias;
     expect(list[0]).toEqual({ name: "@n-uf/debugsy", alias: "@n-uf/debugsy/noop", onlyModule: true });
@@ -290,6 +332,8 @@ describe("R9: the noop entries stand in for the real ones", () => {
     // Each assignment also fails to compile when a shape differs
     const pairs = [
       [await import("../index"), (await import("../noop")) satisfies typeof import("../index")],
+      [await import("../core"), (await import("../noop-core")) satisfies typeof import("../core")],
+      [await import("../ui"), (await import("../noop-ui")) satisfies typeof import("../ui")],
       [await import("../react"), (await import("../noop-react")) satisfies typeof import("../react")],
       [await import("../panel"), (await import("../noop-panel")) satisfies typeof import("../panel")],
       [await import("../panel-server"), (await import("../noop-panel")) satisfies typeof import("../panel-server")],
@@ -297,6 +341,9 @@ describe("R9: the noop entries stand in for the real ones", () => {
       [await import("../collectors"), (await import("../noop-collectors")) satisfies typeof import("../collectors")],
     ] as const;
     for (const [real, noop] of pairs) expect(Object.keys(noop).sort()).toEqual(Object.keys(real).sort());
+    // One stand-in for two entries: it has all that /ui/dom has, and /ui's names beside
+    const noopUi = (await import("../noop-ui")) satisfies typeof import("../ui-dom");
+    expect(Object.keys(noopUi)).toEqual(expect.arrayContaining(Object.keys(await import("../ui-dom"))));
   });
 
   it("still run the app's own code, and let no secret through", async () => {
