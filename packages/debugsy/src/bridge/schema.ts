@@ -109,13 +109,16 @@ const KEYWORDS: Readonly<Record<string, (value: unknown) => boolean>> = {
   anyOf: (value) => isListOf(value, MAX_LEVELS, isObject),
 };
 
-function clean(raw: unknown, at: string, level: number): JsonSchema {
+/** `around` is what the object has that this is a form of (`anyOf`), so that a form may only require some of it */
+function clean(raw: unknown, at: string, level: number, around?: Raw): JsonSchema {
   const fail = (what: string): never => {
     throw new Error(`${at || "the schema"} ${what}`);
   };
   if (!isObject(raw)) return fail("isn't an object");
   if (level > MAX_LEVELS) return fail("goes too deep");
-  const inside = (value: unknown, key: string): JsonSchema => clean(value, `${at}/${key}`, level + 1);
+  const inside = (value: unknown, key: string, of?: Raw): JsonSchema => clean(value, `${at}/${key}`, level + 1, of);
+  /** The forms of this one are of the same object */
+  const named = isObject(raw.properties) ? raw.properties : around;
   const schema: Record<string, unknown> = {};
   for (const [key, value] of Object.entries(raw)) {
     if (value === undefined) continue;
@@ -123,19 +126,23 @@ function clean(raw: unknown, at: string, level: number): JsonSchema {
     if (!KEYWORDS[key]!(value)) fail(`has a "${key}" that isn't supported`);
     if (key === "title" || key === "description") schema[key] = cleanLine(value);
     else if (key === "items") schema.items = inside(value, key);
-    else if (key === "anyOf") schema.anyOf = Object.freeze((value as unknown[]).map((one, i) => inside(one, `anyOf/${i}`)));
+    else if (key === "anyOf") schema.anyOf = Object.freeze((value as unknown[]).map((one, i) => inside(one, `anyOf/${i}`, named)));
     else if (key === "properties") {
       const names = Object.keys(value as Raw);
       if (names.length > MAX_NAMES || !names.every((name) => NAME.test(name))) fail("has too many properties, or a name that isn't plain");
       schema.properties = Object.fromEntries(names.map((name) => [name, inside((value as Raw)[name], name)]));
     } else schema[key] = Array.isArray(value) ? Object.freeze([...(value as unknown[])]) : value;
   }
+  const requires = (known: object): void => {
+    if (!((schema.required ?? []) as string[]).every((name) => Object.hasOwn(known, name))) fail("requires a property it doesn't have");
+  };
+  // A form that only requires stays as it is: closed, with no properties of its own, it would refuse them all
+  if (around && "required" in schema && !("properties" in schema)) requires(around);
   // One that says what an object holds is of an object, also where it leaves the type out
-  if (schema.type === "object" || "properties" in schema || "required" in schema) {
+  else if (schema.type === "object" || "properties" in schema || "required" in schema) {
     schema.properties ??= {};
     schema.additionalProperties ??= false;
-    const known = schema.properties as object;
-    if (!((schema.required ?? []) as string[]).every((name) => Object.hasOwn(known, name))) fail("requires a property it doesn't have");
+    requires(schema.properties as object);
   }
   // All the way down: `listTools` hands out the very schemas that calls are checked by
   if (schema.properties) Object.freeze(schema.properties);

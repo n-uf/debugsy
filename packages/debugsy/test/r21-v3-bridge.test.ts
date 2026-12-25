@@ -325,6 +325,16 @@ describe("R21: schemas", () => {
     ["a choice of words", { type: "object", properties: { a: { pattern: "^(get|put|post|patch|delete)$" } } }, true],
     ["an object without its type", { type: "object", properties: { a: { properties: { b: {} }, required: ["b"] } } }, true],
     ["a requirement it can't meet, without a type", { type: "object", properties: { a: { required: ["b"] } } }, false],
+    ["one of two requirements", { type: "object", properties: { a: { type: "string" }, b: { type: "string" } }, anyOf: [{ required: ["a"] }, { required: ["b"] }] }, true],
+    ["forms before the properties they require", { anyOf: [{ type: "object", required: ["a"] }], type: "object", properties: { a: {} } }, true],
+    ["forms within forms", { type: "object", properties: { a: {} }, anyOf: [{ anyOf: [{ required: ["a"] }] }] }, true],
+    ["forms of an object further in", { type: "object", properties: { o: { properties: { a: {} }, anyOf: [{ required: ["a"] }] } } }, true],
+    ["a form that requires what the object hasn't", { type: "object", properties: { a: {} }, anyOf: [{ required: ["b"] }] }, false],
+    ["a form that requires, of an object without properties", { type: "object", anyOf: [{ required: ["a"] }] }, false],
+    ["a form that requires, with no object around it", { type: "object", properties: { a: { anyOf: [{ required: ["b"] }] } } }, false],
+    ["a form's own properties that lack what it requires", { type: "object", properties: { a: {}, b: {} }, anyOf: [{ properties: { a: {} }, required: ["b"] }] }, false],
+    ["an item that requires what only the object around has", { type: "object", properties: { a: {}, l: { type: "array", items: { required: ["a"] } } } }, false],
+    ["the broker's own parameter, required by a form", { type: "object", properties: { a: {} }, anyOf: [{ required: ["tabId"] }] }, false],
     ["null", null, false],
     ["a list", [], false],
   ];
@@ -339,6 +349,16 @@ describe("R21: schemas", () => {
     };
     expect(read(cleanSchema) !== null).toBe(isGood);
     expect(read(brokerSchema)).toEqual(read(cleanSchema));
+  });
+
+  it("take a form that only requires as a rule of the object around it", () => {
+    const schema = cleanSchema({ type: "object", properties: { a: { type: "string" }, b: { type: "string" } }, anyOf: [{ required: ["a"] }, { required: ["b"] }] });
+    // Left as written: closed, with no properties of its own, it would refuse every parameter
+    expect(schema.anyOf).toEqual([{ required: ["a"] }, { required: ["b"] }]);
+    for (const value of [{ a: "x" }, { b: "y" }, { a: "x", b: "y" }]) expect(mismatch(schema, value), JSON.stringify(value)).toBeUndefined();
+    expect(mismatch(schema, {})).toBe("The parameters fits none of its forms");
+    expect(mismatch(schema, { a: 1 })).toBe('"a" must be of type string');
+    expect(mismatch(schema, { a: "x", c: 1 })).toBe('There is no parameter "c"');
   });
 
   it("close an object that doesn't say its type", () => {

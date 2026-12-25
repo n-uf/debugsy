@@ -143,26 +143,33 @@ const KEYWORDS: Readonly<Record<string, (value: unknown) => boolean>> = {
   anyOf: (value) => isListOf(value, MAX_LEVELS, isRecord),
 };
 
-function clean(raw: unknown, level: number): Schema {
+/** `around` is what the object has that this is a form of (`anyOf`), so that a form may only require some of it */
+function clean(raw: unknown, level: number, around?: Readonly<Record<string, unknown>>): Schema {
   if (!isRecord(raw) || level > MAX_LEVELS) throw new Error("goes too deep, or isn't an object");
+  /** The forms of this one are of the same object */
+  const named = isRecord(raw.properties) ? raw.properties : around;
   const schema: Record<string, unknown> = {};
   for (const [key, value] of Object.entries(raw)) {
     if (!Object.hasOwn(KEYWORDS, key) || !KEYWORDS[key]!(value)) throw new Error(`has a "${cleanLine(key, 40)}" that isn't supported`);
     if (key === "title" || key === "description") schema[key] = cleanLine(value);
     else if (key === "items") schema.items = clean(value, level + 1);
-    else if (key === "anyOf") schema.anyOf = (value as unknown[]).map((one) => clean(one, level + 1));
+    else if (key === "anyOf") schema.anyOf = (value as unknown[]).map((one) => clean(one, level + 1, named));
     else if (key === "properties") {
       const entries = Object.entries(value as object);
       if (entries.length > MAX_NAMES || !entries.every(([name]) => NAME.test(name))) throw new Error("has too many properties, or a name that isn't plain");
       schema.properties = Object.fromEntries(entries.map(([name, one]) => [name, clean(one, level + 1)]));
     } else schema[key] = value;
   }
+  const requires = (known: object): void => {
+    if (!((schema.required ?? []) as string[]).every((name) => Object.hasOwn(known, name))) throw new Error("requires a property it doesn't have");
+  };
+  // A form that only requires stays as it is: closed, with no properties of its own, it would refuse them all
+  if (around && "required" in schema && !("properties" in schema)) requires(around);
   // One that says what an object holds is of an object, also where it leaves the type out
-  if (schema.type === "object" || "properties" in schema || "required" in schema) {
+  else if (schema.type === "object" || "properties" in schema || "required" in schema) {
     schema.properties ??= {};
     schema.additionalProperties ??= false;
-    const known = schema.properties as object;
-    if (!((schema.required ?? []) as string[]).every((name) => Object.hasOwn(known, name))) throw new Error("requires a property it doesn't have");
+    requires(schema.properties as object);
   }
   return schema;
 }

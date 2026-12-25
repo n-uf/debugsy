@@ -283,6 +283,23 @@ describe("R21: what the broker lets a page say to a model", () => {
     expect(tools.get("a")!.inputSchema).toMatchObject({ properties: { a: { additionalProperties: false } } });
   });
 
+  it("takes a form that only requires as a rule of the object around it, and only there", () => {
+    const listed = (inputSchema: object) => readManifest([only(tool({ inputSchema }))]).namespaces.get("notes")!.tools.get("a")?.inputSchema;
+    const either = { type: "object", properties: { a: { type: "string" }, b: { type: "string" } }, anyOf: [{ required: ["a"] }, { required: ["b"] }] };
+    // Listed as written: a form closed with no properties of its own would tell the model to send none
+    expect(listed(either)).toEqual({ ...either, additionalProperties: false });
+    expect(listed({ type: "object", properties: { a: {} }, anyOf: [{ anyOf: [{ required: ["a"] }] }] })).toBeDefined();
+    for (const bad of [
+      { type: "object", properties: { a: {} }, anyOf: [{ required: ["b"] }] },
+      { type: "object", anyOf: [{ required: ["a"] }] },
+      { type: "object", properties: { a: { anyOf: [{ required: ["b"] }] } } },
+      { type: "object", properties: { a: {}, l: { type: "array", items: { required: ["a"] } } } },
+      { type: "object", properties: { a: {}, b: {} }, anyOf: [{ properties: { a: {} }, required: ["b"] }] },
+    ]) {
+      expect(listed(bad), JSON.stringify(bad)).toBeUndefined();
+    }
+  });
+
   it("does no harm whatever it is", async () => {
     const started = await broker();
     await fakeTab(started, "a", { protocol: 3, namespaces: "all" });
