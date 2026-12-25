@@ -13,7 +13,7 @@ takeaways:
   - "The usual cause is a set function that runs during render: called in the component body, or written as onClick={setOpen(true)} or onClick={handleClick()} where JSX needs a function."
   - "In React's v19.3.1 source, RE_RENDER_LIMIT is 25: React throws instead of starting a 26th extra pass of the same render. A set call made during render counts even when it sets the same value."
   - "To find it, reproduce it in a development build and read the component name React logs and the component stack. In our own test with React 19.3.1, the thrown error's JavaScript stack held only React's frames."
-  - "debugsy's hooks can't show this error: they log from effects, and a render that throws never commits. Its warning capture can name the component; it warns about loops that do commit and never stops one."
+  - "debugsy's hooks can't show this error: they log from effects, and a render that throws never commits. Its createReactErrorHandlers logs it with the component stack; debugsy never stops a loop."
 faq:
   - q: "What does \"Too many re-renders. React limits the number of renders to prevent an infinite loop\" mean?"
     a: "A component is setting state while it renders, so each render causes another one. react.dev's useState page says this typically means you're unconditionally setting state during render, very often through a mistake in an event handler such as onClick={handleClick()}. React stops with this error instead of looping forever."
@@ -71,12 +71,9 @@ sources:
   - title: "React source: scripts/error-codes/codes.json (error 301 text)"
     url: "https://raw.githubusercontent.com/facebook/react/main/scripts/error-codes/codes.json"
     checked: 2026-11-03
-  - title: "debugsy 26.12.0: package README"
-    url: "https://github.com/n-uf/debugsy/blob/v26.12.0/packages/debugsy/README.md"
-    checked: 2026-12-12
-  - title: "debugsy 26.12.0: changelog"
-    url: "https://github.com/n-uf/debugsy/blob/v26.12.0/packages/debugsy/CHANGELOG.md"
-    checked: 2026-12-12
+  - title: "debugsy 0.0.0-v2: package README"
+    url: "https://github.com/n-uf/debugsy/blob/v0.0.0-v2/packages/debugsy/README.md"
+    checked: 2026-12-25
 related:
   - /blog/maximum-update-depth-exceeded
   - /blog/when-does-react-re-render
@@ -297,21 +294,21 @@ This error is thrown inside one render, before React commits anything. The other
 
 ## What debugsy can show, and what it can't
 
-debugsy's hooks can't catch this error. `useRenderTracker` and `useWhyDidYouUpdate` log from effects, and react.dev's useEffect page says React runs an effect's setup when the component commits. A render that throws is never committed, so the hooks don't run. debugsy also doesn't stop or block a render loop: it warns and calls your callback.
+debugsy's hooks can't catch this error. `useRenderTracker` and `useWhyRendered` log from effects, and react.dev's useEffect page says React runs an effect's setup when the component commits. A render that throws is never committed, so the hooks don't run. debugsy also doesn't stop a render loop.
 
-What can see it is the capture of React's own messages. With `captureReactWarnings(true)` called at module level before the app renders, debugsy writes "Too many re-renders" to its built-in `react` point with the component's name taken from React's report. In a jsdom run with 26.12.0 on 2026-12-12, a component that set state in its body, under an error boundary, gave one `error` entry reading `Too many re-renders in Counter`, with `kind`, `component`, React's full message and an `ownerStack` in its data. It names the component; it doesn't find the line, so React's stack is still what you follow. Development only. It reads React's default error reports, so it misses this error if your framework or error reporter gives the root its own `onCaughtError` or `onUncaughtError`.
+What can record it is debugsy's handler for React's error reports: pass `createReactErrorHandlers()` from `@n-uf/debugsy/react` as the second argument of `createRoot`. In our run with debugsy 0.0.0-v2 (React 19.3.1, 2026-12-25), the first `Counter` above gave one `critical` entry in the `system:errors` point, with React's full message and a component stack that listed `Counter` first. Under an error boundary the level was `error`. It names the component, not the set call. If your root has its own `onUncaughtError` or `onCaughtError`, pass them into `createReactErrorHandlers`, or debugsy misses the error. Without it, the panel records only an uncaught one thrown after it has mounted, with no component stack.
 
-It helps with the cases around this one: a component that re-renders too often without throwing, or checking that your fix did what you wanted. `useRenderTracker` counts committed renders (it counts in an effect), so it never sees the extra passes this error is about. Its sibling `useWhyDidYouUpdate` shows [which value changed between renders](/use-cases/why-did-this-component-render) when something does commit too often. Mount `<DebugsyLook />` once near the app root. The panel starts hidden; ⌘+D opens it. Switch on the **Deps** toggle, because both hooks do nothing until the `dependencies` debug point is on, then track the component:
+It helps with the cases around this one: a component that re-renders too often without throwing, or checking that your fix did what you wanted. `useRenderTracker` counts committed renders (it counts in an effect), so it never sees the extra passes this error is about. Its sibling `useWhyRendered` shows [which value changed between renders](/use-cases/why-did-this-component-render) when something does commit too often. Mount `<DebugsyPanel />` from `@n-uf/debugsy/panel` once near the app root. It starts hidden; Alt+Shift+D (⌥⇧D on a Mac) opens it. Click **Deps** to turn on the `perf:renders` point, because neither hook writes a line while it's off, then track the component:
 
 ```jsx
-import { useRenderTracker } from "@n-uf/debugsy/core";
+import { useRenderTracker } from "@n-uf/debugsy/react";
 
 function Counter() {
-  useRenderTracker("Counter", {
-    renderThreshold: 10,
-  });
+  useRenderTracker("Counter", { maxRendersInWindow: 10 });
   // ...
 }
 ```
 
-When the count reaches `renderThreshold`, it logs a warning, shows a short notice in the panel and starts counting again. Install the [React debug panel](/) with `npm i @n-uf/debugsy`. debugsy is independent and not affiliated with Meta or the React team. It doesn't remove itself from production builds, and a check around the mount doesn't change that: load the panel with a dynamic `import()` behind a development check. `useRenderTracker` isn't covered by that check and ships with the component.
+**Still on debugsy 26.12.x or older?** There the hooks are `useWhyDidYouUpdate` and `useRenderTracker` from `@n-uf/debugsy/core`, the option is `renderThreshold`, the panel is `<DebugsyLook />` and the point is `dependencies`. The new version drops these forms; the [migration notes](https://github.com/n-uf/debugsy/blob/v0.0.0-v2/packages/debugsy/README.md#migrating-from-v1) list them all.
+
+When one `Counter` commits more than 10 times within a second, the hook logs a warning and calls `onExcessive`, if you gave one. In our run the line read `Counter: 11 renders within 1000 ms`. Install the [React debug panel](/) with `npm i @n-uf/debugsy`. debugsy is independent and not affiliated with Meta or the React team. In a production build the panel and both hooks do nothing.

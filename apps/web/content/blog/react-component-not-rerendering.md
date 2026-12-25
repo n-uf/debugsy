@@ -71,12 +71,9 @@ sources:
   - title: "React Developer Tools (react.dev)"
     url: "https://react.dev/learn/react-developer-tools"
     checked: 2026-11-29
-  - title: "debugsy README, package README and changelog at v26.11.6 (GitHub)"
-    url: "https://github.com/n-uf/debugsy/tree/v26.11.6"
-    checked: 2026-11-29
-  - title: "debugsy README and changelog at v26.12.0 (GitHub)"
-    url: "https://github.com/n-uf/debugsy/tree/v26.12.0"
-    checked: 2026-12-12
+  - title: "debugsy 0.0.0-v2: package README"
+    url: "https://github.com/n-uf/debugsy/blob/v0.0.0-v2/packages/debugsy/README.md"
+    checked: 2026-12-25
 related:
   - /blog/when-does-react-re-render
   - /use-cases/react-debug-state-changes
@@ -86,7 +83,7 @@ related:
 
 For a React component not rerendering when state changes, first ask whether React could see a change at all. It can't if the code mutated an array or object and passed the same one back, or if the value lives in a ref or a plain variable, which triggers nothing. When a prop seems stuck, look for a copy of it in state, a `memo` comparison that hides the difference, or data that was mutated higher up or in a store.
 
-Each cause below has broken and fixed code. The React rules come from react.dev pages checked on 2026-11-29. Where we say "in our run", we ran the case ourselves that day with React 19.3.1 in a simulated DOM (happy-dom).
+Each cause below has broken and fixed code. The React rules come from react.dev pages checked on 2026-11-29. Where we say "in our run", we ran the case ourselves that day with React 19.3.1 in a simulated DOM (happy-dom). Where a run is newer, its date is given with it.
 
 ## Why is a React component not rerendering when state changes?
 
@@ -222,43 +219,40 @@ react.dev also documents an `immutability` rule in `eslint-plugin-react-hooks`. 
 
 Before you rewrite anything, check two facts: that your handler reached the set call, and that the value it passed is a different one. One line before the setter answers both. For an array or object, log `next === current`. If it prints `true`, you've found the problem.
 
-`console.log` is enough for that. debugsy helps when you want the line in one list with what the component received afterwards. It's an in-process [React debug panel](/) that you mount in your own app. Install debugsy with `npm i @n-uf/debugsy`. It needs React 19, and it doesn't remove itself from production builds, so load the panel with a dynamic `import()` behind a development check. The logger and the hook still ship; the examples below import them from `/core`, which has no panel.
+`console.log` is enough for that. debugsy helps when you want the line in one list with what the component received afterwards. It's an in-process [React debug panel](/) that you mount in your own app. Install debugsy with `npm i @n-uf/debugsy`. Its hook and panel need React 19. In a production build they do nothing; your log calls stay, with values shown only as type and size.
 
-Declare a debug point, which is a named log channel, and switch it on together with the built-in `dependencies` point:
+**Still on debugsy 26.12.x or older?** There you declare points with `registerModule` and bare names such as `todoSave`, the hook is `useWhyDidYouUpdate` from `@n-uf/debugsy/core`, the panel is `<DebugsyLook />` and the point is `dependencies`. None of this works in the new version; the [migration notes](https://github.com/n-uf/debugsy/blob/v0.0.0-v2/packages/debugsy/README.md#migrating-from-v1) list the changes.
+
+Declare a debug point, which is a named log channel, and switch it on together with the built-in `perf:renders` point:
 
 ```ts
-import { dsy, registerModule } from "@n-uf/debugsy/core";
+import { defineModule, dsy } from "@n-uf/debugsy";
 
-registerModule("todos", {
+export const todosDebug = defineModule("todos", {
   label: "Todos",
-  emoji: "📝",
   description: "Todo list updates",
   points: {
-    todoSave: {
-      emoji: "💾",
-      label: "Todo save",
-      description: "What a handler passes to the setter",
-    },
+    save: { label: "Todo save", description: "What a handler passes to the setter" },
   },
 });
 
-dsy.enable("todoSave");
-dsy.enable("dependencies");
+dsy.enable("todos:save");
+dsy.enable("perf:renders");
 ```
 
-Then log at the update with `dsy.log`, and give the same state to `useWhyDidYouUpdate`:
+Then log at the update through the handle, and give the same state to `useWhyRendered`:
 
 ```tsx
 import { useState } from "react";
-import { dsy, useWhyDidYouUpdate } from "@n-uf/debugsy/core";
-import "./todos-debug"; // the file above
+import { useWhyRendered } from "@n-uf/debugsy/react";
+import { todosDebug } from "./todos-debug"; // the file above
 
 export function Todos() {
   const [todos, setTodos] = useState(["milk"]);
-  useWhyDidYouUpdate("Todos", { todos });
+  useWhyRendered("Todos", { todos });
 
   function save(next: string[]) {
-    dsy.log("todoSave", "calling setTodos", {
+    todosDebug.save.info("calling setTodos", {
       sameArray: next === todos,
       length: next.length,
     });
@@ -283,23 +277,21 @@ export function Todos() {
 }
 ```
 
-Mount `<DebugsyLook />` from a client component near the root to read the log on the page. In our run, one click on **Add** logged `calling setTodos` with `sameArray: true` and `length: 2`, and nothing from the hook. With the handler changed to `save([...todos, "eggs"])`, the same line said `false`, followed by these two:
+Mount `<DebugsyPanel />` from `@n-uf/debugsy/panel` near the root to read the log on the page; Alt+Shift+D opens it. In our run in Chrome with debugsy 0.0.0-v2 (React 19.3.1, 2026-12-25), one click on **Add** logged `calling setTodos` with `sameArray: true` and `length: 2`, and nothing from the hook. With the handler changed to `save([...todos, "eggs"])`, the same line said `false`, followed by this one:
 
 ```text
-🔄 [Todos] Dependencies changed:
-📦 [Todos] todos: object changed (#1) 🚀
+Todos: todos value-changed
 ```
 
-The log call passes a boolean and a number on purpose. When we logged the array itself and mutated it afterwards, the entry we read back from the log showed the later contents.
+debugsy copies a value when you log it, so a logged array still reads as it did at the call, even if the code mutates it later.
 
-Don't read too much into the hook's silence. It reports after a render, so a component that didn't render adds nothing. But it can also be quiet when the component did render:
+The hook's silence is only a clue. It reports after a render, so a component that didn't render adds nothing, and it also writes nothing while `perf:renders` is off.
 
-- It never reports a mutated array as a change, even after another update puts the new item on screen. If the values you pass are the same references, it writes `🔁 [Todos] Rendered with no passed value changed: own state, context or its parent`, and at the Normal level only for the first such render in a row. The ones after it are silent.
-- It stayed silent while the `dependencies` point was off. After a mount with the point off, the first render with it on only set the baseline.
+It never reports a mutated array as a change. If another update renders the component and puts the new item on screen, the hook writes `Todos: no passed value changed (own state, context or parent)`, because it got the same array.
 
-A new array with equal contents is reported, and its line says `same value`. Two clicks back to back each got an entry; changes that fall inside one 100 ms window are joined into one line.
+A new array with equal contents gets `todos equal-recreated`. The hook writes at most one line every 100 ms and joins the changes in between.
 
-So treat silence as a clue and the `sameArray` line as the evidence. debugsy sees only what you pass it. It doesn't fix or detect mutation for you. For a longer setup, with actions and values side by side, see how to [follow a value from the action that changed it](/use-cases/react-debug-state-changes).
+So go by the `sameArray` line. debugsy sees only what you pass it. It doesn't fix or detect mutation for you. For a longer setup, with actions and values side by side, see how to [follow a value from the action that changed it](/use-cases/react-debug-state-changes).
 
 You can also look without adding code. react.dev says you can use React Developer Tools to inspect components and edit props and state, and our walkthrough of [how to use React DevTools](/blog/how-to-use-react-devtools) shows where they are. debugsy is independent and not affiliated with Meta or the React team.
 

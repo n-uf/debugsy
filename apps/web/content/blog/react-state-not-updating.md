@@ -44,15 +44,9 @@ sources:
   - title: "flushSync (react.dev)"
     url: "https://react.dev/reference/react-dom/flushSync"
     checked: 2026-11-29
-  - title: "debugsy package README at v26.11.6 (GitHub)"
-    url: "https://github.com/n-uf/debugsy/blob/v26.11.6/packages/debugsy/README.md"
-    checked: 2026-11-29
-  - title: "debugsy 26.12.0: package README"
-    url: "https://github.com/n-uf/debugsy/blob/v26.12.0/packages/debugsy/README.md"
-    checked: 2026-12-12
-  - title: "debugsy 26.12.0: changelog"
-    url: "https://github.com/n-uf/debugsy/blob/v26.12.0/packages/debugsy/CHANGELOG.md"
-    checked: 2026-12-12
+  - title: "debugsy 0.0.0-v2: package README"
+    url: "https://github.com/n-uf/debugsy/blob/v0.0.0-v2/packages/debugsy/README.md"
+    checked: 2026-12-25
 related:
   - /use-cases/react-debug-state-changes
   - /blog/react-component-not-rerendering
@@ -164,53 +158,55 @@ The same goes for totals, validation and analytics calls. Calculate from `nextIt
 
 Scattered `console.log` calls make the order hard to follow: one line comes from the old render, the next from the new one. debugsy is an in-process [React debug panel](/) that you mount in your own app, and it keeps your handler's messages and a component's changed values in one ordered list.
 
-Install debugsy with `npm i @n-uf/debugsy`. It needs React 19, and its panel stays in production builds unless you load it with a dynamic `import()` behind a development check. A static import leaves the panel in the build even when the mount is guarded. The logger and the hook ship either way. Import them from `/core`, as below, or they pull the panel back in.
+Install debugsy with `npm i @n-uf/debugsy`. Its hook and panel need React 19. In a production build they do nothing; your log calls stay, with values shown only as type and size.
 
-Register a debug point, which is a named log channel. Then log in the handler and pass the state to `useWhyDidYouUpdate`.
+**Still on debugsy 26.12.x or older?** There you declare points with `registerModule` and bare names such as `basket`, the hook is `useWhyDidYouUpdate` from `@n-uf/debugsy/core`, the panel is `<DebugsyLook />` and the point is `dependencies`. The new version drops all of this; see the [migration notes](https://github.com/n-uf/debugsy/blob/v0.0.0-v2/packages/debugsy/README.md#migrating-from-v1).
+
+Declare a debug point, which is a named log channel. Then log in the handler and pass the state to `useWhyRendered`.
 
 ```tsx
 "use client";
 
 import { useState } from "react";
-import { dsy, registerModule, useWhyDidYouUpdate } from "@n-uf/debugsy/core";
+import { defineModule } from "@n-uf/debugsy";
+import { useWhyRendered } from "@n-uf/debugsy/react";
 
-registerModule("shop", {
+const shop = defineModule("shop", {
   label: "Shop",
-  emoji: "🛒",
   description: "cart",
   points: {
-    basket: { emoji: "🧺", label: "Basket", description: "cart handlers" },
+    basket: { label: "Basket", description: "cart handlers" },
   },
 });
 
 export function CartButton() {
   const [count, setCount] = useState(0);
-  useWhyDidYouUpdate("Cart", { count });
+  useWhyRendered("Cart", { count });
 
   function handleAdd() {
     const nextCount = count + 1;
     setCount(nextCount);
-    dsy.log("basket", "add clicked", { count, nextCount });
+    shop.basket.info("add clicked", { count, nextCount });
   }
 
   return <button onClick={handleAdd}>Add {count}</button>;
 }
 ```
 
-Mount `<DebugsyLook />` once from a client component, and press ⌘+D (Ctrl+D) to show the panel. Switch on your Basket point and the `dependencies` point (Deps in the panel), or load the page with `?debug=basket,dependencies`. One click then logged these two entries in our run with debugsy 26.12.0 on 2026-12-12, shown as point, message and data (without the `tracking` field debugsy adds to each key):
+Mount `<DebugsyPanel />` from `@n-uf/debugsy/panel` once, and press Alt+Shift+D (⌥⇧D on a Mac) to show the panel. Switch on your Basket point and the `perf:renders` point (Deps in the panel), or load the page with `?debug=shop:basket,perf:renders`. One click then logged these two entries in our run with debugsy 0.0.0-v2 (React 19.3.1, 2026-12-25), shown as point, message and the data the panel's **Copy** gives:
 
 ```text
-basket        add clicked
+shop:basket   add clicked
               {"count":0,"nextCount":1}
-dependencies  🔄 [Cart] Dependencies changed:
-              {"component":"Cart","renders":1,"changes":{"count":{"from":0,"to":1,"verdict":"different"}}}
+perf:renders  Cart: count value-changed
+              {"component":"Cart","commits":1,"changes":[{"key":"count","verdict":"value-changed","from":0,"to":1}]}
 ```
 
-The first entry is what the handler held and what it asked for. The second is the hook's from and to, logged after the render, under `changes` in the entry's data (`data.changes.count`).
+The first entry is what the handler held and what it asked for. The second is the hook's from and to, logged after the render, under `changes`.
 
-The first render adds no entry, and with the `dependencies` point off only the `basket` line appears. Setting the current value again added no change line. Two quick clicks aren't lost: a second click about 10 ms behind another got its own line, `from` 2 `to` 3, written when the 100 ms window ended. If two changes of one key fall inside one window, they are joined into one line from the value before the first to the value after the last.
+The first render adds no entry, and with the `perf:renders` point off only the `shop:basket` line appears. Setting the current value again added no change line. Two quick clicks aren't lost: a second click about 10 ms behind another got its own line, `from` 2 `to` 3, written when the 100 ms window ended. If two changes of one key fall inside one window, they are joined into one line from the value before the first to the value after the last.
 
-The hook sees only the values you pass in. A new object with equal contents counts as a change and is marked `same value`. When a render comes with none of the passed values changed, the log says so (`Rendered with no passed value changed`), once for a run of such renders at the Normal level. For other ways to find when and where a value changed, read how to [debug state changes in React](/use-cases/react-debug-state-changes). debugsy is independent and not affiliated with Meta or the React team.
+The hook sees only the values you pass in. A new object with equal contents counts as a change and is marked `equal-recreated`. When a render comes with none of the passed values changed, the log says so (`no passed value changed`). For other ways to find when and where a value changed, read how to [debug state changes in React](/use-cases/react-debug-state-changes). debugsy is independent and not affiliated with Meta or the React team.
 
 ## When do you need an updater function?
 
