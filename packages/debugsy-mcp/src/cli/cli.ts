@@ -3,8 +3,9 @@ import { readFile } from "node:fs/promises";
 import { setTimeout as sleep } from "node:timers/promises";
 import { parseArgs, type ParseArgsConfig } from "node:util";
 import type { BrokerLink } from "../broker/link";
-import { isRecord } from "../protocol";
-import { readTrace, summarize } from "../trace";
+import { isRecord, LIST_TOOLS } from "../protocol";
+import { readTrace, summarize, type Trace } from "../trace";
+import { BUDGETS, type BudgetSpec, diffTraces, evaluateBudgets, readBudgets } from "../trace-diff";
 
 export const HELP = `debugsy: asks a page that uses @n-uf/debugsy what it logged
 
@@ -19,8 +20,16 @@ export const HELP = `debugsy: asks a page that uses @n-uf/debugsy what it logged
   debugsy mark <label>                 puts a mark in the log
   debugsy control [--enable <p>] [--disable <p>] [--watch <component>] [--unwatch <component>]
           [--ttl <ms>] [--highlight | --no-highlight] [--clear]
-  debugsy call <tool> [json]           any debugsy_* tool, with its parameters as JSON
+  debugsy tools                        all tools there are, other libraries' on the page too
+  debugsy call <tool> [json]           any of them, with its parameters as JSON
   debugsy inspect-trace <file>         sums up a .debugsy.json file; needs no page
+          [--diff <file2>]             what is different in a second one, from another run or later in this one
+  debugsy budgets <file>               whether a .debugsy.json file keeps within limits; ends with 1 when it doesn't
+          [--max-errors <n>] [--max-renders <n>] [--max-renders-by-component <name>=<n>]
+          [--max-avoidable-render-ratio <0..1>] [--max-profiler-actual-ms <n>] [--max-span-duration-ms <n>]
+          [--max-long-task-ms <n>] [--max-fanouts <n>] [--max-store-changes <n>]
+          [--spec <file>]              the same as JSON: { "maxErrors": 0 }
+          [--allow-incomplete]         lets a log pass that has lost events
   debugsy serve                        runs the broker, where no MCP server does
 
   --tab <id>   the tab to ask, by its tabId; default: the one in use last
@@ -49,7 +58,46 @@ const OPTIONS = {
   ttl: { type: "string" },
   highlight: { type: "boolean" },
   clear: { type: "boolean" },
+  diff: { type: "string" },
+  spec: { type: "string" },
+  "allow-incomplete": { type: "boolean" },
+  "max-errors": { type: "string" },
+  "max-renders": { type: "string" },
+  "max-renders-by-component": { type: "string", multiple: true },
+  "max-avoidable-render-ratio": { type: "string" },
+  "max-profiler-actual-ms": { type: "string" },
+  "max-span-duration-ms": { type: "string" },
+  "max-long-task-ms": { type: "string" },
+  "max-fanouts": { type: "string" },
+  "max-store-changes": { type: "string" },
 } as const satisfies ParseArgsConfig["options"];
+
+const readFileAsTrace = async (path: string): Promise<Trace> => readTrace(await readFile(path, "utf8"));
+
+const limitOf = (name: string, value: string): number => {
+  if (!/^\d+(\.\d+)?$/.test(value)) throw new Error(`--${name} must be a number`);
+  return Number(value);
+};
+
+/** What the options say, on top of the file that `--spec` names */
+async function budgetsIn(values: Readonly<Record<string, unknown>>): Promise<BudgetSpec> {
+  const spec: Record<string, unknown> = {};
+  if (typeof values.spec === "string") Object.assign(spec, readBudgets(JSON.parse(await readFile(values.spec, "utf8"))));
+  for (const name of BUDGETS) {
+    const option = name.replace(/[A-Z]/g, (letter) => `-${letter.toLowerCase()}`);
+    if (typeof values[option] === "string") spec[name] = limitOf(option, values[option]);
+  }
+  const perComponent = (values["max-renders-by-component"] ?? []) as readonly string[];
+  if (perComponent.length > 0) {
+    const limits = perComponent.map((text) => {
+      const at = text.lastIndexOf("=");
+      if (at < 1) throw new Error("--max-renders-by-component must be <name>=<n>");
+      return [text.slice(0, at), limitOf("max-renders-by-component", text.slice(at + 1))] as const;
+    });
+    spec.maxRendersByComponent = { ...(spec.maxRendersByComponent as object | undefined), ...Object.fromEntries(limits) };
+  }
+  return readBudgets(spec);
+}
 
 const wholeOf = (name: string, value: string | undefined): number | undefined => {
   if (value === undefined) return undefined;
@@ -66,7 +114,7 @@ export async function runCli(args: readonly string[], context: CliContext): Prom
   try {
     const { values, positionals } = parseArgs({ args: [...args], options: OPTIONS, allowPositionals: true, allowNegative: true });
     const [command, ...rest] = positionals;
-    const most = ["why", "mark", "inspect-trace"].includes(command!) ? 1 : command === "call" ? 2 : 0;
+    const most = ["why", "mark", "inspect-trace", "budgets"].includes(command!) ? 1 : command === "call" ? 2 : 0;
     if (rest.length > most) throw new Error(`Too many arguments. Quote one that holds spaces: ${rest.join(" ")}`);
 
     const ask = async (tool: string, params: object): Promise<Record<string, unknown>> => {
@@ -89,6 +137,11 @@ export async function runCli(args: readonly string[], context: CliContext): Prom
       case "overview":
       case "status":
         return await show(`debugsy_${command}`);
+      case "tools": {
+        const { tools } = await ask(LIST_TOOLS, {});
+        print(JSON.stringify({ tools }));
+        return 0;
+      }
       case "tail":
         return await show("debugsy_logs", { ...filters, sinceSeq: wholeOf("since", values.since), limit: wholeOf("limit", values.limit) });
       case "watch":
@@ -120,8 +173,15 @@ export async function runCli(args: readonly string[], context: CliContext): Prom
       }
       case "inspect-trace":
         if (!rest[0]) throw new Error("inspect-trace needs a file");
-        print(JSON.stringify(summarize(readTrace(await readFile(rest[0], "utf8")))));
+        if (values.diff === undefined) print(JSON.stringify(summarize(await readFileAsTrace(rest[0]))));
+        else print(JSON.stringify(diffTraces(await readFileAsTrace(rest[0]), await readFileAsTrace(values.diff))));
         return 0;
+      case "budgets": {
+        if (!rest[0]) throw new Error("budgets needs a file");
+        const report = evaluateBudgets(await readFileAsTrace(rest[0]), await budgetsIn(values), { allowIncomplete: values["allow-incomplete"] });
+        print(JSON.stringify(report));
+        return report.passed ? 0 : 1;
+      }
       case "serve": {
         await link.ready();
         await show("debugsy_tabs");

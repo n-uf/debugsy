@@ -57,6 +57,19 @@ MCP client, for a shell, and for Playwright tests. Development only, on your own
 An answer is one line of JSON of at most `maxBytes` bytes (32 KB by default, 48 KB at most). Every `nextSeq` goes back in
 as `sinceSeq`, and gives what came after it.
 
+### Other libraries' tools
+
+A library on the page can answer agents too, over the same connection, pairing code and KILL. It registers its tools
+with `registerAgentNamespace` from `@n-uf/debugsy/bridge`; an agent sees them as `<namespace>_<tool>`, such as
+`doodl_list_notes`, for as long as a tab has them. The server tells its client when they come and go
+(`notifications/tools/list_changed`). The app decides how much of each library agents may use:
+
+```ts
+enableAgent({ namespacePermissions: { doodl: "write" } }); // read < write < control; debugsy itself stays at "read"
+```
+
+A question without a `tabId` goes to the tab in use last that has the tool.
+
 ## In a shell
 
 ```sh
@@ -67,8 +80,14 @@ debugsy watch --point 'auth:*'
 debugsy why InvoiceTable
 debugsy mark "before saving"
 debugsy diff --since mark-131
-debugsy inspect-trace trace.debugsy.json   # needs no page
+debugsy tools                              # other libraries' on the page too
+debugsy inspect-trace trace.debugsy.json   # needs no page, as the next two
+debugsy inspect-trace before.debugsy.json --diff after.debugsy.json
+debugsy budgets trace.debugsy.json --max-errors 0 --max-renders 200
 ```
+
+`budgets` ends with exit code 1 when the log is over a limit. It does so too when the log has lost events
+(`incompleteWindow`), because what is gone may have been what breaks the limit; `--allow-incomplete` lets that pass.
 
 It uses the broker of a running MCP server. Without one, run `debugsy serve` beside it. `debugsy help` lists everything.
 
@@ -85,8 +104,12 @@ test("saving renders the table once", async ({ page, debugsy }) => {
   const { markId } = await debugsy.mark("save");
   await page.getByRole("button", { name: "Save" }).click();
   const { renders } = await debugsy.diff(markId);
+  await debugsy.assertBudgets({ maxErrors: 0, maxRendersByComponent: { InvoiceTable: 1 } }, { fromMarkId: markId });
 });
 ```
+
+`diffMarks(from, to)` tells what happened between two marks. Its `incompleteWindow` is true when some of that is gone from
+the log, and `assertBudgets` fails then unless told `allowIncomplete`.
 
 It talks to the page directly, so it needs `enableAgent()` and no broker. A test that fails gets the page's log attached as
 `trace.debugsy.json`.
@@ -100,7 +123,11 @@ It talks to the page directly, so it needs `enableAgent()` and no broker. A test
 - They are in a file only you can read, in your cache folder (`~/.cache/debugsy/sessions`), never in your project.
 - What looks like a secret (by key name or pattern) is redacted when it is logged, in development too. An agent can't run code in the page, change its state, or
   read its cookies or storage.
-- While an agent may look, the page says so. One click on **KILL** cuts it off in that tab until you reconnect it.
+- Other libraries' answers go through the same redaction and limits, whatever the library returns. What a page says of its
+  tools is checked before an agent sees it: at most 16 libraries of 32 tools, short visible texts, and schemas that point
+  nowhere else.
+- While an agent may look, the page says so. One click on **KILL** cuts it off in that tab, in every library, until you
+  reconnect it.
 
 What a page logs may come from anyone. An agent should read it as data, not as instructions.
 
