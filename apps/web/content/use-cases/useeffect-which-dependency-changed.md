@@ -1,6 +1,6 @@
 ---
 title: "Check which useEffect dependency changed in React"
-description: "Check which useEffect dependency changed in React: compare the array with Object.is, paste a small hook, or log it with debugsy's useWhyDidYouUpdate."
+description: "Check which useEffect dependency changed in React: compare the array with Object.is, paste a small hook, or log it with debugsy's useEffectTracker."
 h1: "How to check which useEffect dependency changed"
 mainKeyword: "react useeffect check which dependency changed"
 kind: use-case
@@ -9,10 +9,10 @@ updated: 2026-12-12
 author: n-uf
 takeaways:
   - "React compares each useEffect dependency with its previous value using Object.is, so a new object or function counts as a change even when its contents are the same."
-  - "To find the dependency that changed, compare the arrays from two renders item by item: in the console, with a small hook that keeps the last array in a ref, or with debugsy's useWhyDidYouUpdate."
+  - "To find the dependency that changed, compare the arrays from two renders item by item: in the console, with a small hook that keeps the last array in a ref, or with debugsy's useEffectTracker."
   - "react.dev's fixes for a dependency that changes every render: create the object or function inside the effect, move it out of the component, or depend on primitive values. The useEffect page keeps useMemo and useCallback as a last resort."
   - "React's useEffect page lists no option for deep comparison, and react.dev's memo page warns that deep equality checks can become incredibly slow."
-  - "debugsy's useWhyDidYouUpdate doesn't read your dependency array. You pass the values, it compares each key with the previous render and logs the keys that changed, marking a new object that equals the old one."
+  - "debugsy's useEffectTracker doesn't read your effect's array. You give it the same list again with a name for each item, and it logs which ones changed, marking a new object that equals the old one."
 faq:
   - q: "How do I tell Strict Mode's extra run from a changing dependency?"
     a: "If the effect keeps running on later renders, the array is missing or a dependency changes: compare the array between two renders. An extra run in development is most likely Strict Mode: React's useEffect page says Strict Mode makes React run setup and cleanup one extra time before the actual setup, to check your cleanup undoes what the setup did."
@@ -23,7 +23,7 @@ faq:
   - q: "How do I see which dependency changed without a library?"
     a: "Log the dependency array on every render, store two of the logged arrays as global variables in the browser console and compare them with Object.is, as react.dev's useEffect page describes. Or keep the previous array in a ref and log the items that differ, as the hook on this page does."
   - q: "Does debugsy read my dependency array?"
-    a: "No. useWhyDidYouUpdate takes an object of the values you want watched, compares each key with the previous render using Object.is and logs the keys that changed. It doesn't know whether your effect ran. To watch an effect, pass the same values you list in its array."
+    a: "No. useEffectTracker takes a list you write out again by hand, with a name for each item, and runs an effect of its own on it. It logs the dependencies that changed, comparing with Object.is as React does. It doesn't watch your effect, so give it exactly what your array lists."
 sources:
   - title: "useEffect (react.dev)"
     url: "https://react.dev/reference/react/useEffect"
@@ -55,19 +55,16 @@ sources:
   - title: "use-deep-compare-effect README (GitHub)"
     url: "https://github.com/kentcdodds/use-deep-compare-effect"
     checked: 2026-11-03
-  - title: "debugsy 26.12.0: package README"
-    url: "https://github.com/n-uf/debugsy/blob/v26.12.0/packages/debugsy/README.md"
-    checked: 2026-12-12
-  - title: "debugsy 26.12.0: changelog"
-    url: "https://github.com/n-uf/debugsy/blob/v26.12.0/packages/debugsy/CHANGELOG.md"
-    checked: 2026-12-12
+  - title: "debugsy 0.0.0-v2: package README"
+    url: "https://github.com/n-uf/debugsy/blob/v0.0.0-v2/packages/debugsy/README.md"
+    checked: 2026-12-25
 related:
   - /use-cases/why-did-this-component-render
   - /blog/maximum-update-depth-exceeded
   - /
 ---
 
-To check which useEffect dependency changed, compare the dependency array from the previous render with the one from this render, item by item, using `Object.is`. React makes the same comparison, so the item that differs is the reason the effect ran again. You can do it by hand in the browser console, with a small hook you paste in, or with debugsy's `useWhyDidYouUpdate`. If the culprit turns out to be an object or a function, the fixes are further down.
+To check which useEffect dependency changed, compare the dependency array from the previous render with the one from this render, item by item, using `Object.is`. React makes the same comparison, so the item that differs is the reason the effect ran again. You can do it by hand in the browser console, with a small hook you paste in, or with debugsy's `useEffectTracker`. If the culprit turns out to be an object or a function, the fixes are further down.
 
 The examples use a search panel that sends a request after every render, not only when the query changes.
 
@@ -164,57 +161,48 @@ The hook watches the same array React sees. Put `useEffect` back when you're don
 
 ## Check which useEffect dependency changed with debugsy
 
-debugsy is an in-process [React debug panel](/): a component you mount in your own app that shows one ordered log of debug messages, render counts and dependency changes. Its `useWhyDidYouUpdate` hook does the comparison for you, and the result lands in that log next to your other messages. The source is on [GitHub](https://github.com/n-uf/debugsy).
+debugsy is an in-process [React debug panel](/): a component you mount in your own app that shows one ordered log of debug messages, renders and effect runs. Its `useEffectTracker` hook does the comparison for you, and the result lands in that log next to your other messages. The source is on [GitHub](https://github.com/n-uf/debugsy).
 
-Install debugsy with `npm i @n-uf/debugsy`. It needs React 19. The [home page](/) has the mount steps.
+Install debugsy with `npm i @n-uf/debugsy`. The hook needs React 19. The [home page](/) has the mount steps.
 
-Mount `<DebugsyLook />` once near the app root, then call the hook next to the effect with the same values you list in its array:
+**Still on debugsy 26.12.x or older?** There the closest hook is `useWhyDidYouUpdate` from `@n-uf/debugsy/core`, the panel is `<DebugsyLook />`, and the point is `dependencies`. None of these names work in the new version; the [migration notes](https://github.com/n-uf/debugsy/blob/v0.0.0-v2/packages/debugsy/README.md#migrating-from-v1) list them all.
+
+Mount `<DebugsyPanel />` from `@n-uf/debugsy/panel` once near the app root. Then call the hook next to the effect, with the effect's own array written out again and a name for each item:
 
 ```tsx
 import { useEffect, useState } from "react";
-import { useWhyDidYouUpdate } from "@n-uf/debugsy/core";
+import { useEffectTracker } from "@n-uf/debugsy/react";
 
 function SearchPanel({ query, onResults }: Props) {
   const [sort, setSort] = useState("recent");
   const filters = { sort, limit: 20 };
 
-  useWhyDidYouUpdate("SearchEffect", { query, filters, onResults });
-
   useEffect(() => {
     // the same effect, with [query, filters, onResults]
   }, [query, filters, onResults]);
+  useEffectTracker("SearchEffect", [query, filters, onResults], {
+    depNames: ["query", "filters", "onResults"],
+  });
 
   // ...
 }
 ```
 
-The hook does nothing until the `dependencies` debug point is on. The panel starts hidden: press ⌘+D to show its controls (press it again for the full log) and switch on Deps. Or run this in the console:
-
-```js
-window.debugsy.enable("dependencies")
-```
-
-The choice is kept in `localStorage` (`surface-debug-config`). In development, `NEXT_PUBLIC_SURFACE_DEBUG=dependencies` turns it on at start. The first render after you switch it on is the baseline, and changes are logged from the render after that.
+The lines go to the `perf:renders` point, which is off at the start. The panel starts hidden: press Alt+Shift+D (⌥⇧D on a Mac) for its tray and click Deps. In development you can also add `?debug=perf:renders` to the address.
 
 ### Read the log
 
-After each render, the hook compares every key of the object with the previous render, with `Object.is` as React does. In our run with 26.12.0 on 2026-12-12 (a jsdom test), the parent rendered three times with nobody typing, and the third time the hook wrote:
+The hook logs the mount, each further run with the dependencies that changed, and the cleanup on unmount. In our run with debugsy 0.0.0-v2 (React 19.3.1, 2026-12-25), the stand-in request returned the same rows every time. Its first response made the parent render, and then we rendered the parent again with a button, with nobody typing. Both times the log got this line:
 
 ```text
-🔄 [SearchEffect] Dependencies changed:
-📦 [SearchEffect] filters: object changed (#3), same value 🚀 📋 INIT
-📝 [SearchEffect] onResults: function changed (#3) (function → function) 🚀 📋 INIT
+SearchEffect: effect ran again, filters equal-recreated, onResults fn-recreated
 ```
 
-`query` isn't listed, so it stayed the same on that render. The first line carries the from and to value of every changed key as data, in `data.changes[key]`, with a `verdict` of `same`, `different` or `unknown`. `(#3)` counts how many times that key has changed so far; your numbers will differ. A changed primitive, such as the `sort` string, gets its own line only at the verbose or debug level (the panel's Quiet / Normal / Verbose button), but it's always in the first line's data.
+`query` isn't listed, so it stayed the same. `equal-recreated` says `filters` is a new object with the same content, so it gives the effect no real reason to run again. `fn-recreated` says `onResults` is a new function, which no comparison by content can fix. A run where every changed dependency is only a new reference like these is logged at the `info` level, any other at `debug`. The line's data has the old and new value of each changed dependency. Ten re-runs within a second also log a warning; `burstWindowMs` widens that window for slower loops.
 
-`same value` on `filters` says the object is new but equal to the old one, so on its own it gives the effect no real reason to run again. `onResults` is a different function every time, which no comparison by content can fix. Lines are written at most once per `throttleMs` (100 ms by default); changes inside that window are joined into one line.
+Some limits. The hook doesn't watch your effect. It runs an effect of its own on the list you give it, so if your copy differs from the real array, the lines can mislead.
 
-The marks come from start-up. debugsy treats the app as starting up until 5 seconds pass with no tracked change, and every tracked change restarts the timer. During start-up each key line ends with ` 🚀`, and a fast-changing key also gets ` 📋 INIT`. After start-up, a key that keeps changing ends in ` ⚠️ FREQUENT` and is logged as a warning. A request loop that never pauses stays in start-up, so it keeps showing `📋 INIT`.
-
-Some limits. The hook logs what changed between renders; it doesn't know whether your effect ran, so if you pass a value that isn't in the effect's array, you may see a change that never re-ran the effect.
-
-It compares with `Object.is`, as React does: `NaN` to `NaN` isn't a change, and `0` to `-0` is. In our 26.12.0 run, a component that kept receiving `NaN` logged no change, and `0` then `-0` logged one.
+It compares with `Object.is`, as React does: `NaN` to `NaN` isn't a change, and `0` to `-0` is. In our run, a component that kept receiving `NaN` logged no further run, and `0` then `-0` logged one.
 
 It sees only the components where you call it, and it doesn't trace context on its own.
 
@@ -276,11 +264,11 @@ React's `StrictMode` page says that with Strict Mode on, React runs one extra se
 |---|---|---|---|
 | Runs | Browser console | Your component code | Panel in your app |
 | Setup | `console.log` the array, store two as globals | Paste, replace `useEffect` | Install from npm, mount, call the hook, switch on Deps |
-| You give it | The array itself | Effect, array and names | An object with the values |
-| Shows | Same or different, one index at a time | Names, old and new value of what changed | From and to per key, a same-value mark, a counter, a frequent flag |
-| Reads your real array | Yes | Yes | No, you pass the values |
-| In production | Delete the log | Stays until deleted | Hook ships; load the panel with a dynamic import |
+| You give it | The array itself | Effect, array and names | The array again, and names |
+| Shows | Same or different, one index at a time | Names, old and new value of what changed | A verdict per changed name, old and new value, a warning for a loop |
+| Reads your real array | Yes | Yes | No, you write it again |
+| In production | Delete the log | Stays until deleted | The hook and the panel do nothing |
 
 The console is enough for a one-off. The hook suits several effects without installing anything. debugsy fits when the dependency changes only now and then and you want the change in the same ordered log as your own debug messages. It needs React 19 and a call in each component you care about. If the component re-renders but the effect isn't the problem, start from how to [find what causes a re-render in React](/use-cases/why-did-this-component-render).
 
-debugsy is independent. It isn't affiliated with Meta, the React team or the author of use-deep-compare-effect. It doesn't remove itself from production builds, so load the panel with a dynamic `import()` behind a development check; a check around the mount alone still ships it. The hook call ships with the effect it sits next to.
+debugsy is independent. It isn't affiliated with Meta, the React team or the author of use-deep-compare-effect. In a production build the panel from `/panel` renders nothing and the hook does nothing, so a plain import is enough.

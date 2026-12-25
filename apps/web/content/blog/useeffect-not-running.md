@@ -77,12 +77,9 @@ sources:
   - title: "Rules of Hooks (react.dev)"
     url: "https://react.dev/reference/rules/rules-of-hooks"
     checked: 2026-11-29
-  - title: "debugsy README, package README and changelog at v26.11.6 (GitHub)"
-    url: "https://github.com/n-uf/debugsy/tree/v26.11.6"
-    checked: 2026-11-29
-  - title: "debugsy README and changelog at v26.12.0 (GitHub)"
-    url: "https://github.com/n-uf/debugsy/tree/v26.12.0"
-    checked: 2026-12-12
+  - title: "debugsy 0.0.0-v2: package README"
+    url: "https://github.com/n-uf/debugsy/blob/v0.0.0-v2/packages/debugsy/README.md"
+    checked: 2026-12-25
 related:
   - /blog/useeffect-dependency-array
   - /use-cases/useeffect-which-dependency-changed
@@ -276,34 +273,31 @@ Listing a primitive field behaves differently. After we mutated `user.name`, an 
 
 ### See which values changed with debugsy
 
-The two console logs from the start show that the effect stayed quiet, not which value React saw as new. debugsy, a debugging panel you mount inside your React app, puts the dependency changes and the effect's own messages in one ordered list. Install debugsy with `npm i @n-uf/debugsy`. It needs React 19 and doesn't remove itself from production builds, so load the panel with a dynamic `import()` behind a development check. `dsy` and the hook still ship; the example below imports them from `/core`, the part of the package with no panel. [debugsy's home page](/) shows the panel.
+The two console logs from the start show that the effect stayed quiet, not which value React saw as new. debugsy, a debugging panel you mount inside your React app, puts the values that changed and the effect's own messages in one ordered list. Install debugsy with `npm i @n-uf/debugsy`. The hook needs React 19. [debugsy's home page](/) shows the panel.
 
-Mount `<DebugsyLook />` once from a client component, and press ⌘+D (Ctrl+D) to show it. Then pass the effect's dependencies to `useWhyDidYouUpdate`, along with any other value that helps you follow the renders, and log from inside the effect:
+Mount `<DebugsyPanel />` from `@n-uf/debugsy/panel` once, and press Alt+Shift+D to show it. Then pass the effect's dependencies to `useWhyRendered`, along with any other value that helps you follow the renders, and log from inside the effect:
 
 ```tsx
 import { useEffect, useState } from "react";
-import { dsy, registerModule, useWhyDidYouUpdate } from "@n-uf/debugsy/core";
+import { defineModule, dsy } from "@n-uf/debugsy";
+import { useWhyRendered } from "@n-uf/debugsy/react";
 
-registerModule("tags", {
+const tagsLog = defineModule("tags", {
   label: "Tags",
-  emoji: "🏷️",
-  description: "Tag list",
-  points: {
-    tagsEffect: { emoji: "⚡", label: "Tags effect", description: "The effect ran" },
-  },
+  points: { effect: { label: "Tags effect", description: "The effect ran" } },
 });
 
-dsy.enable("dependencies"); // needed by the hook
-dsy.enable("tagsEffect");
+dsy.enable("perf:renders"); // for useWhyRendered
+dsy.enable("tags:effect");
 
 export function TagList() {
   const [tags, setTags] = useState(["react"]);
   const [open, setOpen] = useState(false);
 
-  useWhyDidYouUpdate("TagList", { tags, open });
+  useWhyRendered("TagList", { tags, open });
 
   useEffect(() => {
-    dsy.log("tagsEffect", "effect ran", { count: tags.length });
+    tagsLog.effect.info("effect ran", { count: tags.length });
   }, [tags]);
 
   return (
@@ -317,17 +311,19 @@ export function TagList() {
 }
 ```
 
-The hook and your point log nothing until they're switched on, which the two `dsy.enable` calls do here. Remove those calls and the hook once you've found the cause. In our run, we clicked the broken button, then **Details**. The entry's data (`data.changes`) listed `open` as changed and didn't mention `tags`, although the screen now showed the new tag. After the fixed button, we got:
+**Still on debugsy 26.12.x or older?** There the hook is `useWhyDidYouUpdate`, you declare points with `registerModule`, both come from `@n-uf/debugsy/core`, the panel is `<DebugsyLook />`, and the hook's point is `dependencies`. None of these names work in the new version; the [migration notes](https://github.com/n-uf/debugsy/blob/v0.0.0-v2/packages/debugsy/README.md#migrating-from-v1) list them all.
+
+Both points start switched off, which the two `dsy.enable` calls change here. Remove those lines and the hook once you've found the cause. In our run with debugsy 0.0.0-v2 (React 19.3.1, 2026-12-25), we clicked the broken button, then **Details**, then the fixed button. After the mount's `effect ran`, the log got these lines:
 
 ```text
-🔄 [TagList] Dependencies changed:
-📦 [TagList] tags: object changed (#1) 🚀
+TagList: open value-changed
+TagList: tags value-changed
 effect ran
 ```
 
-A copy of the array with equal contents is reported, with `same value` on its line. The array we pushed into never shows up. (Run with debugsy 26.12.0 on 2026-12-12.)
+The broken click added nothing: React saw the same array and skipped the render. The first line is from **Details**: it names only `open`, although the screen now showed the new tag. The other two came from the fixed button. In a second run, `setTags([...tags])` logged `TagList: tags equal-recreated`.
 
-Read its silence carefully. When the component wasn't rendered, the hook logged nothing at all. Its lines don't say whether the effect ran, either: after **Details** it reported a change, and React still skipped the effect. That's why the snippet also logs from inside. The hook reports only the values you pass, in the components where you call it. debugsy is independent and not affiliated with Meta, the React team or Vercel.
+Read its silence carefully. The hook writes nothing for a component that doesn't render. Its lines don't say whether the effect ran, either: after **Details** it reported a change, and React still skipped the effect. That's why the snippet also logs from inside. The hook reports only the values you pass, where you call it. In a production build the hook and the panel do nothing. debugsy is independent and not affiliated with Meta, the React team or Vercel.
 
 ### A ref or outside variable is in the array
 

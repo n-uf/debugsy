@@ -13,7 +13,7 @@ takeaways:
   - "In the same runs, loops that set state after await, in .then(), in a timer or in an animation frame printed nothing and threw nothing, in both builds."
   - "With no dependency array an effect re-runs after every commit. With one, a loop means some dependency is different each time: often an object, a function, a default value or the state the effect sets."
   - "A cleanup flag ignores out-of-date responses, but by itself it didn't stop the loop in our run. The effect has to stop running or stop changing state."
-  - "debugsy's useWhyDidYouUpdate names the values you pass that change, and useRenderTracker warns at a render count you set. Neither stops the loop."
+  - "debugsy's useEffectTracker names the dependencies that changed between runs and warns when an effect re-runs ten times inside its time window. It doesn't stop the loop."
 faq:
   - q: "Why is there no error for my useEffect loop?"
     a: "Probably because of when the set call runs. In our runs with React 19.3.1, loops that set state after await, in .then() or in a timer printed nothing and threw nothing, in development and production. Loops kept going by a set call made directly in useEffect logged a console error, but only in development."
@@ -47,18 +47,9 @@ sources:
   - title: "React: StrictMode"
     url: "https://react.dev/reference/react/StrictMode"
     checked: 2026-11-29
-  - title: "debugsy 26.11.6: package README"
-    url: "https://github.com/n-uf/debugsy/blob/v26.11.6/packages/debugsy/README.md"
-    checked: 2026-11-29
-  - title: "debugsy 26.11.6: changelog"
-    url: "https://github.com/n-uf/debugsy/blob/v26.11.6/packages/debugsy/CHANGELOG.md"
-    checked: 2026-11-29
-  - title: "debugsy 26.12.0: package README"
-    url: "https://github.com/n-uf/debugsy/blob/v26.12.0/packages/debugsy/README.md"
-    checked: 2026-12-12
-  - title: "debugsy 26.12.0: changelog"
-    url: "https://github.com/n-uf/debugsy/blob/v26.12.0/packages/debugsy/CHANGELOG.md"
-    checked: 2026-12-12
+  - title: "debugsy 0.0.0-v2: package README"
+    url: "https://github.com/n-uf/debugsy/blob/v0.0.0-v2/packages/debugsy/README.md"
+    checked: 2026-12-25
 related:
   - /blog/maximum-update-depth-exceeded
   - /use-cases/useeffect-which-dependency-changed
@@ -317,34 +308,34 @@ react.dev's recipe needs no library. Add `console.log([userId, options])` after 
 
 ## How to debug a useEffect loop with debugsy
 
-debugsy is a [React debug panel](/) that runs inside your app. When React says nothing about a loop, two of its hooks still report on it. One names the values that keep changing, and the other warns when the render count reaches your threshold. Install debugsy with `npm i @n-uf/debugsy`. It doesn't remove itself from production builds, so load the panel with a dynamic `import()` behind a development check. The hooks below still ship, but they come from `/core`, so they don't bring the panel along.
+debugsy is a [React debug panel](/) that runs inside your app. When React says nothing about a loop, its `useEffectTracker` hook still reports on it: which dependencies changed at each run, and a warning when the runs pile up. Install debugsy with `npm i @n-uf/debugsy`. In a production build the panel from `/panel` renders nothing and the hook does nothing, so a plain import is enough.
 
-Add both hooks to the broken `Orders` component:
+**Still on debugsy 26.12.x or older?** There the closest hook is `useWhyDidYouUpdate` from `@n-uf/debugsy/core`, the panel is `<DebugsyLook />`, and the point is `dependencies`. None of these names work in the new version; the [migration notes](https://github.com/n-uf/debugsy/blob/v0.0.0-v2/packages/debugsy/README.md#migrating-from-v1) list them all.
+
+Add the hook to the broken `Orders` component, with the effect's own list:
 
 ```jsx
-import { useRenderTracker, useWhyDidYouUpdate } from "@n-uf/debugsy/core";
+import { useEffectTracker } from "@n-uf/debugsy/react";
 
-// inside Orders, after const options
-useWhyDidYouUpdate("Orders", { userId, options, orders });
-useRenderTracker("Orders", { renderThreshold: 20 });
+// inside Orders, after the effect
+useEffectTracker("Orders", [options], {
+  depNames: ["options"],
+  burstWindowMs: 5000,
+});
 ```
 
-Mount `<DebugsyLook />` from a client component and press ⌘+D (Ctrl+D) to show it. Both hooks stay silent until the `dependencies` debug point is on: call `dsy.enable("dependencies")` in your code or, in development, run `window.debugsy.enable("dependencies")` in the browser console.
+Mount `<DebugsyPanel />` from `@n-uf/debugsy/panel` once. The lines go to the `perf:renders` point, which is off at the start: press Alt+Shift+D for the panel's tray and click Deps.
 
-We ran this again with debugsy 26.12.0 on 2026-12-12, with a stand-in request that took 150 ms and returned the same two rows each time, and cut the loop off after 40 requests. These are lines from that log:
+By default the warning needs ten re-runs within one second, and a loop that waits on a request can be slower than that. In our run with debugsy 0.0.0-v2 (React 19.3.1, 2026-12-25), the stand-in request took 150 ms and returned the same two rows each time, and we cut the loop off after 40 requests. With the default window there was no warning at all, which is why the code above widens it to five seconds. That's enough for requests of up to about half a second. For slower ones, set `burstWindowMs` to at least ten times what your request takes. A wide window can also catch re-runs that are fine, such as someone typing in a search field, so look at what changed before you call it a loop. These are lines from the run with that setting:
 
 ```text
-📦 [Orders] options: object changed (#40), same value 🚀 📋 INIT
-📦 [Orders] orders: object changed (#40), same value 🚀 📋 INIT
-♻️ [Orders] Avoidable unless its own state or context changed: every changed value is equal by value
-⚠️ [Orders] Excessive render rate detected: 4.79 renders/sec (20 in 4179ms)
+Orders: effect ran again, options equal-recreated
+Orders: effect loops, 10 runs within 5000 ms, options equal-recreated
 ```
 
-`userId` didn't change, and a changed number wouldn't get a line of its own at this level anyway: in another run it showed up only in the data of the `🔄 Dependencies changed` entry (`data.changes.userId`). `orders` is a new array on every response, and because the stand-in returns the same rows, debugsy marks it `same value` too (the very first change, from an empty array to the rows, isn't marked). `options` is the one to fix: it's why the effect runs again, and `orders` only changes because the effect sets it. The `♻️` line is the hook saying that, among the values you passed, nothing differs by content; it can't see the state update behind the render, which is why it says "unless". The hook compares with `Object.is`. In a second run with 26.12.0, `options` wrapped in `useMemo` logged one line for `orders` (the first response) and then stopped, with a single request. It sees the values you pass, not the effect's own array, so pass the same ones. The [walkthrough for an effect's dependencies](/use-cases/useeffect-which-dependency-changed) covers that setup in more detail.
+The first line came at every re-run and the second at every tenth. `equal-recreated` says `options` is a new object with the same content. That's why the effect runs again, and it's the thing to fix. With `options` wrapped in `useMemo`, the same setup logged `Orders: effect mounted` and nothing more. The hook doesn't watch your effect, so give it the same list. The [walkthrough for an effect's dependencies](/use-cases/useeffect-which-dependency-changed) covers that setup in more detail.
 
-`📋 INIT` doesn't mean the loop is harmless. The changelog says `⚠️ FREQUENT` warnings come only after a start-up phase. Our loop never paused, and its lines still said `📋 INIT` when we last read the log, 11.5 seconds in. A loop that starts on a click can look the same. In one run the loop began after 7 idle seconds with nothing tracked before it, and its lines still said `📋 INIT`. They ended in `⚠️ FREQUENT` only in a run where one tracked change came before those quiet seconds. That matters at the Quiet level, which keeps only warnings. With `window.debugsy.deps.quiet()` in development, the same loop logged no change lines. The render warnings from `useRenderTracker` still came through, three by that point.
-
-Requests went on after the warnings. debugsy doesn't stop a loop; the fix is still the change to `Orders` shown earlier. debugsy is independent and not affiliated with Meta or the React team.
+Once the warning shows up, `configureDeps({ level: "quiet" })` from `/react` hides the line for each re-run; in our run that left one line for every ten re-runs. The requests went on after each warning. debugsy doesn't stop a loop; the fix is still the change to `Orders` shown earlier. debugsy is independent and not affiliated with Meta or the React team.
 
 ## When an extra run isn't a loop
 
