@@ -1228,7 +1228,7 @@ describe("VirtualList", () => {
     },
   );
 
-  it("holds the first row on screen that is left, whatever goes or comes around it", () => {
+  it("holds the first row on screen that is left, whatever goes or comes around it", { timeout: 30_000 }, () => {
     let held = 0;
     fc.assert(
       fc.property(

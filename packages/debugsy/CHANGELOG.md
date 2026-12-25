@@ -6,10 +6,11 @@ within the month), the same scheme as `@n-uf/hypr-tiling`.
 ## 27.1.0-next.1
 
 A **prerelease published under the `next` dist-tag**:
-`npm i @n-uf/debugsy@next` and `@n-uf/debugsy-mcp@next`. `latest` stays on
-`26.12.1` and `debugsy.n-uf.com` stays on `26.12.1` until the stable `27.1.0`
-release. The licence is unchanged: source-available under PolyForm Perimeter
-1.0.1.
+`npm i @n-uf/debugsy@next` and `@n-uf/debugsy-mcp@next`. `@n-uf/debugsy`'s
+`latest` stays on `26.12.1`, `@n-uf/debugsy-mcp`'s `latest` stays on its
+`0.0.0-bootstrap` placeholder, and `debugsy.n-uf.com` stays on `26.12.1` until
+the stable `27.1.0` release. The licence is unchanged: source-available under
+PolyForm Perimeter 1.0.1.
 
 ### Added
 
@@ -45,8 +46,14 @@ release. The licence is unchanged: source-available under PolyForm Perimeter
 
 ### Changed
 
-- **Bundle size reductions**: prod-slimmed `/react` (`4,636 B` gz all / `235 B`
-  dev hooks) and lazy `DebugsyPanelPlugin` static `--splitting` entry
+- **Breaking vs `27.1.0-next.0`**: `defaultLayout`, `DebugsyPanelLayout`, and
+  the `Top`/`Side` layouts are replaced by `defaultEdge` and `DebugsyPanelEdge`;
+  `/react`'s analysis functions (`diffDebugValues`, `analyzeChangeDelta`,
+  `explainRender`, `configureDeps`, and the deps-control getters and
+  subscribers) are now dev-only stubs in production — import them from
+  `@n-uf/debugsy/inspect` for always-live production use.
+- **Bundle size reductions**: prod-slimmed `/react` (`4,636 B` gz all / `243 B`
+  hooks in production) and lazy `DebugsyPanelPlugin` static `--splitting` entry
   (`14,990 B` gz, −73% vs `27.1.0-next.0`, `CLS 0`).
 
 ### Fixed
