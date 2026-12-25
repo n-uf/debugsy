@@ -15,9 +15,9 @@ import { timeOf } from "../format";
 import { useModel, useView } from "../hooks";
 import { later } from "../later";
 import { ModuleNav, NAV_CSS, OpenModule } from "../module-nav";
-import { Part } from "../part";
+import { Part, safely } from "../part";
 import { isVertical } from "../points";
-import { AgentLight, KillWord } from "../shell";
+import { AGENT_STATES, AgentLight, KillWord } from "../shell";
 import { LogContext, useLog, useLogState, usePluginContext } from "../use-log";
 
 const NEVER: readonly DebugEvent[] = [];
@@ -106,6 +106,7 @@ function AgentWords(): ReactElement | null {
           type="button"
           aria-label="Show agent details"
           aria-expanded={isOpen}
+          title={AGENT_STATES[agent.state]}
           onClick={() => {
             model.set({ lastControl: "agentDrawer", drawer: isOpen ? null : "agent" });
             if (!isOpen) model.setMode("full");
@@ -128,7 +129,13 @@ function Actions(): ReactElement {
   const more = [
     ...extraActions,
     ...plugins.flatMap(({ id, trayActions = [] }) =>
-      trayActions.map(({ active, onClick, ...action }) => ({ ...action, id: `${id}/${action.id}`, active: active?.(ctx), onClick: () => onClick(ctx) })),
+      trayActions.map(({ active, onClick, ...action }) => ({
+        ...action,
+        id: `${id}/${action.id}`,
+        // One that throws is still a switch, and off
+        active: active && !!safely(() => active(ctx)),
+        onClick: () => onClick(ctx),
+      })),
     ),
   ];
   return (
@@ -325,13 +332,16 @@ export const css =
   ".dbg-fold[data-leaving]{animation:dbg-fold .18s forwards}" +
   "@keyframes dbg-unfold{from{grid-template-rows:0fr}}" +
   "@keyframes dbg-fold{to{grid-template-rows:0fr}}" +
-  // The tray
+  // The tray. At the top what opens beside it unfolds below, and the row itself stays at the window's edge
+  "[data-edge=top]>.dbg-control{display:flex;flex-direction:column-reverse}" +
   ".dbg-actions{display:flex}" +
   "[data-axis=x] .dbg-actions{justify-content:end;flex:1 0 auto}" +
   "[data-axis=x] .dbg-set{display:flex;flex-direction:column}" +
   "[data-axis=x] .dbg-unfilter{order:-1}" +
   ".dbg-agent-slot{position:relative}" +
   ".dbg-agent-slot>button{position:absolute;inset:0;cursor:pointer}" +
+  // The key covers the word, which would otherwise hear of no pointer
+  ".dbg-agent-slot:has(>button:hover)>.dbg-word{color:var(--ui-fg);background:var(--ui-hover)}" +
   "[data-agent=killed]{text-decoration:line-through}" +
   ".dbg-readout-row{display:flex;align-items:center;gap:8px;animation:dbg-in .18s}" +
   ".dbg-readout-row+.dbg-readout-row{border-top:1px solid var(--ui-line)}" +

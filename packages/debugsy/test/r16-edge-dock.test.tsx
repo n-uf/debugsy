@@ -5,7 +5,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vite
 import { configureDebugsy, defineModule, dsy } from "../index";
 import { DebugsyPanel, type DebugsyPanelEdge, type DebugsyPanelProps } from "../panel-live";
 import { BUILT_INS } from "../src/panel/built-ins";
-import { fetchPlugin } from "../src/panel/registry";
+import { fetchPlugin, loadedPlugin } from "../src/panel/registry";
 import { UI_CSS } from "../src/ui-dom";
 import { freshPage } from "./helpers";
 
@@ -332,6 +332,16 @@ describe("R16: the stylesheet", () => {
     for (const [edge, beyond] of [["bottom", "inset-block-end"], ["top", "inset-block-start"], ["right", "inset-inline-end"], ["left", "inset-inline-start"]]) {
       expect(UI_CSS).toContain(`[data-edge=${edge}]>.dbg-extended{${beyond}:100%`);
     }
+  });
+
+  it("unfolds what opens beside the tray into the page on every edge: at the top below the row, which stays", async () => {
+    await show({ defaultMode: "tray", defaultEdge: "top", defaultModuleNav: "strip" });
+    await press({ key: "ArrowUp" }, word(/^Auth, /, ".dbg-nav"));
+    // First in the page's order on each edge. So at the bottom it is above the row, and at the top the rule turns the two
+    const parts = [...find(".dbg-control")!.children];
+    expect(parts.map((part) => [".dbg-module-strip", ".dbg-tray"].find((name) => part.matches(name)))).toEqual([".dbg-module-strip", ".dbg-tray"]);
+    const css = loadedPlugin(BUILT_INS.find(({ id }) => id === "tray")!)!.css!;
+    expect(css).toContain("[data-edge=top]>.dbg-control{display:flex;flex-direction:column-reverse}");
   });
 
   it.each([["bottom", "0 100%"], ["top", "0 -100%"], ["right", "100%"], ["left", "-100%"]])("slides in from the %s edge and out by it", (edge, away) => {

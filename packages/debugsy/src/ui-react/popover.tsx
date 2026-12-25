@@ -46,7 +46,9 @@ function Shelf(props: PopoverProps & { readonly leaving: boolean }): ReactElemen
     const element = box.current;
     const inner = content.current;
     const anchor = anchorRef.current;
-    if (!element || !inner || !anchor?.isConnected) return;
+    // On its way out it stays where it is. It is `inert` by then, and to measure it would cost it the focus that goes back
+    // to the anchor below: Chromium takes that from what is inert at the next layout.
+    if (leaving || !element || !inner || !anchor?.isConnected) return;
     const { style } = element;
     style.maxWidth = "";
     const { left: x, top: y, width, height } = anchor.getBoundingClientRect();

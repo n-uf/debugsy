@@ -418,6 +418,10 @@ describe("R17: a trace file checked", () => {
     ["of an unknown kind", { kind: "toString" }],
     ["of an unknown level", { level: "loud" }],
     ["at a time no Date can say", { ts: 1e20 }],
+    [
+      "with a user action at such a time",
+      { kind: "error", source: "x", count: 1, breadcrumbs: [{ ts: 1, type: "click", target: "a" }, { ts: -8.64e15 - 1, type: "click", target: "b" }] },
+    ],
     ["with a value that isn't one", { data: { $t: "object", id: 1, size: 1, entries: "x" } }],
     ["with a number out of order", { seq: 1 }],
     ["with no end of depth", { data: JSON.parse(`${'{"$t":"array","id":1,"size":1,"items":['.repeat(150)}1${"]}".repeat(150)}`) as unknown }],

@@ -10,8 +10,6 @@ import { useModel, useView } from "./hooks";
 
 /** The panel comes on screen whole: words that came in later would push the others aside. But not later than this. */
 const PATIENCE_MS = 400;
-/** What it comes with. In a live site there is only the first */
-const WITH = process.env.NODE_ENV === "production" ? ["tray"] : ["tray", "react-tools"];
 
 export function Shell(): ReactElement | null {
   const model = useModel();
@@ -19,30 +17,37 @@ export function Shell(): ReactElement | null {
   const isOpen = mode !== "none";
   const [failed, setFailed] = useState(false);
   const [waited, setWaited] = useState(false);
-  const isWhole = waited || WITH.every((id) => loaded[id]);
+  // The tray in any case, however long it takes or often it fails. In a live site it comes with nothing else
+  const isHere = !!loaded.tray && (process.env.NODE_ENV === "production" || waited || !!loaded["react-tools"]);
 
   useEffect(() => {
-    if (!isOpen || isWhole || failed) return;
-    const [first, ...rest] = WITH.map(model.load);
-    first!.catch(() => setFailed(true));
-    // One of the others that fails says so in its place in the tray
-    for (const other of rest) other.catch(() => setWaited(true));
+    if (!isOpen || isHere || failed) return;
+    model.load("tray").catch(() => setFailed(true));
+    if (process.env.NODE_ENV === "production") return;
+    // These say in their place in the tray that they have failed
+    model.load("react-tools").catch(() => setWaited(true));
     const timer = setTimeout(() => setWaited(true), PATIENCE_MS);
     return () => clearTimeout(timer);
-  }, [model, isOpen, isWhole, failed]);
+  }, [model, isOpen, isHere, failed]);
 
+  const onRetry = (): void => {
+    setFailed(false);
+    setWaited(false);
+  };
   // The one view that asks for no context: it is what makes it
-  const frame = (isWhole && loaded.tray?.views?.frame) as FC | undefined | false;
+  const frame = (isHere && loaded.tray!.views?.frame) as FC | undefined | false;
   return (
     <>
-      {frame ? createElement(frame) : failed && isOpen ? <Failed onRetry={() => setFailed(false)} /> : null}
+      {frame ? createElement(frame) : failed && isOpen ? <Failed onRetry={onRetry} /> : null}
       {process.env.NODE_ENV === "production" ? null : <Strip />}
     </>
   );
 }
 
+/** Whatever has failed, an agent that may look is never without its light and KILL. They are first, and move no other word. */
 function Failed({ onRetry }: { onRetry(): void }): ReactElement {
   const { host, setMode } = useModel();
+  const { agent } = useView();
   return (
     <DevtoolsShell
       host={host}
@@ -56,6 +61,12 @@ function Failed({ onRetry }: { onRetry(): void }): ReactElement {
         <TrayBar
           actions={
             <>
+              {process.env.NODE_ENV !== "production" && agentIsIn(agent) ? (
+                <>
+                  <AgentLight agent={agent} />
+                  <KillWord />
+                </>
+              ) : null}
               <Word tone="led" onClick={onRetry}>
                 Retry
               </Word>

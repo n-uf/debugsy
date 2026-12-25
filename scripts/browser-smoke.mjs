@@ -2,12 +2,14 @@
 // Starts apps/web's production server, drives it in headless Chromium and prints a Markdown table.
 // Exits 0 when every check passes, 1 otherwise. Port: DEBUGSY_SMOKE_PORT (default 3044).
 import { spawn } from "node:child_process";
+import { createRequire } from "node:module";
 import path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright-core";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const LIBRARY = path.join(ROOT, "packages/debugsy");
 const PORT = Number(process.env.DEBUGSY_SMOKE_PORT || 3044);
 const BASE = `http://127.0.0.1:${PORT}/`;
 const SERVER_WAIT_MS = 20_000;
@@ -98,18 +100,20 @@ for (const [signal, code] of [["SIGINT", 130], ["SIGTERM", 143], ["SIGHUP", 129]
 
 // ── browser helpers ─────────────────────────────────────────────────────────
 
-async function openPage(browser, initScript) {
+/** `serve` answers for the address, and all below it, in the site's place */
+async function openPage(browser, initScript, { url = BASE, serve } = {}) {
   const context = await browser.newContext({ viewport: DESKTOP });
   context.setDefaultTimeout(STEP_MS);
   // Vercel serves its analytics script itself; a local server has none, which would read as a console error
   await context.route("**/_vercel/**", (route) => route.fulfill({ contentType: "application/javascript", body: "" }));
+  if (serve) await context.route(`${url}**`, serve);
   if (initScript) await context.addInitScript(initScript);
   const page = await context.newPage();
   page.on("console", (message) => {
     if (message.type() === "error") problems.push(`console.error: ${message.text()} ${message.location().url}`);
   });
   page.on("pageerror", (error) => problems.push(`pageerror: ${error.message}`));
-  await page.goto(BASE, { waitUntil: "load" });
+  await page.goto(url, { waitUntil: "load" });
   return page;
 }
 
@@ -220,6 +224,9 @@ async function demoChecks(page) {
   });
 }
 
+/** What the stream, the renders and the errors are, with rows or without */
+const VIEW = "debugsy-host .dbg-view > :is(.dbg-log, .dbg-groups, .dbg-empty)";
+
 async function viewChecks(page) {
   for (const viewport of VIEWPORTS) {
     const size = `${viewport.width}x${viewport.height}`;
@@ -237,6 +244,8 @@ async function viewChecks(page) {
             ),
           view,
         );
+        // The bar has it at once, and the view itself may have to be fetched first: until then it has no rows to open
+        await page.locator(VIEW).waitFor({ state: "attached" });
         await assertFits(page, `${view} closed`);
         const all = page.locator("debugsy-host .dbg-view-all button");
         // A production build logs no renders, so that view may have nothing to open
@@ -372,6 +381,83 @@ async function lazyTabCheck(browser) {
   });
 }
 
+/** An app with the panel in every build, split as its bundler would: what the site, which holds the mode, doesn't show */
+const MOUNT = `
+import { createElement } from "react";
+import { createRoot } from "react-dom/client";
+import { defineModule, dsy } from "./dist/index.js";
+import { DebugsyPanel } from "./dist/panel-live.js";
+const { point } = defineModule("app", { label: "App", points: { point: { label: "Point" } } });
+dsy.enable("app:*");
+for (const word of ["one", "two", "three"]) point.info(word);
+createRoot(document.getElementById("root")).render(createElement(DebugsyPanel, { defaultMode: document.documentElement.dataset.mode }));
+`;
+/** Chunks take a while, one after another, so that the page has painted before each of them */
+const CHUNK_MS = 150;
+
+/** By file name: the bundle and its chunks */
+async function bundleMount() {
+  // esbuild is no dependency of the workspace itself: it is the one the library is built with
+  const tsup = createRequire(path.join(LIBRARY, "package.json")).resolve("tsup");
+  const { outputFiles } = await createRequire(tsup)("esbuild").build({
+    stdin: { contents: MOUNT, resolveDir: LIBRARY, sourcefile: "mount.js" },
+    bundle: true,
+    splitting: true,
+    minify: true,
+    write: false,
+    format: "esm",
+    platform: "browser",
+    target: "es2022",
+    outdir: "out",
+    define: { "process.env.NODE_ENV": '"production"' },
+    logLevel: "error",
+  });
+  return new Map(outputFiles.map(({ path: file, text }) => [path.basename(file), text]));
+}
+
+/** Shifts, and every room the panel has asked the page for */
+const COUNT_ROOMS = `(${COUNT_SHIFTS})();(${() => {
+  window.__rooms = [];
+  new MutationObserver(() => {
+    const room = document.documentElement?.style.getPropertyValue("--debugsy-panel-h") ?? "";
+    if (room !== (window.__rooms.at(-1) ?? "")) window.__rooms.push(room);
+  }).observe(document, { subtree: true, attributes: true, attributeFilter: ["style"] });
+}})()`;
+
+async function mountChecks(browser) {
+  let files;
+  for (const [mode, dock, part] of [["tray", "tray", "debugsy-host .dbg-tray"], ["full", "bottom", VIEW]]) {
+    await check(`defaultMode="${mode}" mounts with CLS 0, and asks for its room once`, async () => {
+      files ??= await bundleMount();
+      const url = `${BASE}__mount/${mode}/`;
+      const html =
+        `<!doctype html><html data-mode="${mode}"><title>mount</title><style>body{margin:0;padding-bottom:var(--debugsy-panel-h,0px)}p{margin:0;height:40px}</style>` +
+        `${"<p>A line of the page</p>".repeat(40)}<div id="root"></div><script type="module" src="stdin.js"></script></html>`;
+      const serve = async (route) => {
+        const name = new URL(route.request().url()).pathname.split("/").at(-1);
+        if (!name) return route.fulfill({ contentType: "text/html; charset=utf-8", body: html });
+        const body = files.get(name);
+        if (name !== "stdin.js") await sleep(CHUNK_MS);
+        return body === undefined ? route.fulfill({ status: 404 }) : route.fulfill({ contentType: "text/javascript; charset=utf-8", body });
+      };
+      const page = await openPage(browser, COUNT_ROOMS, { url, serve });
+      try {
+        await waitDock(page, dock);
+        await page.locator(part).waitFor({ state: "attached" });
+        await page.waitForLoadState("networkidle");
+        // Past the slide and whatever a late chunk would still move
+        await sleep(600);
+        const { cls, rooms } = await page.evaluate(() => ({ cls: window.__cls, rooms: window.__rooms }));
+        expect(rooms.length === 1 && Number.parseFloat(rooms[0]) > 0, `--debugsy-panel-h went ${JSON.stringify(rooms)}`);
+        expect(cls === 0, `CLS ${cls}`);
+        return `CLS ${cls}, --debugsy-panel-h ${rooms[0]}`;
+      } finally {
+        await page.context().close();
+      }
+    });
+  }
+}
+
 async function clsCheck(browser) {
   await check("scroll-fold CLS < 0.1 (1280x800)", async () => {
     const page = await openPage(browser, COUNT_SHIFTS);
@@ -407,6 +493,7 @@ try {
   await page.context().close();
   await paletteChecks(browser);
   await lazyTabCheck(browser);
+  await mountChecks(browser);
   await clsCheck(browser);
   await check("no console.error or pageerror", () => {
     expect(problems.length === 0, `${problems.length}: ${problems.slice(0, 3).join(" / ")}`);

@@ -47,6 +47,8 @@ export interface PanelView {
   readonly plugins: readonly DebugsyPanelPlugin[];
   /** What has been fetched of them so far, by `id` */
   readonly loaded: Readonly<Record<string, LoadedPanelPlugin>>;
+  /** Another number for an `id` each time what was fetched for it counts no more: it is to be fetched again */
+  readonly stale: Readonly<Record<string, number>>;
   /** `stream`, `help`, or the `id` of a plugin's tab */
   readonly tab: string;
   readonly timeline: boolean;
@@ -124,7 +126,7 @@ const settingsOf = ({ theme = "dark", closeOnClickOutside = false, extraActions 
 
 export function createModel(first: DebugsyPanelProps, host: ShadowHost): PanelModel {
   const listeners = new Set<() => void>();
-  let loads = new Map<string, Promise<LoadedPanelPlugin>>();
+  const loads = new Map<string, Promise<LoadedPanelPlugin>>();
   let props = first;
   let readout: Readout | undefined;
   let waiting = false;
@@ -141,6 +143,7 @@ export function createModel(first: DebugsyPanelProps, host: ShadowHost): PanelMo
     live: readLog(),
     agent: agentStatus(),
     loaded: {},
+    stale: {},
     tab: "stream",
     query: "",
     tags: { known: NONE, active: new Set(), mode: "and", source: null },
@@ -176,18 +179,25 @@ export function createModel(first: DebugsyPanelProps, host: ShadowHost): PanelMo
     if (loaded) take(plugin.id, loaded);
   }
 
-  const setPlugins = (): void => {
+  /** `anew`: by `registerPanelPlugin`, and not by the app's props */
+  const setPlugins = (anew?: boolean): void => {
     const { plugins } = settingsOf(props);
-    const has = (id: string): boolean => plugins.some((plugin) => plugin.id === id);
-    const gone = view.plugins.filter(({ id }) => !has(id));
-    for (const { id } of gone) host.removeSheet(id);
-    loads = new Map([...loads].filter(([id]) => has(id)));
-    set({
-      plugins,
-      loaded: Object.fromEntries(Object.entries(view.loaded).filter(([id]) => has(id))),
-      // Nothing is left to show on a tab that went away
-      ...(gone.some(({ tabs }) => tabs?.some(({ id }) => id === view.tab)) && { tab: "stream" }),
-    });
+    const loaded = { ...view.loaded };
+    let { stale } = view;
+    for (const was of view.plugins) {
+      const { id, load } = was;
+      const is = plugins.find((plugin) => plugin.id === id);
+      const known = registered.get(id);
+      // The props' may be written inline, where each render makes every `load` anew: one of those is still the same plugin
+      if (is && (is.load === load || !(anew || known === was || known === is))) continue;
+      host.removeSheet(id);
+      loads.delete(id);
+      delete loaded[id];
+      stale = { ...stale, [id]: (stale[id] ?? 0) + 1 };
+    }
+    const hasTab = (all: readonly DebugsyPanelPlugin[]): boolean => all.some(({ tabs }) => tabs?.some(({ id }) => id === view.tab));
+    // Nothing is left to show on a tab that went away
+    set({ plugins, loaded, stale, ...(hasTab(view.plugins) && !hasTab(plugins) && { tab: "stream" }) });
   };
   const refresh = (): void => {
     waiting = false;
@@ -200,7 +210,7 @@ export function createModel(first: DebugsyPanelProps, host: ShadowHost): PanelMo
     if (document.hidden) setTimeout(refresh, 250);
     else requestAnimationFrame(refresh);
   };
-  const stops = [watchLog(onChange), ownAgentUi(onChange), onRegister(setPlugins)];
+  const stops = [watchLog(onChange), ownAgentUi(onChange), onRegister(() => setPlugins(true))];
 
   const show = (mode: DebugsyPanelMode): void => {
     if (mode === view.mode) return;
@@ -236,7 +246,8 @@ export function createModel(first: DebugsyPanelProps, host: ShadowHost): PanelMo
           return plugin;
         },
         (error: unknown) => {
-          loads.delete(id);
+          // The request that is known by now may be that of another in its place
+          if (loads.get(id) === loading) loads.delete(id);
           throw error;
         },
       );

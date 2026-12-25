@@ -10,7 +10,7 @@ import { CloseWord, OneOf, Segments, toneOf, Word, type WordProps } from "../con
 import { DEPTH_SETTINGS, getDepthDescription, getDepthSegments } from "../depth";
 import { counted, countLabel, evictedIn, queuedIn } from "../format";
 import { useModel, useView } from "../hooks";
-import { Part } from "../part";
+import { Part, safely } from "../part";
 import { onIn, pointGroups } from "../points";
 import { freeTextOf, LEVEL_TERMS, levelTermOf, withLevelTerm } from "../query-terms";
 import { type Rows, RowsContext, useRowSets } from "../rows";
@@ -23,15 +23,6 @@ const LEAVE_MS = 180;
 
 /** Tabs of the bar itself. Every other plugin's are in the strip beside them, debugsy's own among them. */
 const MAIN_TABS = [["stream", "Stream"], ["renders", "Renders"], ["errors", "Errors"]] as const;
-
-/** A plugin's own code, asked at every change of the log: what it throws costs its answer and no more */
-function safely<T>(run: () => T): T | null {
-  try {
-    return run();
-  } catch {
-    return null;
-  }
-}
 
 // =============================================================================
 // Filters
@@ -361,7 +352,7 @@ function Drawer({ content, leaving }: { readonly content: keyof typeof DRAWERS; 
 
 function LogView(): ReactElement {
   const model = useModel();
-  const { tab, drawer, replay, plugins, tags, live } = useView();
+  const { tab, drawer, replay, plugins, loaded, stale, tags, live } = useView();
   const { scroll } = useLogState();
   const [drawn, drawerLeaving] = usePresence(drawer, null, LEAVE_MS);
   const sets = useRowSets(tab, replay);
@@ -379,7 +370,8 @@ function LogView(): ReactElement {
   useEffect(() => {
     // One that fails says so on its tab, with a way to try again
     for (const id of others.split("\n")) if (id) model.load(id).catch(() => {});
-  }, [model, others]);
+    // `stale`: with another in the place of one of them, that one too
+  }, [model, others, stale]);
 
   // Every tag seen while the log is on screen stays on offer, whether or not the filters show. Another log has others.
   const seen = replay?.trace.events ?? live.events;
@@ -394,7 +386,8 @@ function LogView(): ReactElement {
     <div className="dbg-content">
       <main className="dbg-main">
         <TopBar rows={rows} />
-        <Part of="replay" view="banner" />
+        {/* Only for a trace file, and then it stays, to fold in its own time */}
+        {replay || loaded.replay ? <Part of="replay" view="banner" /> : null}
         <div className="dbg-view" key={tab}>
           <RowsContext value={rows}>{plugin ? <Part of={plugin} view={tab} /> : <StreamView />}</RowsContext>
         </div>

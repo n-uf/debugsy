@@ -145,12 +145,12 @@ describe("R22: a part is fetched when it first shows", () => {
     expect([dock(), find(".dbg-tray") !== null]).toEqual(["tray", true]);
 
     await click(word("Expand"));
-    expect(await settle("log", "replay")).toEqual(["log", "react-tools", "replay", "tray"]);
+    expect(await settle("log")).toEqual(["log", "react-tools", "tray"]);
     expect(all(".dbg-log-row")).toHaveLength(1);
 
     // The value tree with the first row that opens
     await click(find("[data-row-head]")!);
-    expect(await settle("inspector")).toEqual(["inspector", "log", "react-tools", "replay", "tray"]);
+    expect(await settle("inspector")).toEqual(["inspector", "log", "react-tools", "tray"]);
     expect(text(".dbg-log-expand")).toContain("why");
 
     await click(word("Errors", ".dbg-views"));
@@ -166,6 +166,18 @@ describe("R22: a part is fetched when it first shows", () => {
     for (const tab of ["Diff", "Budgets"]) await click(word(tab, ".dbg-tabs"));
     expect(await settle("diff-budgets")).toContain("diff-budgets");
     expect(here()).not.toContain("agent");
+
+    // What reads trace files with the first of them
+    expect(here()).not.toContain("replay");
+    const drop = Object.assign(new Event("drop", { bubbles: true, cancelable: true, composed: true }), {
+      dataTransfer: { files: [new File([JSON.stringify(dsy.getSnapshot())], "bug.debugsy.json")] },
+    });
+    await act(async () => void find(".dbg-control")!.dispatchEvent(drop));
+    expect(await settle("replay")).toContain("replay");
+    expect(text(".dbg-replay")).toContain("Viewing trace (bug.debugsy.json, 1 event)");
+    await click(word("Exit replay"));
+    await frame();
+    expect(find(".dbg-replay")).toBeNull();
   }, 20_000);
 
   it("a panel that is mounted again has them at once, with their looks", async () => {
@@ -211,6 +223,56 @@ describe("R22: the panel comes on screen whole, or says why not", () => {
     await tray.reject();
     await click(word("Close"));
     expect([dock(), find(".dbg-chassis")]).toEqual(["hidden", null]);
+  });
+
+  it("also where the tray fails only once the patience is over, and as often as it does", async () => {
+    const tray = deferred();
+    const Fresh = await fresh("tray", tray.load);
+    await mount(Fresh, { defaultMode: "tray" });
+    for (let tries = 1; tries <= 3; tries++) {
+      expect([tray.calls(), find(".dbg-chassis")]).toEqual([tries, null]);
+      await wait(450);
+      await tray.reject();
+      expect(text(".dbg-chassis")).toContain("couldn’t be loaded");
+      await click(word("Retry"));
+    }
+    expect(tray.calls()).toBe(4);
+    await tray.resolve({ views: { frame: () => <div className="dbg-chassis">here</div> } });
+    // What it comes with may take its time again
+    await wait(450);
+    expect(text(".dbg-chassis")).toBe("here");
+  }, 10_000);
+
+  it("also where what comes with the tray has failed before it", async () => {
+    const [tray, deps] = [deferred(), deferred()];
+    const Fresh = await fresh("tray", tray.load);
+    const { BUILT_INS: parts } = await import("../src/panel/built-ins");
+    Object.assign(parts.find(({ id }) => id === "react-tools")!, { load: deps.load });
+    await mount(Fresh, { defaultMode: "tray" });
+    await deps.reject();
+    await tray.reject();
+    await click(word("Retry"));
+    expect([tray.calls(), deps.calls()]).toEqual([2, 2]);
+    await deps.reject();
+    await tray.resolve({ views: { frame: () => <div className="dbg-chassis">here</div> } });
+    expect(text(".dbg-chassis")).toBe("here");
+  });
+
+  it("with the light and the KILL of an agent that may look, which move no other word", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const tray = deferred();
+    const Fresh = await fresh("tray", tray.load);
+    await mount(Fresh, { defaultMode: "tray" });
+    await tray.reject();
+    const names = (): string[] => all(".dbg-actions > *").map((element) => element.textContent!);
+    expect(names()).toEqual(["Retry", "Close"]);
+    currentStore().agent = { permission: "control", killed: false };
+    dsy.log("auth:session", "info", "a change");
+    await frame();
+    expect(names()).toEqual(["Agent", "Kill", "Retry", "Close"]);
+    expect(find(".dbg-tray [data-agent]")!.dataset.agent).toBe("control");
+    await click(word("Kill", ".dbg-tray"));
+    expect([currentStore().agent!.killed, names()]).toEqual([true, ["Retry", "Close"]]);
   });
 
   it("waits no longer than 400 ms for the rest of the tray, which says so in its own place", async () => {
@@ -493,6 +555,90 @@ describe("R15: a plugin's parts", () => {
     expect([words("Basket", ".dbg-tabs").length, cssThere().includes(".cart-only"), find("[role=treegrid]") !== null]).toEqual([0, false, true]);
   });
 
+  it("whose settings throw keeps the rest of the drawer, and Retry renders them anew", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    let isBroken = true;
+    const SettingsSection = (): ReactElement => {
+      if (isBroken) throw new Error("no settings");
+      return <p>Cart settings</p>;
+    };
+    await show({ defaultMode: "full", plugins: [lazyPanelPlugin({ id: "cart" }, async () => ({ SettingsSection }))] });
+    await click(word("Settings", ".dbg-views"));
+    expect(text(".dbg-section[aria-label=Cart] [role=alert]")).toContain("Cart settings failed");
+    expect(all(".dbg-drawer .dbg-section").length).toBeGreaterThan(4);
+    expect(find(".dbg-section[aria-label=Theme]")).not.toBeNull();
+    isBroken = false;
+    await click(word("Retry Cart settings"));
+    expect(text(".dbg-section[aria-label=Cart]")).toBe("CartCart settings");
+  });
+
+  it("whose tray word can't say whether it is on has it off, and the panel stays", async () => {
+    let isBroken = true;
+    const onClick = vi.fn();
+    const active = (): boolean => {
+      if (isBroken) throw new Error("no state");
+      return true;
+    };
+    const cart = lazyPanelPlugin({ id: "cart", trayActions: [{ id: "a", label: "Basket", active, onClick }, { id: "b", label: "Plain", onClick }] }, async () => ({}));
+    await show({ defaultMode: "tray", plugins: [cart] });
+    const pressed = (): (string | null)[] => ["Basket", "Plain"].map((name) => word(name, ".dbg-tray").getAttribute("aria-pressed"));
+    expect(pressed()).toEqual(["false", null]);
+    await click(word("Basket", ".dbg-tray"));
+    expect(onClick).toHaveBeenCalledOnce();
+    isBroken = false;
+    dsy.log("auth:session", "info", "a change");
+    await click(word("Expand"));
+    expect(pressed()).toEqual(["true", null]);
+  });
+
+  it("is fetched anew where another is registered under its name, and what the first had is gone", async () => {
+    const plugin = (name: string): LoadedPanelPlugin => ({
+      views: { cart: () => <p>{name}</p> },
+      rowRenderers: { "auth:session": () => <i className="cart-line">{name}</i> },
+      SettingsSection: () => <p>{name}</p>,
+      css: `.cart-${name} { color: red }`,
+    });
+    const sheets = (): boolean[] => ["one", "two", "three"].map((name) => cssThere().includes(`.cart-${name}`));
+    const register = (load: () => Promise<LoadedPanelPlugin>, id = "cart"): Promise<void> =>
+      act(async () => void undo.push(registerPanelPlugin(lazyPanelPlugin({ id: "cart", ...tab(id, "Cart") }, load))));
+    dsy.log("auth:session", "info", "plain");
+    await register(async () => plugin("one"));
+    await show({ defaultMode: "full" });
+    expect([text(".cart-line"), sheets()]).toEqual(["one", [true, false, false]]);
+    await click(word("Cart", ".dbg-tabs"));
+    expect(text(".dbg-view")).toBe("one");
+
+    // On screen it changes in place. One that still loads, or then fails, has no say once a third is there
+    const second = deferred();
+    await register(second.load);
+    await frame();
+    expect([second.calls(), text(".dbg-view"), sheets()]).toEqual([1, "", [false, false, false]]);
+    await register(async () => plugin("three"));
+    await frame();
+    await second.resolve(plugin("two"));
+    expect([text(".dbg-view"), sheets()]).toEqual(["three", [false, false, true]]);
+    await click(word("Stream", ".dbg-views"));
+    expect(text(".cart-line")).toBe("three");
+
+    // With its tab gone too there is nothing to stay on
+    await click(word("Cart", ".dbg-tabs"));
+    await register(async () => ({}), "basket");
+    await frame();
+    expect([find("[role=treegrid]") !== null, sheets()]).toEqual([true, [false, false, false]]);
+  });
+
+  it("isn't fetched again for an app that writes its `load` inline too, whatever is registered beside it", async () => {
+    const load = vi.fn(async (): Promise<LoadedPanelPlugin> => ({ views: { cart: () => <input className="cart" /> } }));
+    const inline = (): DebugsyPanelPlugin[] => [lazyPanelPlugin({ id: "cart", ...tab("cart", "Cart") }, () => load())];
+    await show({ defaultMode: "full", plugins: inline() });
+    await click(word("Cart", ".dbg-tabs"));
+    const field = find(".cart");
+    await show({ defaultMode: "full", plugins: inline() });
+    await act(async () => void undo.push(registerPanelPlugin(lazyPanelPlugin({ id: "other" }, async () => ({})))));
+    await show({ defaultMode: "full", plugins: inline() });
+    expect([load.mock.calls.length, find(".cart") === field]).toEqual([1, true]);
+  });
+
   it("may be written inline, where every render makes it anew", async () => {
     const load = vi.fn(async (): Promise<LoadedPanelPlugin> => ({ views: { cart: () => <input className="cart" /> } }));
     const inline = (): DebugsyPanelPlugin[] => [lazyPanelPlugin({ id: "cart", ...tab("cart", "Cart") }, load)];
@@ -661,5 +807,14 @@ describe("R15: the agent's headless pill makes way for the panel", () => {
     await act(async () => getPageAgentBridge()!.setHostOwner(false));
     await wait(200);
     expect([owned(), pill()]).toEqual([true, null]);
+  });
+
+  it("and its light in the tray says what it may do, also through the key that covers it", async () => {
+    currentStore().agent = { permission: "read", killed: false };
+    await show({ defaultMode: "tray" });
+    expect(word("Show agent details").title).toBe(find(".dbg-tray [data-agent]")!.title);
+    expect(word("Show agent details").title).toContain("may read the log");
+    // The key is over the word, which hears of no pointer itself
+    expect(cssThere().includes(".dbg-agent-slot:has(>button:hover)>.dbg-word")).toBe(true);
   });
 });

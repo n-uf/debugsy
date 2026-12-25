@@ -17,6 +17,7 @@ import { counted, queuedIn, titled } from "../format";
 import { useModel, useView } from "../hooks";
 import { later } from "../later";
 import type { PanelView } from "../model";
+import { Guarded } from "../part";
 import { isOn, isVertical, onIn, paneStyle, pointGroups } from "../points";
 import { MODULE_NAV_STYLES, PANEL_EDGES } from "../prefs";
 import { levelTermOf } from "../query-terms";
@@ -196,7 +197,9 @@ function Settings(): ReactElement {
       {Object.entries(loaded).map(([id, { SettingsSection }]) =>
         SettingsSection ? (
           <Section key={id} title={titled(id)}>
-            <SettingsSection ctx={ctx} />
+            <Guarded name={`${titled(id)} settings`}>
+              <SettingsSection ctx={ctx} />
+            </Guarded>
           </Section>
         ) : null,
       )}
@@ -213,6 +216,10 @@ const logs = (count: number): string => counted(count, "log");
 const ready = (count: number, what = "logs"): string => (count ? `ready (${logs(count)})` : `disabled (0 ${what})`);
 const isStopped = ({ live }: PanelView): string => (live.stopped ? "logging is stopped" : "ready");
 
+/** Hooks log nothing in a live site: there are no settings of theirs there, and a production bundle has none of the code */
+const depsState = (): string => (process.env.NODE_ENV === "production" ? "development only" : `level ${getDepsControl().level}`);
+const subscribeDeps: typeof subscribeDepsControl = process.env.NODE_ENV === "production" ? () => () => {} : subscribeDepsControl;
+
 /** What each control is doing right now, after its name */
 const STATE: Readonly<Record<HelpTopicId, (view: PanelView, log: LogState, size: number) => string>> = {
   overview: (view, { events }) => `${pointsOf(view)[0]} points on, ${logs(events.length)}`,
@@ -227,7 +234,7 @@ const STATE: Readonly<Record<HelpTopicId, (view: PanelView, log: LogState, size:
   highlight: () => (revealsValues() ? `${onOff(isHighlightOn())} · dev only` : "development only"),
   health: (view) => (isOn("system:health") || view.live.stopped ? isStopped(view) : "system:health is off"),
   modules: (view) => `${titled(paneStyle(view))} · ${pointsOf(view).join("/")} points on`,
-  deps: () => `${onOff(isOn("perf:renders"))} · level ${getDepsControl().level}`,
+  deps: () => `${onOff(isOn("perf:renders"))} · ${depsState()}`,
   clear: (_, { confirming, shown }) => (confirming ? "press again to drop the snapshot" : logs(shown.events.length)),
   mode: ({ mode }) => titled(mode),
   stream: (_, { events }) => logs(events.length),
@@ -253,7 +260,7 @@ function Help(): ReactElement {
   const log = useLogState();
   const [size] = useSize();
   useSyncExternalStore(subscribeHighlight, isHighlightOn);
-  useSyncExternalStore(subscribeDepsControl, getDepsControl);
+  useSyncExternalStore(subscribeDeps, depsState);
   const id = view.lastControl;
   const [name, surface, does, note, related] = HELP_TOPICS[id];
   const topics = (ids: readonly HelpTopicId[]): ReactElement[] =>

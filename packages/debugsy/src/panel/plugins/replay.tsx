@@ -46,7 +46,9 @@ export function parseReplay(json: string): RuntimeSnapshot {
   } catch {
     return fail("not a debugsy v2 trace");
   }
-  const events = trace.events.filter(({ ts }) => Math.abs(ts) <= 8.64e15);
+  const isTime = ({ ts }: { readonly ts: number }): boolean => Math.abs(ts) <= 8.64e15;
+  // An error's user actions have times of their own
+  const events = trace.events.filter((event) => isTime(event) && (event.kind !== "error" || (event.breadcrumbs ?? []).every(isTime)));
   const unreadable = (all as unknown[]).length - events.length;
   // A file of nothing but broken lines is none
   if (!events.length && unreadable) fail("none of its events can be read");

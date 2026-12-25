@@ -1047,6 +1047,24 @@ describe("Popover", () => {
     pass(180);
     expect(box()).toBeNull();
   });
+
+  it("is measured no more on its way out, which in Chromium would take the focus before it goes back", () => {
+    let measured = 0;
+    vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockImplementation(function (this: HTMLElement) {
+      if (!this.classList.contains("dbg-popover")) return 0;
+      measured++;
+      // A layout takes the focus from what is inert by then
+      if (this.hasAttribute("inert") && this.contains(host.shadowRoot.activeElement)) (host.shadowRoot.activeElement as HTMLElement).blur();
+      return 200;
+    });
+    render(<Drawer open />);
+    inShadow("#inside")!.focus();
+    const before = measured;
+    expect(before).toBeGreaterThan(0);
+    render(<Drawer open={false} />);
+    act(() => void window.dispatchEvent(new Event("resize")));
+    expect([measured, host.shadowRoot.activeElement]).toEqual([before, inShadow("#anchor")]);
+  });
 });
 
 describe("CommandPalette", () => {

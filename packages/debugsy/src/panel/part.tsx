@@ -28,6 +28,25 @@ class PartBoundary extends Component<BoundaryProps, { readonly failed: boolean }
   }
 }
 
+/** The same around a component of a plugin's that is here already. Retry renders it anew. */
+export function Guarded({ name, children }: Omit<BoundaryProps, "onRetry">): ReactElement {
+  const [attempt, retry] = useReducer((n: number) => n + 1, 0);
+  return (
+    <PartBoundary key={attempt} name={name} onRetry={retry}>
+      {children}
+    </PartBoundary>
+  );
+}
+
+/** A plugin's own code, asked at every change of the log: what it throws costs its answer and no more */
+export function safely<T>(run: () => T): T | null {
+  try {
+    return run();
+  } catch {
+    return null;
+  }
+}
+
 const Nothing: FC = () => null;
 
 interface PartProps {
@@ -44,18 +63,20 @@ interface PartProps {
 export function Part({ of, view, kind = "views", props }: PartProps): ReactElement {
   const model = useModel();
   const ctx = usePluginContext();
-  const isThere = useView().plugins.some(({ id }) => id === of);
+  const { plugins, stale } = useView();
+  const isThere = plugins.some(({ id }) => id === of);
+  const turn = stale[of];
   const [attempt, retry] = useReducer((n: number) => n + 1, 0);
   const View = useMemo(() => {
     const pick = (plugin: LoadedPanelPlugin): FC<object> => (plugin[kind]?.[view] as FC<object> | undefined) ?? Nothing;
     const loaded = model.get().loaded[of];
     if (loaded || !isThere) return loaded ? pick(loaded) : Nothing;
     return lazy(async () => ({ default: pick(await model.load(of)) }));
-    // Another attempt is another component: React keeps what a lazy one came to
+    // Another attempt is another component, and so is another plugin in its place: React keeps what a lazy one came to
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [model, of, view, kind, isThere, attempt]);
+  }, [model, of, view, kind, isThere, attempt, turn]);
   return (
-    <PartBoundary key={`${of}/${view}/${attempt}`} name={view} onRetry={retry}>
+    <PartBoundary key={`${of}/${view}/${attempt}/${turn}`} name={view} onRetry={retry}>
       <Suspense>{createElement(View, props ?? { ctx })}</Suspense>
     </PartBoundary>
   );
