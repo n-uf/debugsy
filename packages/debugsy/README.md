@@ -57,12 +57,13 @@ auth.session.warn("expired", { ttlSeconds: 0 }, { tags: ["sso"] });
 ```
 
 Press **Alt+Shift+D** (⌥⇧D on a Mac) for the panel's tray, and once more for the
-full log above it.
+full log above it; use **Close** (or Esc while the panel has focus) to hide it.
 
 The points of your own modules start switched off, and log nothing until one of
 these turns them on:
 
-- a click on the module in the panel's tray, then on the point;
+- a click on the module in the panel's tray (switches all of its points), or a
+  hold (or ↑/↓) to open and toggle individual points;
 - `?debug=auth:session` in the address, or `?debug=auth:*`, or several with
   commas (development and test only);
 - `dsy.enable("auth:*")` in code;
@@ -217,9 +218,12 @@ useEffectTracker("Card", [filters, onDone], { depNames: ["filters", "onDone"] })
 
 Give it the effect's own list. With `perf:renders` on it logs the mount, each
 further run with the dependencies that changed (`filters equal-recreated, onDone
-fn-recreated`) and the cleanup on unmount, with the counts in the line's data. A
-run that only new references caused is `info` and tagged `recreated`, as well as
-`effect`. `burstLimit` (10) runs within `burstWindowMs` (1000) log a warning.
+fn-recreated`) and the cleanup on unmount, with the counts in the line's data.
+Every run is tagged `effect`, and also tagged `recreated` whenever any changed
+dependency is a recreated reference (`equal-recreated` or `fn-recreated`). A run
+caused only by recreated references is logged at `info`; mixed runs that also
+include a real value change stay at `debug`. `burstLimit` (10) runs within
+`burstWindowMs` (1000) log a warning.
 Strict Mode's second run isn't counted, and in a production build it does nothing.
 
 ### One change, many renders
@@ -343,8 +347,12 @@ log as plain JSON, and logs it in `system:health`.
 - **Isolated.** It lives in a shadow root and a React root of its own, inside
   one `<debugsy-host>` element. Your CSS doesn't reach it and its CSS doesn't
   reach your app.
-- **It outlives a crash.** When your app's tree crashes, the panel stays on the
-  page and shows the error with its stacks.
+- **It outlives a crash.** Once mounted, the panel stays on the page if your
+  app's tree crashes (call `mountDebugsyPanel()` before `createRoot` if you also
+  want it present when the initial render throws). Pass
+  `createReactErrorHandlers()` to `createRoot` — or call `captureBoundaryError()`
+  in an error boundary — so the crash error and its component and owner stacks
+  are recorded in `system:errors`.
 - **Above your dialogs.** It sits in the browser's top layer and stays usable
   while a modal is open (`stayInteractiveOverModals`).
 - **Safe to import from a Server Component.** Under the `react-server` condition
@@ -404,8 +412,9 @@ whole log as a `.debugsy.json` file.
 logged and the console commands.
 
 **Also**: *Mark* puts a line into the log and *Health* a snapshot of the page. In
-development *Pick* shows the component behind an element, and *Highlight* flashes
-what renders.
+development *Pick* shows the component behind an element, and *Highlight* toggles
+render-flash outlines for components using `useRenderTracker(name, { highlight: true })`
+with its `highlightRef`.
 
 **Reading a trace back**: drop a `.debugsy.json` file on the open panel, or use
 *Import trace* in *Settings*. The panel then says `Viewing trace (name, N events)`,
@@ -624,7 +633,7 @@ a rewrite, and no v1 log, setting or point name carries over.
 | `exposeToAgents(true)`, with three tools | `enableAgent()` from `/agent`, with nine |
 | `captureReactWarnings`, `highlightRenders` from the root | From `/react`. The panel captures warnings by default |
 | `superjson` and `react18-json-view` as dependencies | Dropped: debugsy has no dependencies |
-| A crash of the app took the panel with it | The panel has its own root in `<debugsy-host>`, and stays |
+| A crash of the app took the panel with it | Once mounted, the panel has its own root in `<debugsy-host>` and stays (use `mountDebugsyPanel()` + `createReactErrorHandlers()` to catch an initial-render throw too) |
 | `/styles` | Empty: remove the import |
 
 ## Licence

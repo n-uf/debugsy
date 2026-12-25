@@ -16,7 +16,7 @@ export const HOME_FAQ: readonly HomeFaq[] = [
   },
   {
     q: "How do I add a debug panel to a React app?",
-    a: "Install the package with `npm i @n-uf/debugsy`, then render `<DebugsyPanel />` from `@n-uf/debugsy/panel` once, in a Server or a client component. That's the whole setup: no CSS import, no Tailwind and no bundler config. It needs React 19. Press Alt+Shift+D (⌥⇧D on a Mac) to open or close the panel.",
+    a: "Install the package with `npm i @n-uf/debugsy`, then render `<DebugsyPanel />` from `@n-uf/debugsy/panel` once, in a Server or a client component. That's the whole setup: no CSS import, no Tailwind and no bundler config. It needs React 19. Press Alt+Shift+D (⌥⇧D on a Mac) to open the tray and step between tray and full log; use Close or Esc to hide it.",
   },
   {
     q: "How do I keep a React debug panel out of production?",

@@ -108,9 +108,11 @@ equal.
 a React root of its own. The page has one panel, found by a symbol on `document`.
 `<DebugsyPanel />` renders nothing where it stands: it only keeps the panel mounted.
 
-- **Crashes.** When the whole tree above `<DebugsyPanel />` goes, the panel is
-  abandoned and not removed, so it can show the error. The next one mounted takes it
-  over.
+- **Crashes.** Once mounted, when the whole tree above `<DebugsyPanel />` goes,
+  the panel is abandoned and not removed, so it can show errors recorded via
+  `createReactErrorHandlers()` or `captureBoundaryError()`. (An initial-render
+  throw before `<DebugsyPanel />` mounts never creates the panel unless
+  `mountDebugsyPanel()` was called first.) The next one mounted takes it over.
 - **Layers.** The host is a manual popover, in the browser's top layer.
 - **Modals.** `inert` and `aria-hidden` that a dialog library puts on the host are
   taken off again, and focus and pointer events inside don't reach the page's own

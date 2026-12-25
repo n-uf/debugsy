@@ -110,9 +110,11 @@ To look at a component without editing it, use the element picker in the panel,
 
 ## Stop a render loop
 
-React stops a loop itself with "Maximum update depth exceeded". The panel records
-that in `system:react` or `system:errors`, and stays on the page if the app
-crashes. To find the cause:
+React stops a loop itself with "Maximum update depth exceeded". With
+`captureReactWarnings` (on by default while mounted) or
+`createReactErrorHandlers()`, debugsy records that in `system:react` or
+`system:errors`, and once mounted the panel stays on the page if the app crashes.
+To find the cause:
 
 1. Put `useWhyRendered` in the component the stack names, with its props, state
    and context, and turn `perf:renders` on.

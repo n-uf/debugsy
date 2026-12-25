@@ -168,7 +168,7 @@ is short for `defaultMode="full"`, or `"tray"` with `defaultDock="pill"`.
 | Pause, Resume | holds the view still, as scrolling away from the newest line does |
 | Mark, Health | a line to find your place by; a snapshot of the page, its counts in the line |
 | Help | what the last used control does, and what it is doing now |
-| Pick, Highlight | the component behind an element; a flash at each render. In development and test |
+| Pick, Highlight | the component behind an element; render-flash outlines on components wired with `useRenderTracker(..., { highlight: true })` + `highlightRef`. In development and test |
 | Clear | the log; with a held view, a second press drops that too |
 | Tags | `Clr`/`All`, `AND`/`OR`, `Rst`, and a tag on a row |
 | Deps, Adv | `perf:renders`, its level, its filter, what it logged and the console commands |
