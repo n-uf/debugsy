@@ -12,7 +12,9 @@ import type {
   PointDef,
   PointHandle,
   PointId,
-} from "./src/core/types";
+  SliceDef,
+  SliceHandle,
+} from "./src/kernel/types";
 
 const nothing = (): void => {};
 const off = (): boolean => false;
@@ -100,4 +102,25 @@ export const createDebugsy: typeof import("./index").createDebugsy = () => ({
   addCollector: stop,
   attachStore: stop,
   exportTrace,
+});
+
+/** A slice still has its state: the extension that defined it reads it */
+export const defineSlice: typeof import("./index").defineSlice = <T>(def: SliceDef<T>): SliceHandle<T> => {
+  let made: { state: T } | undefined;
+  return { get: () => (made ??= { state: def.init() }).state, reset: () => void (made = undefined) };
+};
+export const addRedactor: typeof import("./index").addRedactor = stop;
+export const registerEventKind: typeof import("./index").registerEventKind = stop;
+export const emitCustomEvent: typeof import("./index").emitCustomEvent = nothing;
+/** A plugin isn't set up at all */
+export const usePlugin: typeof import("./index").usePlugin = stop;
+export const getKernel: typeof import("./index").getKernel = () => ({
+  schemaVersion: 2,
+  dsy,
+  defineModule,
+  defineSlice,
+  addRedactor,
+  registerEventKind,
+  emitCustomEvent,
+  use: stop,
 });

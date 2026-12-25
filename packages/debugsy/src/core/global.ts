@@ -1,5 +1,2 @@
-import { createApi } from "./api";
-import { currentStore } from "./store";
-
-/** Works on the page's store, or on the request's in a server scope */
-export const api = /*#__PURE__*/ createApi(currentStore);
+// The core lives in src/kernel (L0) and src/core-ext (L1). This path stays for the layers above until they move over.
+export { api } from "../core-ext/instance";

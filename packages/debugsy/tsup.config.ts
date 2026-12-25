@@ -35,6 +35,7 @@ export default defineConfig([
   {
     entry: [
       "index.ts",
+      "core.ts",
       "react.ts",
       "collectors.ts",
       "panel.ts",
@@ -42,6 +43,7 @@ export default defineConfig([
       "panel-server.ts",
       "agent.ts",
       "noop.ts",
+      "noop-core.ts",
       "noop-react.ts",
       "noop-panel.ts",
       "noop-agent.ts",
