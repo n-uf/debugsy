@@ -10,7 +10,7 @@ import {
   zustandAdapter,
 } from "../collectors";
 import { captureBoundaryError } from "../react";
-import type { DebugsyInstance, ErrorEvent, StoreEvent } from "../src/core/types";
+import type { DebugsyInstance, ErrorEvent, StoreEvent } from "../src/kernel/types";
 import { runWithDebugsyScope } from "../node";
 import { freshPage, SCOPE_KEY, settled, STORE_KEY } from "./helpers";
 

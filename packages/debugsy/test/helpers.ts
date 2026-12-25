@@ -3,6 +3,7 @@ import { vi } from "vitest";
 
 export const STORE_KEY = Symbol.for("@n-uf/debugsy.store.v2");
 export const SCOPE_KEY = Symbol.for("@n-uf/debugsy.scope.v2");
+export const BRIDGE_KEY = Symbol.for("n-uf.page-agent.v1");
 
 export const NODE_ENVS = ["development", "test", "staging", "production", undefined] as const;
 export type NodeEnv = (typeof NODE_ENVS)[number];
@@ -17,9 +18,10 @@ export function withNodeEnv<T>(env: NodeEnv, run: () => T): T {
   }
 }
 
-/** A page that has never seen debugsy */
+/** A page that has never seen debugsy, nor an agent that was cut off */
 export function freshPage(search = ""): void {
   Reflect.deleteProperty(globalThis, STORE_KEY);
+  Reflect.deleteProperty(globalThis, BRIDGE_KEY);
   if (typeof window === "undefined") return;
   localStorage.clear();
   sessionStorage.clear();

@@ -25,7 +25,7 @@ Site: https://debugsy.n-uf.com
 
 | Folder | What |
 | --- | --- |
-| [`packages/debugsy`](packages/debugsy/README.md) | `@n-uf/debugsy`, the library: core, React hooks, panel, agent access and bundler plugins. No dependencies |
+| [`packages/debugsy`](packages/debugsy/README.md) | `@n-uf/debugsy`, the library: core, analysis, React hooks, panel, UI kit, agent bridge and tools, and bundler plugins. No dependencies |
 | [`packages/debugsy-mcp`](packages/debugsy-mcp/README.md) | `@n-uf/debugsy-mcp`, for coding agents: MCP server, `debugsy` command line, Playwright fixture and the local broker between them |
 | `apps/web` | the showcase site (Next.js), debugsy.n-uf.com |
 | `packages/eslint-config`, `packages/typescript-config` | internal shared configs |
@@ -83,19 +83,33 @@ In a production build `<DebugsyPanel />` renders nothing and its code is dropped
 | Entry | What it's for |
 | --- | --- |
 | `@n-uf/debugsy` | the core: `defineModule`, `dsy`, `createDebugsy`, collectors, traces |
+| `@n-uf/debugsy/core` | `dsy`, module handles and the extension calls (`defineSlice`, `addRedactor`, `emitCustomEvent`, plugins) |
+| `@n-uf/debugsy/inspect` | diffs of marks and traces, performance budgets, queries, groups, health; no React |
 | `@n-uf/debugsy/react` | `useWhyRendered`, `useRenderTracker`, `<DebugsyProfiler>`, `createReactErrorHandlers`, `inspectFiberComponent` |
-| `@n-uf/debugsy/panel` | `<DebugsyPanel />`, development only |
+| `@n-uf/debugsy/panel` | `<DebugsyPanel />` and its plugins, development only |
 | `@n-uf/debugsy/panel/live` | the same panel in every build |
+| `@n-uf/debugsy/ui`, `/ui/dom` | a devtools UI kit, in React and without it |
 | `@n-uf/debugsy/collectors` | breadcrumbs, long tasks, resource timing, `wrapFetch`, store adapters |
+| `@n-uf/debugsy/bridge` | agent tools of any library on the page |
 | `@n-uf/debugsy/agent` | `enableAgent`, `disableAgent` |
 | `@n-uf/debugsy/vite`, `/next`, `/webpack` | bundler plugins |
 | `@n-uf/debugsy/node` | `runWithDebugsyScope`, a log per server request |
 | `@n-uf/debugsy/noop` and `/noop/*` | the same names with nothing behind them |
 | `@n-uf/debugsy/styles` | deprecated and empty |
 
-In a production bundle, gzipped and without React, the core is about 5.1 KB,
-`/panel` about 80 bytes (62 from a Server Component) and `/agent` about 94 bytes.
+In a production bundle, gzipped and without React, `dsy` and `defineModule` are
+about 4.1 KB, the whole root entry about 7.3 KB, `/panel` about 132 bytes (62 from
+a Server Component) and `/agent` about 94 bytes. `/panel/live`, the panel in every
+build, is about 15 KB with the page and 30 KB once its tray is open; each view is
+fetched as it first opens.
 More in [the package README](packages/debugsy/README.md).
+
+The library is layered, and each layer imports only the ones below it: the store
+and the DOM kit at the bottom; then extensions, analysis, the React kit and the
+agent bridge; the hooks, collectors and server scope; the agent tools and the
+panel; and the bundler plugins and stubs.
+[The architecture](packages/debugsy/_agent/debugsy-architecture.md#layers) has the
+picture.
 
 ## Let a coding agent read the log
 
@@ -114,6 +128,11 @@ In Vite add `debugsyVite({ agentBridge: true })`; for Next.js and others see
 until the app calls `enableAgent()`, works in development and test only and on
 this machine only. While an agent may look, the page shows an `AGENT` light and
 a `KILL` button that cuts it off in that tab.
+
+Other libraries on the page can offer the same agent their own tools
+(`doodl_list_notes` and the like) with
+[`@n-uf/debugsy/bridge`](packages/debugsy/README.md#tools-of-your-own-library),
+under the same connection, permissions and KILL.
 
 ## What is never shown
 
@@ -136,7 +155,7 @@ For apps on v1, up to 26.12.1. Versions before 26.12.1 are deprecated on npm.
 | --- | --- |
 | `<DebugsyLook />` | `<DebugsyPanel />` from `@n-uf/debugsy/panel` |
 | `useWhyDidYouUpdate` | `useWhyRendered` from `@n-uf/debugsy/react`; it returns `void` |
-| `@n-uf/debugsy/core` | removed: the package root is the core |
+| `@n-uf/debugsy/core` | the package root is the core. Today's `/core` is another thing: only `dsy`, handles and the extension calls |
 | ⌘D (Ctrl+D) | Alt+Shift+D |
 | `captureHealthSnapshot()` | `dsy.getSnapshot()` |
 | The `UnifiedSurfaceDebug` type | `DebugsyGlobal` |

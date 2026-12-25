@@ -1,9 +1,15 @@
 /**
- * The agent tools as the panel sees them. They're another entry's, which may not be loaded or may be another version,
- * so every field beyond the core's two is optional and read with care.
+ * The agent's side of the page as the panel sees it. Two sources: the page's bridge (`../bridge`), which every library's
+ * tools go through, and `store.agent`, where debugsy's own tools say what they are doing. Those are another entry's,
+ * which may not be loaded or may be another version, so every field beyond the core's two is optional and read with care.
+ *
+ * Agents have no way into a live site, so a production bundle keeps none of this.
  */
-import { currentStore, touch } from "../core/store";
-import type { AgentStateSlice } from "../core/types";
+import { pageAgentBridge } from "../bridge/kernel";
+import type { PageAgentBridge, PageAgentState } from "../bridge/types";
+import { currentStore } from "../kernel/page";
+import { touch } from "../kernel/store";
+import type { AgentStateSlice } from "../kernel/types";
 
 /** The part of `store.agent` that `@n-uf/debugsy/agent` fills in */
 export interface PanelAgentView extends Omit<AgentStateSlice, "overridesActive" | "watchedComponents"> {
@@ -28,18 +34,26 @@ export interface AgentWatch {
 
 /** What the panel shows: a copy, since the slice itself changes in place */
 export interface AgentStatus {
-  readonly state: "off" | "read" | "control" | "killed";
+  /** The most an agent may do in any library's tools. debugsy's own have no `write` */
+  readonly state: "off" | "read" | "write" | "control" | "killed";
   readonly connected: boolean;
   readonly overriding: boolean;
   readonly overrides: readonly string[];
   readonly watches: readonly AgentWatch[];
   readonly canPair: boolean;
+  /** An agent is there and has shown its code, which nobody has entered yet */
+  readonly awaitsCode: boolean;
   readonly canReconnect: boolean;
+  /** Every library that has registered tools, and what agents may do with them */
+  readonly namespaces: PageAgentState["namespaces"];
 }
 
 const KILLED_KEY = "debugsy:agent-killed";
 
 const slice = (): PanelAgentView | undefined => currentStore().agent;
+
+/** Null in production, on a server, and where values may not show */
+export const bridge: () => PageAgentBridge | null = process.env.NODE_ENV === "production" ? () => null : pageAgentBridge;
 
 /** A time by either of the page's clocks, on the wall clock */
 const wallTime = (time: unknown): number | null =>
@@ -57,21 +71,36 @@ function watchOf(entry: unknown): AgentWatch | null {
   return { name: String(name ?? component ?? "?"), endsAt: wallTime(expiresAt ?? endsAt) };
 }
 
-export function agentStatus(): AgentStatus {
+const GRANTS = ["off", "read", "write", "control"] as const;
+
+function read(): AgentStatus {
   const agent = slice();
+  const page = bridge()?.getState();
   const overrides = agent?.overridesActive;
+  // Another library may let an agent do more than debugsy does, or be the only one that lets it in
+  const granted = page?.active ? page.namespaces.map(({ permission }) => permission) : [];
+  const most = Math.max(...[agent?.permission ?? "off", ...granted].map((grant) => GRANTS.indexOf(grant)), 0);
   return {
-    state: agent?.killed ? "killed" : (agent?.permission ?? "off"),
-    connected: agent?.connected ?? false,
+    state: agent?.killed || page?.killed ? "killed" : GRANTS[most]!,
+    connected: agent?.connected ?? page?.connected ?? false,
     overriding: Array.isArray(overrides) ? overrides.length > 0 : !!overrides,
     overrides: Array.isArray(overrides) ? overrides.map(String) : [],
     watches: [...(agent?.watchedComponents ?? [])].map(watchOf).filter((watch) => watch !== null),
-    canPair: typeof agent?.submitPairingCode === "function",
-    canReconnect: agent?.killed === true || typeof agent?.reconnect === "function",
+    canPair: !!page?.canPair || typeof agent?.submitPairingCode === "function",
+    awaitsCode: !!page?.canPair && page.pairingCode === null,
+    canReconnect: !!agent?.killed || !!page?.killed || typeof agent?.reconnect === "function",
+    namespaces: page?.namespaces ?? [],
   };
 }
 
-export const agentIsIn = ({ state }: AgentStatus): boolean => state === "read" || state === "control";
+const NOBODY: AgentStatus = {
+  state: "off", connected: false, overriding: false, overrides: [], watches: [], canPair: false, awaitsCode: false,
+  canReconnect: false, namespaces: [],
+};
+
+export const agentStatus: () => AgentStatus = process.env.NODE_ENV === "production" ? () => NOBODY : read;
+
+export const agentIsIn = ({ state }: AgentStatus): boolean => state !== "off" && state !== "killed";
 
 function setLatch(killed: boolean): void {
   const s = currentStore();
@@ -86,11 +115,23 @@ function setLatch(killed: boolean): void {
   }
 }
 
-/** Locks agents out of this tab. The latch is set at once, whatever becomes of the tools' own `kill`. */
+/** The app's own agent tools must not break the panel. An answer of `false` is a no. */
+export async function attempt(run: () => unknown): Promise<boolean> {
+  try {
+    return (await run()) !== false;
+  } catch {
+    return false;
+  }
+}
+
+/** Locks agents out of this tab, in every library's tools at once, whatever becomes of debugsy's own `kill` */
 export function killAgent(): void {
   const agent = slice();
   void attempt(() => agent?.kill?.());
   setLatch(true);
+  const page = bridge();
+  // debugsy's own `kill` is the bridge's, where its tools are loaded: once is enough
+  if (page && !page.getState().killed) page.kill();
   touch(currentStore());
 }
 
@@ -99,21 +140,35 @@ export function reconnectAgent(): void {
   const agent = slice();
   if (agent?.reconnect) void attempt(() => agent.reconnect?.());
   else setLatch(false);
+  const page = bridge();
+  if (page?.getState().killed) page.reconnect();
   touch(currentStore());
 }
 
-export function pairAgent(code: string): Promise<boolean> {
-  const agent = slice();
-  return attempt(() => agent?.submitPairingCode?.(code));
+/**
+ * Says that the page has a place for the agent's state and a KILL, so the headless pill makes way, and hears of what
+ * changes there. debugsy's agent tools take it back as they go, though the panel is still here: then it says so again.
+ */
+function own(onChange: () => void): () => void {
+  const page = bridge();
+  if (!page) return () => {};
+  const stop = page.subscribe(({ hostOwned }) => {
+    if (!hostOwned) page.setHostOwner(true);
+    onChange();
+  });
+  page.setHostOwner(true);
+  return () => {
+    stop();
+    page.setHostOwner(false);
+  };
 }
 
-/** The app's own agent tools must not break the panel. An answer of `false` is a no. */
-async function attempt(run: () => unknown): Promise<boolean> {
-  try {
-    return (await run()) !== false;
-  } catch {
-    return false;
-  }
+export const ownAgentUi: typeof own = process.env.NODE_ENV === "production" ? () => () => {} : own;
+
+/** Through the bridge, where there is a line to a broker; else by the agent tools' own way */
+export function pairAgent(code: string): Promise<boolean> {
+  const page = bridge();
+  return attempt(() => (page?.getState().canPair ? page.submitPairingCode(code) : slice()?.submitPairingCode?.(code)));
 }
 
 /** Offers the picked element to the agent, where one is */

@@ -5,7 +5,7 @@
  * React reports through `console.error`, so that is wrapped while this is on: the original always runs first, with
  * the same arguments. Only calls whose text is one of React's known warnings are read; no argument is serialised.
  */
-import { own } from "../core/read";
+import { own } from "../kernel/read";
 import { recordError, recordProblem } from "./errors";
 import { reactStore, type ReactStore } from "./state";
 

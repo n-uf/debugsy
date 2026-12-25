@@ -22,7 +22,11 @@ const PACKAGE = "@n-uf/debugsy";
 /** Every entry an app may import at runtime, with its stand-in */
 export const STRIPPED: readonly (readonly [from: string, to: string])[] = [
   [PACKAGE, `${PACKAGE}/noop`],
-  ...["react", "panel", "agent", "collectors"].map((name) => [`${PACKAGE}/${name}`, `${PACKAGE}/noop/${name}`] as const),
+  ...["core", "react", "inspect", "panel", "bridge", "agent", "collectors", "ui"].map(
+    (name) => [`${PACKAGE}/${name}`, `${PACKAGE}/noop/${name}`] as const,
+  ),
+  // `ui` has every name of `ui/dom`, and one stand-in is enough for both
+  [`${PACKAGE}/ui/dom`, `${PACKAGE}/noop/ui`],
 ];
 
 export const BRIDGE_NAME = "__DEBUGSY_DEV_BRIDGE__";

@@ -1,40 +1,65 @@
-# debugsy v2: architecture
+# debugsy: architecture
 
 For whoever changes the library. How to use it is in
 [user-manual.md](./user-manual.md).
 
 ## Layers
 
+Six tiers, and every import goes down. No layer knows of one above it.
+
 ```mermaid
 flowchart TD
-  panel["panel, panel/live<br/>UI in a shadow root"] --> react
-  agent["agent<br/>DebugsyRPC v2"] --> react
-  react["react<br/>hooks, errors, Fiber"] --> core
-  collectors["collectors"] --> core
-  node["node<br/>request scope"] --> core
-  core["index<br/>store, redaction, snapshots, verdicts"]
-  mcp["@n-uf/debugsy-mcp<br/>MCP, CLI, broker"] -. "WebSocket or event stream" .-> agent
-  playwright["@n-uf/debugsy-mcp/playwright"] -. "page.evaluate" .-> agent
+  mcp["L5 · @n-uf/debugsy-mcp<br/>MCP, CLI, broker, Playwright"]
+  agent["L3 · agent<br/>debugsy's nine tools"]
+  panel["L3 · panel<br/>the plugin shell"]
+  node["L2 · node<br/>request scope"]
+  collectors["L2 · collectors"]
+  react["L2 · react<br/>hooks, errors, Fiber"]
+  coreext["L1 · core-ext<br/>instances, collectors, stores, traces"]
+  inspect["L1 · inspect<br/>diffs, budgets, queries"]
+  bridge["L1 · bridge<br/>the page's door for agents"]
+  uireact["L1 · ui-react<br/>the devtools kit in React"]
+  kernel["L0 · kernel<br/>store, redaction, snapshots, extensions"]
+  uidom["L0 · ui-dom<br/>shadow host, themes, the pill"]
+
+  mcp -. "a protocol over WebSocket or event stream" .-> bridge
+  agent --> bridge & react & inspect & coreext
+  panel --> bridge & react & inspect & coreext & uireact
+  node --> coreext
+  collectors --> coreext & inspect
+  react --> coreext & inspect
+  coreext --> kernel
+  inspect --> kernel
+  bridge --> kernel & uidom
+  uireact --> uidom
 ```
 
-Entries import downward only. The core knows nothing of React, the panel or agents.
-The panel reads the agent's state from the store and never imports `/agent`. For its
-*Health* word it shares one module with `/collectors`, not that entry.
-`scripts/check-dist.mjs` checks all of that on every build.
+L4 is what an app's build uses: the Vite, Next.js and webpack plugins
+(`src/bundler`, Node only) and the `noop*.ts` stubs, which repeat each entry's
+names with nothing behind them and import only types. L5 is the other package: it
+imports nothing of the library and speaks to a page by the protocol alone.
 
-| Folder | Holds |
-| --- | --- |
-| `src/core` | the store and its ring, activation, redaction, snapshots, change verdicts, the API |
-| `src/react` | `useWhyRendered`, `useRenderTracker`, the profiler, error and warning capture, Fiber inspection, the render flash, diffs and explanations of a change |
-| `src/collectors` | breadcrumbs, performance entries, `wrapFetch`, store adapters, the health snapshot, the console commands |
-| `src/panel` | the host element, the model, the chassis with its tray and action rail, the views, the filter, the settings, the picker, themes and styles |
-| `src/panel-ux` | how the panel behaves, whatever it looks like: following the log, copying in steps, clearing in two, tags, the readout |
-| `src/agent` | the permission and kill latch, the nine tools, overrides, the badge, the line to the broker |
-| `src/bundler` | what the Vite, Next.js and webpack plugins share, and the development relay |
+| Folder | Layer | May import | Holds |
+| --- | --- | --- | --- |
+| `src/kernel` | L0 | itself | the store and its ring, activation, redaction, snapshots, `dsy` and handles, the extension calls |
+| `src/ui-dom` | L0 | itself | the shadow host, stylesheets and themes, keys, placement, the headless agent pill |
+| `src/core-ext` | L1 | kernel | instances, collectors, attached stores, trace export and import, change verdicts |
+| `src/inspect` | L1 | kernel | diffs of values, marks and traces, budgets, queries, groups, fan-out, health. No React, no DOM |
+| `src/ui-react` | L1 | ui-dom, React | the shell, tray, tabs, virtual list, popover, command palette and their hooks. Nothing of the log |
+| `src/bridge` | L1 | kernel, ui-dom | namespaces, permissions, KILL, redaction of answers, the line to the broker |
+| `src/react` | L2 | L0, L1, React | hooks, profiler, error and warning capture, Fiber inspection, the render flash |
+| `src/collectors` | L2 | L0, L1 | breadcrumbs, performance entries, `wrapFetch`, store adapters, console commands, batch sink |
+| `node.ts` | L2 | L0, L1 | a log of its own for one server request |
+| `src/agent` | L3 | L0–L2 | debugsy's tools as the `debugsy` namespace, the page's kernel over them, overrides |
+| `src/panel` | L3 | L0–L2 but collectors | the panel: a small shell and lazy plugins |
 
-`panel-server.ts` is what `/panel` is under the `react-server` condition. The
-`noop*.ts` files repeat each entry's names with nothing behind them, and import
-only types.
+The panel never imports `/agent` or `/collectors`, and reads the agent's state from
+the bridge and the store. `eslint.config.js` holds L0, L1 and the panel to this, and
+`scripts/check-dist.mjs` follows the same imports once more, dynamic ones and types
+too, and checks which entries each built entry loads. `src/react`, `src/collectors`
+and `src/agent` have no import rule of their own: keep them by hand.
+
+`panel-server.ts` is what `/panel` is under the `react-server` condition.
 
 ## The store
 
@@ -52,6 +77,23 @@ what lets the package say `"sideEffects": false`.
 `createDebugsy()` makes a store that is none of these and is reachable only from
 the instance it returns.
 
+## Extensions
+
+`src/kernel/extend.ts`, in `/core` and the root entry:
+
+- `defineSlice` puts a named piece of state in the store, the same for every copy of
+  an extension. Its `maxBytes` comes off the ring's.
+- `addRedactor` adds key names, patterns and a `transform` to what is redacted.
+  Nothing in the settings lifts them. On a server outside a request they become
+  what every later request starts with.
+- `emitCustomEvent` records an `ext:…` event, its fields snapshotted, and every field of
+  its own scrubbed by the app's patterns, also one named like a word of debugsy's
+  (`source`, `orderId`);
+  `registerEventKind` gives a kind its `validate`, by which `parseTrace` reads it
+  back from a file.
+- `use(plugin)` runs `setup(kernel)` and keeps everything it added, to take it out
+  again, the last first.
+
 ## The path of an event
 
 1. `isEnabled(store, point)`: off means nothing else runs. The longest matching
@@ -65,7 +107,7 @@ the instance it returns.
    8 MB.
 5. Subscribers and collectors hear of it once, a microtask later.
 
-Event kinds: `log`, `span`, `render`, `error`, `store`, `mark`.
+Event kinds: `log`, `span`, `render`, `error`, `store`, `mark`, and `ext:…`.
 
 ## Redaction and hiding
 
@@ -83,6 +125,24 @@ layer A only.
 the same in every environment. A pair it can't compare in full is never called
 equal.
 
+## Analysis
+
+`src/inspect` reads snapshots, events and traces, and logs nothing. It is the same
+in every build; `/react` keeps the functions it had before `/inspect` as stubs in
+production (`react/inspect-in-dev.ts`).
+
+- A window of a log says whether it is whole (`window.ts`): a missing mark, a
+  reload, a `clear`, an eviction, a gap or a stopped log each make it incomplete,
+  and no budget passes over it.
+- `diffTraces`, `diffMarks` and `diffEventWindows` list only what differs, the
+  biggest first, and the same two windows always give the same lists.
+- A query's `/pattern/` can't be stopped once it runs, so one that could take
+  exponential time never starts (`query.ts`): a repeated group that repeats or
+  offers a choice inside, more than three repeats that may differ by over 16, or
+  more than 256 ways through short repeats, optional parts and choices together.
+  The bridge's schemas are held to the same kind of rule (`bridge/schema.ts`, with
+  room for 1,024 ways), and `packages/debugsy-mcp/src/manifest.ts` repeats it.
+
 ## React
 
 - Hooks do their work in effects, so they count commits. A render that React throws
@@ -91,10 +151,10 @@ equal.
   2 ms.
 - `installEarlyReactHook` puts a `__REACT_DEVTOOLS_GLOBAL_HOOK__` in place, or
   listens to the one that's there. React looks for it once, as `react-dom` loads.
-- `deps-control` keeps the settings and counts of `useWhyRendered` in the store. It
-  runs no timer: start-up ends when the clock says so, the next time someone asks.
-  A value's changes are counted by component and name, and rows that change together
-  count once.
+- `inspect/deps-control.ts` keeps the settings and counts of `useWhyRendered` in
+  the store. It runs no timer: start-up ends when the clock says so, the next time
+  someone asks. A value's changes are counted by component and name, and rows that
+  change together count once.
 - `diff` and `explain` read stored `DebugValue`s only, never the app's values. What a
   copy can't prove equal (a function, a cut or hidden value) counts as `unknown`.
 - `/collectors` can't import `/react`, so `installDebugsyCli` is handed
@@ -105,9 +165,35 @@ equal.
 ## The panel
 
 `mountPanel` appends one `<debugsy-host>` to `<body>`, with an open shadow root and
-a React root of its own. The page has one panel, found by a symbol on `document`.
-`<DebugsyPanel />` renders nothing where it stands: it only keeps the panel mounted.
+a React root of its own, built on the kit of `ui-dom` and `ui-react`. The page has
+one panel, found by a symbol on `document`. `<DebugsyPanel />` renders nothing where
+it stands: it only keeps the panel mounted.
 
+- **A shell and plugins.** What loads with the page is the kit's shell, the panel's
+  state and, in development, the agent's light and KILL. Everything else is a
+  `DebugsyPanelPlugin` behind a dynamic import, debugsy's own (`panel/built-ins.ts`)
+  as an app's: the tray, the full view with the stream, the value inspector, the
+  groups views, diff and budgets, the React tools, the agent drawer, replay,
+  settings and help, and the command palette. A chunk is fetched when its part first
+  shows: replay with the first trace file, the palette with the first ⌘K. Each sets
+  its stylesheet into the shadow root before its view renders, and has an error
+  boundary with a retry, so a chunk that fails takes only its own place. A
+  `SettingsSection` has a boundary of its own, and a `badge` or `active` that throws
+  counts as none and off.
+- **The first paint.** An open panel takes no room of the page's until the tray is
+  here, and in development waits up to 400 ms more for the React tools, so that
+  nothing in it moves later. A tray that can't be fetched leaves a line with Retry
+  and Close, and with the light and KILL while an agent may look.
+- **Another plugin under the same `id`.** Registered with another `load`, it takes the
+  place of the first: its sheet, views, rows and formats go, and are fetched anew
+  (`stale` in the panel's state). A list in the props never does that to itself, since
+  one written inline has a new `load` at each render.
+- **The palette** (⌘K or Ctrl+K) listens only while the focus is in the shadow
+  root, stops the key there, and Esc gives the focus back.
+- **Budgets.** With the `budgets` prop they are checked in idle time, at most every
+  250 ms, never counting the point `system:budgets`; without it nothing runs.
+- **The pill.** While mounted, the panel tells the bridge it shows the agent's
+  state itself (`setHostOwner(true)`), and gives that back as it goes.
 - **Crashes.** Once mounted, when the whole tree above `<DebugsyPanel />` goes,
   the panel is abandoned and not removed, so it can show errors recorded via
   `createReactErrorHandlers()` or `captureBoundaryError()`. (An initial-render
@@ -117,76 +203,40 @@ a React root of its own. The page has one panel, found by a symbol on `document`
 - **Modals.** `inert` and `aria-hidden` that a dialog library puts on the host are
   taken off again, and focus and pointer events inside don't reach the page's own
   listeners.
-- **Styles.** One constructed stylesheet, in fragments under `styles/`. `--dbg-*` on
-  the page overrides a theme's colours: the sheet reads each as `--c-*`, which falls
-  back to the theme's own.
+- **Styles.** Constructed stylesheets in the shadow root. `--dbg-*` on the page
+  overrides a theme's colours.
 - **Its own renders** are left out of inspection and commit observers.
-- **State.** One immutable view in `model.ts`, outside React, refreshed at most once
-  a frame. It holds the mode, or asks the app for one where the app passes `mode`.
 - **Modes.** `none`, `tray` and `full`. Between `tray` and `full` the tray never moves:
   the log slides out from behind it by a transform, so nothing is laid out again on the
   way.
 - **Edges.** `edge` is `bottom`, `right`, `left` or `top` (`data-edge` on the chassis),
   from the reader's kept choice, else `defaultEdge`, else `right` for
   `defaultDock="right"`, else `bottom`. A move keeps the same elements, so what is open
-  stays open; each edge's slide has its own animation name, so the move plays it from
-  the new side.
-  - `bottom`, `top`: the tray is a row along the edge and the log is above or below it,
-    with a height (`200`, `400`, `600`, max). On `top` the strips open under the tray,
-    popovers open downward and the resize edge is at the log's foot.
-  - `right`, `left` (`data-vertical`): the tray is a rail down the side (`--dbg-rail`,
-    112px, 96px on a narrow window) and the log is beside it, with a width (`360`,
-    `440`, `560`, max). Module points always open as a popover, and the dependency
-    settings open as a flyout beside the rail.
-  - `height` and `width` are kept apart in the view. Either is capped to the window
-    less the resize edge and the measured tray.
+  stays open. On `bottom` and `top` the tray is a row along the edge and the log has a
+  height (`200`, `400`, `600`, max); on `right` and `left` the tray is a rail and the
+  log has a width (`360`, `440`, `560`, max), and module points open as a popover.
 - **Room.** While the panel or its tray is open, its size on its axis is on `<html>`:
   `--debugsy-panel-h` on `bottom` and `top`, `--debugsy-panel-w` on `right` and `left`,
-  never both. It is given back as the panel starts to leave.
+  never both.
 - `data-dock` on the host is the edge while the full panel shows, else `tray` or
   `hidden`. The chassis says the same.
 
 ### The log on screen
 
-`use-log.ts` decides what the action rail, the views' bar, the tray and the list show. There is
-one of three logs: the one held by *Pause*, else the snapshot taken where the reader
-scrolled away, else the live one. The filters run on whichever it is; the tray's two
-lines are always the live log's.
+There is one of three logs on screen: the one held by *Pause*, else the snapshot
+taken where the reader scrolled away, else the live one. The filters run on
+whichever it is; the tray's two lines are always the live log's.
 
-- `virtual-list.tsx` makes only the rows in sight, measures them, and keeps the first
-  visible one in place by its `seq`. `newestFirst` turns it over; `row-layout.ts`
-  reads the order off the rows.
-- More than 72 px from the top the log freezes, and within it goes on again. The list
-  doesn't report scrolls it makes itself, or a filter that shortens it would count
-  as scrolling back.
-- An opened row holds it without a scroll: `unpin` in `use-scroll-following.ts`.
-- A notice above the rows takes its height from the list. Scrolled away the list
-  gives way by as much, so no row moves.
-- The readout shows what the word under the pointer does, else the last notice, else
-  the log. Notices from outside React go through `model.note`.
-- The core counts evictions over the page's life. The panel tells of those since the
-  last clear.
-
-### Replaying a trace file
-
-`panel/replay.ts` reads a `.debugsy.json` that was dropped on the chassis or picked
-by *Import trace*. The file is untrusted: at most 10 MB, parsed with the keys
-`__proto__`, `constructor` and `prototype` left out, `schemaVersion` 2, at most
-20,000 events in rising `seq`, and every field a view reads checked, `DebugValue`s
-all the way down. What passes is a `RuntimeSnapshot` of its own, in `view.replay`.
-
-It comes before the three logs above, so the views read it and nothing else does:
-the store is never written, scrolling takes no snapshot, and the tray's lines stay
-the live log's. *Clear* only says to exit first; *Pause*, *Mark* and *Health* are
-disabled.
-
-### Fan-out
-
-`react/fanout.ts` groups render events whose `monoMs` is within 2 ms of the first of
-the group, without warnings and mounts, and keeps a group of 3 or more components.
-A line whose clock stands before the group's first closes it: a replayed trace's
-clock can step back. The Renders view shows the latest; `/react` and
-`agent/analysis.ts` export the same function.
+- The list makes only the rows in sight and keeps the first visible one in place by
+  its `seq`.
+- More than 72 px from the top the log freezes, and within it goes on again.
+- A replayed `.debugsy.json` comes before the three: the views read it and nothing
+  else does. The store is never written, and *Pause*, *Mark* and *Health* wait. The
+  file is untrusted and bounded (10 MB, 20,000 events). An event that can't be read is
+  left out and counted, and a file with none that can is refused.
+- Fan-out (`inspect/fanout.ts`) groups render events whose `monoMs` is within 2 ms
+  of the first, without warnings and mounts, and keeps groups of 3 or more
+  components.
 
 ## Diagnostics that are asked for
 
@@ -202,46 +252,76 @@ clock can step back. The Renders view shows the latest; `/react` and
 
 ## Agent access
 
-`enable()` decides in one place whether an agent may look: a page, in development or
-test, on a loopback address or the one allowed origin, in a tab where nobody has
-clicked KILL.
+The **bridge** (`src/bridge`) is the page's one door:
+`globalThis[Symbol.for("n-uf.page-agent.v1")]`, the same for every copy, made on
+first use, never in production. `enable()` decides in one place whether agents may
+look: a page, in development or test, on a loopback address or the one allowed
+origin, in a tab where nobody has clicked KILL.
 
-- `globalThis.__DEBUGSY_AGENT__` is the kernel:
-  `{ version: 2, permission, call, kill }`. `call` answers in one line of JSON and
-  never rejects.
-- **Nine tools**, in one closed list in `rpc.ts`. A tenth, `debugsy_tabs`, belongs
-  to the broker in `@n-uf/debugsy-mcp`.
+- **Namespaces.** A library registers tools under a name (`register`), and only its
+  handle changes them. debugsy's nine are the namespace `debugsy`, taken by
+  `/agent` through a way in of its own. Agents call `<namespace>_<tool>`.
+- **One path for every call** (`kernel.ts`): permission, the tool's schema, a time
+  limit and an abort signal, then `egress.ts`, which redacts and cuts the answer.
+  Another library's answer is redacted whole. debugsy's log was redacted as it was
+  logged, so only today's text rules run over it again; its own ids and words are
+  left alone by their whole names, and nothing inside the app's values counts as
+  one of them.
+- **Schemas** (`schema.ts`) are a closed subset of JSON Schema. An `anyOf` form that
+  only says `required` is checked against the properties of the object around it.
+  The broker reads the same subset (`manifest.ts`); r21 holds the two together.
+- **KILL** sets `sessionStorage["debugsy:agent-killed"]` first, then aborts the calls
+  under way, calls each `onKill` and closes the line. Only `reconnect()` lifts it,
+  so calling `enableAgent()` again doesn't.
+- **The line** (`transport.ts`) goes to an address on this machine, the page's own
+  origin or the allowed one. The first frame carries the credential, a nonce or the
+  pairing code, and lists the namespaces (`protocol: 3`); `tools_changed` lists them
+  again. An earlier broker reads past both and asks for debugsy's nine.
+- **The pill** (`ui-dom/agent-pill.ts`) shows while agents may look, no host shows
+  its own mark and the browser isn't under automation.
+- `globalThis.__DEBUGSY_AGENT__` (`/agent`) is the page's kernel over debugsy's
+  tools: `{ version: 2, permission, call, kill }`. `call` answers in one line of
+  JSON and never rejects.
+- **Control** (`agent/overrides.ts`) changes what debugsy looks at and nothing of
+  the app's. An agent's changes are kept apart from the person's, aren't saved, and
+  are undone by `kill` and `disableAgent`.
 - **Answers** are at most 32 KB by default and 48 KB at most. `debugsy_overview`
   stays under 2 KB.
-- **Control** (`overrides.ts`) changes what debugsy looks at and nothing of the
-  app's. An agent's changes are kept apart from the person's, aren't saved, and are
-  undone by `kill` and `disableAgent`. A cleared log isn't brought back.
-- **KILL** sets `sessionStorage["debugsy:agent-killed"]` first, then stops. Only the
-  panel's Reconnect lifts it, so calling `enableAgent()` again doesn't.
-- **The line** (`bridge.ts`) goes to an address on this machine, the page's own
-  origin or the allowed one. The first frame carries the credential, a nonce or the
-  pairing code. It's never in an address.
 
 `debugsyVite({ agentBridge: true })` relays `/_debugsy/ws` to the broker and swaps
 the page's nonce for the broker's, which no page sees.
 
+The broker (`@n-uf/debugsy-mcp`) adds `debugsy_tabs`, lists each tab's tools, tells
+MCP clients when they change, and checks every manifest a page sends.
+
 ## Size
 
-Production bundles in bytes, minified and gzipped without React, from
-`check-dist.mjs`:
+Production bundles in bytes, minified and gzipped without React, as
+`check-dist.mjs` limits them, and as they were when v3's layers came together:
 
-| Bundle | Size | Limit |
+| Bundle | Limit | Then |
 | --- | --- | --- |
-| core, every export | 5,107 | 5,120 |
-| `panel` | 80 | 150 |
-| `panel-server` | 62 | must be `() => null` |
-| `agent` | 94 | 150 |
-| `react`: the two render hooks and the profiler | 243 | none |
-| `panel-live` | 59,642 | 62,000 |
-| each `noop*` entry, unused | 20 | 100 |
+| `core`, every export | 5,000 | 4,931 |
+| root: `defineModule` and `dsy` | 4,150 | 4,126 |
+| root, every export | 7,350 | 7,317 |
+| `react`, every export | 4,850 | 4,636 |
+| `react`: the two render hooks and the profiler | 300 | 243 |
+| `bridge`, every export | 150 | 112 |
+| `ui-dom`: `mountHeadlessAgentPill` | 1,650 | 1,647 |
+| `ui-dom`: `HOST_CSS` and `UI_CSS`, the CSS alone | 2,650 | 2,600 |
+| one export of `collectors`, by itself | 4,600 (`breadcrumbsCollector`, `createBatchSink` 2,200; `installDebugsyCli` 5,200) | up to 4,506 (1,815, 2,065; 5,075) |
+| `panel`, `agent` | 150 | 132, 94 |
+| `panel-server` | must be `() => null` | 62 |
+| `panel-live`: what loads with it (`--splitting`) | 15,000 | 14,990 |
+| `panel-live`: that and what an open tray fetches | 31,000 | 29,676 |
+| `panel-live`: its lazy chunks together | 60,000 | 58,244 |
+| each `noop*` entry, unused | 100 (`noop-panel`, `noop-agent` with every export too) | 20 (100, 94) |
 
-The core has 13 bytes to spare, so a feature that isn't essential belongs in another
-entry.
+An open tray is what most readers pay for, so it has a limit of its own. With the
+full log open too it was 49,077.
+
+Some have a few bytes to spare, so a feature that isn't essential goes in another
+entry or a lazy chunk.
 
 ## Rules for a change
 
@@ -253,16 +333,19 @@ entry.
 5. Anything that listens returns the call that stops it, and every collection has a
    bound.
 6. A new export goes into the matching `noop` file too.
-7. Import siblings by relative path, never by the package's name.
+7. Import siblings by relative path, never by the package's name, and only downward.
 
 ## Tests
 
-`test/r1` to `test/r15` each hold one requirement: `r3` value hiding, `r4` secrets,
-`r7` the agent RPC and relay, `r8` the panel's isolation, `r9` what production
-bundles leave out, `r12` the panel and agent together, `r13` diffs, explanations,
-deps control, highlight labels, health and the console commands, `r14` the hooks of
-`src/panel-ux`, `r15` the panel's modes, the held log, copies, tags and the
-dependency strip, `r16` the modules' panes, the views' bar, Help and the rail's
-actions, and docking to each edge, `r17` the effect tracker, fan-out, hydration
-capture, trace replay and the batch sink. Run `pnpm --filter @n-uf/debugsy test`,
-`lint`, `check-types` and `build`.
+`test/r*` each hold one requirement: `r3` value hiding, `r4` secrets, `r7` the agent
+RPC and relay, `r8` the panel's isolation, `r9` what production bundles leave out,
+`r12` the panel and agent together, `r13` diffs, explanations, deps control,
+highlight labels, health and the console commands, `r14` how the panel behaves,
+`r15` its modes, the held log, copies, tags and the dependency strip, `r16` the
+modules' panes, the views' bar, Help and the rail's actions, and docking to each
+edge, `r17` the effect tracker, fan-out, hydration capture, trace replay and the
+batch sink, `r18` the extension calls, `r19` the UI kit, `r20` `/inspect` and its
+budgets, `r21` the bridge, `r22` the panel's plugins, `r23` what a review left to
+do. `scripts/browser-smoke.mjs` and `scripts/agent-e2e.mjs` run real browsers and
+processes. Run `pnpm --filter @n-uf/debugsy test`, `lint`, `check-types` and
+`build`.

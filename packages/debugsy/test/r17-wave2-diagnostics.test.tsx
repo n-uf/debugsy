@@ -4,7 +4,7 @@
  */
 import { act, type ReactElement, StrictMode } from "react";
 import { createRoot, hydrateRoot, type Root } from "react-dom/client";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { createBatchSink, hydrationCollector, type HydrationMismatch } from "../collectors";
 import { configureDebugsy, defineModule, dsy } from "../index";
 import * as noopCollectors from "../noop-collectors";
@@ -18,18 +18,24 @@ import {
   useEffectTracker,
 } from "../react";
 import { fanoutsIn as agentFanoutsIn } from "../src/agent/analysis";
-import type { DebugEvent } from "../src/core/types";
-import { currentStore, emit } from "../src/core/store";
-import { computeChangeVerdict } from "../src/core/verdict";
-import { plainOf } from "../src/panel/copy";
-import { renderGroups } from "../src/panel/groups";
-import { MAX_TRACE_BYTES, MAX_TRACE_EVENTS, parseReplay } from "../src/panel/replay";
-import { fanoutsIn } from "../src/react/fanout";
+import { computeChangeVerdict } from "../src/core-ext/verdict";
+import { fanoutsIn } from "../src/inspect/fanout";
+import { groupEvents } from "../src/inspect/groups";
+import { plainOf } from "../src/inspect/text";
+import { currentStore } from "../src/kernel/page";
+import { emit } from "../src/kernel/store";
+import type { DebugEvent } from "../src/kernel/types";
+import { BUILT_INS } from "../src/panel/built-ins";
+import { MAX_TRACE_BYTES, MAX_TRACE_EVENTS, parseReplay } from "../src/panel/plugins/replay";
+import { fetchPlugin } from "../src/panel/registry";
 import { freshPage, settled, withNodeEnv } from "./helpers";
 
+// The panel's parts are here already: how they come is R22's to test
+beforeAll(async () => void (await Promise.all(BUILT_INS.map(fetchPlugin))));
+
 // The real one, counted
-vi.mock("../src/core/verdict", async (importOriginal) => {
-  const real = await importOriginal<typeof import("../src/core/verdict")>();
+vi.mock("../src/core-ext/verdict", async (importOriginal) => {
+  const real = await importOriginal<typeof import("../src/core-ext/verdict")>();
   return { ...real, computeChangeVerdict: vi.fn(real.computeChangeVerdict) };
 });
 
@@ -131,7 +137,7 @@ describe("R17: useEffectTracker", () => {
     expect(gone.message).toBe("Card: effect cleaned up on unmount");
     expect(dataOf(gone)).toMatchObject({ mounts: 1, reruns: 3, cleanups: 4 });
     // Plain log lines: none of them is a commit
-    expect(renderGroups(dsy.getSnapshot().events)).toEqual([]);
+    expect(groupEvents(dsy.getSnapshot().events).renders).toEqual([]);
   });
 
   it("takes Strict Mode's second run for no run at all, and runs with every commit where there is no list", async () => {
@@ -403,15 +409,34 @@ describe("R17: a trace file checked", () => {
     ["another schema", JSON.stringify({ schemaVersion: 1, events: [] }), /not a debugsy v2 trace/],
     ["no list", JSON.stringify({ schemaVersion: 2, events: {} }), /not a debugsy v2 trace/],
     ["null", "null", /not a debugsy v2 trace/],
-    ["an unknown kind", traceOf([logged(1, "a", { kind: "toString" })]), /malformed/],
-    ["an unknown level", traceOf([logged(1, "a", { level: "loud" })]), /malformed/],
-    ["a time no Date can say", traceOf([logged(1, "a", { ts: 1e20 })]), /malformed/],
-    ["a value that isn't one", traceOf([logged(1, "a", { data: { $t: "object", id: 1, size: 1, entries: "x" } })]), /malformed/],
-    ["a number out of order", traceOf([logged(2, "a"), logged(2, "b")]), /malformed/],
     ["too many events", traceOf(Array.from({ length: MAX_TRACE_EVENTS + 1 }, (_, i) => logged(i + 1, "a"))), /more than/],
-    ["no end of depth", traceOf([logged(1, "a", { data: null })]).replace("null", `${'{"$t":"array","id":1,"size":1,"items":['.repeat(99)}1${"]}".repeat(99)}`), /malformed/],
   ])("refuses %s", (_name, content, why) => {
     expect(() => parseReplay(content)).toThrow(why);
+  });
+
+  it.each<[string, object]>([
+    ["of an unknown kind", { kind: "toString" }],
+    ["of an unknown level", { level: "loud" }],
+    ["at a time no Date can say", { ts: 1e20 }],
+    [
+      "with a user action at such a time",
+      { kind: "error", source: "x", count: 1, breadcrumbs: [{ ts: 1, type: "click", target: "a" }, { ts: -8.64e15 - 1, type: "click", target: "b" }] },
+    ],
+    ["with a value that isn't one", { data: { $t: "object", id: 1, size: 1, entries: "x" } }],
+    ["with a number out of order", { seq: 1 }],
+    ["with no end of depth", { data: JSON.parse(`${'{"$t":"array","id":1,"size":1,"items":['.repeat(150)}1${"]}".repeat(150)}`) as unknown }],
+  ])("leaves out an event %s, and says so; a file of nothing else is none", (_name, broken) => {
+    const { events, droppedCount } = parseReplay(traceOf([logged(1, "a"), logged(2, "b", broken), logged(3, "c")]));
+    expect([events.map(({ message }) => message), droppedCount]).toEqual([["a", "c"], 1]);
+    if (!("seq" in broken)) expect(() => parseReplay(traceOf([logged(2, "b", broken)]))).toThrow(/none of its events can be read/);
+  });
+
+  it("takes over what the file says it has lost, and its marks, but no other word of it", () => {
+    const head = { schemaVersion: 2, bootEpoch: "abc", nextSeq: 9, oldestSeq: 4, evictedCount: 3, clearedBeforeSeq: "x", modules: { evil: 1 }, activation: null };
+    const mark = { markId: "mark-5", seq: 5, total: 5, errors: 0, renders: 1 };
+    const trace = parseReplay(JSON.stringify({ ...head, marks: [{ ...mark, extra: 1 }, null, { markId: 1 }], events: [logged(5, "a")] }));
+    expect(trace).toMatchObject({ bootEpoch: "abc", nextSeq: 9, oldestSeq: 4, evictedCount: 3, clearedBeforeSeq: 0, modules: {}, marks: [mark] });
+    expect(trace.marks).toEqual([mark]);
   });
 
   it("lets no key reach a prototype", () => {
@@ -464,7 +489,7 @@ describe("R17: replay in the panel", () => {
     expect(Object.keys(parseReplay(trace).events[0]!)).toEqual(["kind", "seq", "ts", "monoMs", "point", "level", "message"]);
     await show({ defaultMode: "full" });
     await drop(file(trace));
-    await click(find(".dbg-row-head")!);
+    await click(find("[data-row-head]")!);
     expect(find(".dbg-log-expand")).not.toBeNull();
     await click(word("Copy", ".dbg-rail"));
     await click(word("Copy for Agent", ".dbg-rail"));
@@ -732,14 +757,14 @@ describe("R17: a popover beside a scrolling rail", () => {
     await press("ArrowUp", chip);
     expect(find(".dbg-popover")!.style.top).toBe("300px");
     top = 180;
-    await act(async () => void find(".dbg-tray-row")!.dispatchEvent(new Event("scroll")));
+    await act(async () => void find(".dbg-tray")!.dispatchEvent(new Event("scroll")));
     expect(find(".dbg-popover")!.style.top).toBe("180px");
   });
 
   it("closes once its word has left the rail's view, without pulling it back, and listens once until then", async () => {
     await show({ defaultMode: "tray", defaultEdge: "right" });
     const chip = word(/^Auth, /, ".dbg-nav");
-    const row = find(".dbg-tray-row")!;
+    const row = find(".dbg-tray")!;
     let top = 300;
     vi.spyOn(chip, "getBoundingClientRect").mockImplementation(() => new DOMRect(0, top, 100, 20));
     vi.spyOn(row, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 100, 112, 400));

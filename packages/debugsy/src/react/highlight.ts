@@ -6,9 +6,9 @@
  * `Card ×7 · items (same value), onClick`. The name is all the two hooks share, so instances that commit in the same
  * frame share what is said, and a value counts as the same only when it was in each of them.
  */
-import { guard } from "../core/env";
-import { cleanText } from "../core/snapshot";
-import type { ChangeVerdict } from "../core/types";
+import { guard } from "../kernel/env";
+import { cleanText } from "../kernel/snapshot";
+import type { ChangeVerdict } from "../kernel/types";
 import { HIGHLIGHT_KEY, putBounded, reactStore, type ReactStore, usesStorage } from "./state";
 
 const LAYER = "data-debugsy-highlight";

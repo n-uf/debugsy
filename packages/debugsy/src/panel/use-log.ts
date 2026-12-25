@@ -1,30 +1,17 @@
 /**
- * The log as the panel shows it: live, paused by hand, or frozen where the reader scrolled away from the newest line;
- * what the filters leave of it; and what is done with it. The rail, the sidebar, the tray and the list share one.
+ * The log as the panel shows it: live, paused by hand, or frozen where the reader scrolled away from the newest line,
+ * and what the filters leave of it. The tray and the full view share one.
  */
 import { createContext, type RefObject, useCallback, useContext, useEffect, useMemo, useRef } from "react";
-import { captureHealthSnapshot } from "../collectors/health";
-import { api } from "../core/global";
-import type { DebugEvent, RuntimeSnapshot } from "../core/types";
-import {
-  type CopyProgression,
-  type DiscoveredTags,
-  formatEventForCopy,
-  type ScrollFollowing,
-  useCopyProgression,
-  useDiscoveredTags,
-  useScrollFollowing,
-  useSmartClear,
-} from "../panel-ux";
-import { pruneEvent } from "../panel-ux/depth-prune";
-import { eventsText } from "./copy";
+import type { queryEvents } from "../inspect/query";
+import type { DebugEvent, RuntimeSnapshot } from "../kernel/types";
+import { type ScrollFollowing, useScrollFollowing, useSmartClear } from "../ui-react/log-hooks";
 import { useModel, useView } from "./hooks";
-import { filterEvents } from "./query";
-import { ROW_HEIGHT } from "./row-layout";
+import { clearLog, readLog } from "./log";
+import type { PanelPluginContext } from "./types";
+import type { TagState } from "./use-discovered-tags";
 
-const SCROLL_AWAY_PX = 3 * ROW_HEIGHT;
-
-export interface LogControls {
+export interface LogState {
   /** What the full panel shows: the live log, or the snapshot that is held */
   readonly shown: RuntimeSnapshot;
   /** What the filters leave of it, oldest first */
@@ -33,159 +20,132 @@ export interface LogControls {
   readonly liveEvents: readonly DebugEvent[];
   /** Why a pattern in the filter is left out */
   readonly error: string | null;
-  /** Lines the log had no more room for, since it was last cleared */
-  readonly evicted: number;
-  /** Logged since the snapshot, or since a clear behind it */
-  readonly queued: number;
   readonly isPaused: boolean;
-  readonly tags: DiscoveredTags;
-  readonly scroll: ScrollFollowing;
+  readonly scroll: ScrollFollowing<RuntimeSnapshot>;
   readonly scrollerRef: RefObject<HTMLDivElement | null>;
-  readonly progression: CopyProgression;
   /** The next press on Clear drops the snapshot too */
   readonly confirming: boolean;
   /** Any filter is set */
   readonly isFiltered: boolean;
-  pause(): void;
   /** Lets go of every snapshot and follows the log */
   resume(): void;
   clear(): void;
-  clearAll(): void;
   clearFilters(): void;
-  copyNext(): void;
-  copyAll(): void;
-  /** Whether the browser let it */
-  copyEvent(event: DebugEvent): Promise<boolean>;
-  captureHealth(): void;
 }
 
-const logs = (count: number): string => `${count} ${count === 1 ? "log" : "logs"}`;
+export const LogContext = createContext<LogState | null>(null);
 
-/** `12`, or `3 of 12` where a filter leaves some out */
-export const countLabel = (shown: number, total: number): string => (shown === total ? String(total) : `${shown} of ${total}`);
+export function useLogState(): LogState {
+  const log = useContext(LogContext);
+  if (!log) throw new Error("Outside the debugsy panel");
+  return log;
+}
 
-/** The core counts evictions over the page's whole life; what a clear took is no loss to tell of */
-const evictedIn = ({ evictedCount, oldestSeq, clearedBeforeSeq }: RuntimeSnapshot): number =>
-  clearedBeforeSeq > 0 ? Math.min(evictedCount, Math.max(0, oldestSeq - clearedBeforeSeq)) : evictedCount;
-
-export function useLog(): LogControls {
+/** What every plugin is given */
+export function usePluginContext(): PanelPluginContext {
   const model = useModel();
-  const { live, frozen, replay, query, regex, copyFormat, depth } = useView();
+  const { mode, edge, tab, query } = useView();
+  const { shown } = useLogState();
+  return useMemo(
+    () => ({
+      snapshot: shown, mode, edge, query,
+      activeTab: tab,
+      setTab: (id) => model.set({ tab: id }),
+      setQuery: (q) => model.set({ query: q }),
+      setMode: model.setMode,
+      openPalette: () => model.set({ palette: true }),
+      announce: (message, tone) => model.note(message, { tone: tone === "error" ? "caution" : tone }),
+    }),
+    [model, shown, mode, edge, tab, query],
+  );
+}
+
+/** Fields, quotes, patterns and what is ruled out: `level:error`, `"a b"`, `/x/`, `-noise` */
+const isAdvanced = (query: string, regex: boolean): boolean => regex || /[:"/]|(^|\s)-\S/.test(query);
+
+/**
+ * Plain words, each of them anywhere in the point, the message or the tags. It works at once. The query language of
+ * `../inspect/query`, which reads the logged data too, comes with the full view and then takes over.
+ */
+export function quickFilter(events: readonly DebugEvent[], query: string): readonly DebugEvent[] {
+  const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+  if (words.length === 0) return events;
+  return events.filter(({ kind, point, message, tags = [] }) => {
+    const text = [point, message, ...tags].join(" ").toLowerCase();
+    // Marks say what came before and after, so they stay, as in the whole language
+    return kind === "mark" || words.every((word) => text.includes(word));
+  });
+}
+
+/** With none chosen everything matches; else an event has to have all of them, or any */
+export function matchesTags({ tags: own = [] }: Pick<DebugEvent, "tags">, { active, mode }: Pick<TagState, "active" | "mode">): boolean {
+  const has = (tag: string): boolean => own.includes(tag);
+  return !active.size || (mode === "and" ? [...active].every(has) : [...active].some(has));
+}
+
+/** What the full view brings along beside its views */
+export interface FullView {
+  readonly search?: typeof queryEvents;
+}
+
+export function useLog(): LogState {
+  const model = useModel();
+  const { live, frozen, replay, query, regex, tags, loaded } = useView();
   const isPaused = frozen !== null;
   const scrollerRef = useRef<HTMLDivElement>(null);
   const scroll = useScrollFollowing({
     // A trace file holds still by itself: scrolling it takes no snapshot of the app's log
-    containerRef: scrollerRef, live, newestFirst: true, isPaused: isPaused || replay !== null, itemHeight: ROW_HEIGHT,
-    thresholdPx: SCROLL_AWAY_PX,
+    containerRef: scrollerRef, live, newestFirst: true, isPaused: isPaused || !!replay,
   });
   const { returnToFollowing } = scroll;
   const shown = replay?.trace ?? frozen ?? scroll.snapshot ?? live;
 
-  const tags = useDiscoveredTags(replay?.trace.events ?? live.events);
-  const { matchesTags, activeTags, refresh: refreshTags } = tags;
-  // Into a trace file, or back out of it: from the newest line, with the tags of what is shown now
+  // Into a trace file, or back out of it: from the newest line
   const source = useRef(replay);
   useEffect(() => {
-    if (source.current === replay) return;
+    if (source.current !== replay) returnToFollowing();
     source.current = replay;
-    returnToFollowing();
-    refreshTags();
-  }, [replay, returnToFollowing, refreshTags]);
+  }, [replay, returnToFollowing]);
+
+  const { search } = (loaded.log ?? {}) as FullView;
+  const wantsSearch = !search && isAdvanced(query, regex);
+  useEffect(() => {
+    if (wantsSearch) model.load("log").catch(() => model.note("The filter couldn't be loaded", { tone: "warn" }));
+  }, [model, wantsSearch]);
+
+  const { active, mode } = tags;
   const filter = useCallback(
-    (events: readonly DebugEvent[]) => {
-      // Marks say what came before and after, so they stay, as in the query's own filter
-      const tagged = activeTags.size > 0 ? events.filter((event) => event.kind === "mark" || matchesTags(event)) : events;
-      return filterEvents(tagged, query, regex);
+    (events: readonly DebugEvent[]): ReturnType<typeof queryEvents> => {
+      const tagged = active.size ? events.filter((event) => event.kind === "mark" || matchesTags(event, { active, mode })) : events;
+      if (search) return search(tagged, query, regex);
+      return { events: isAdvanced(query, regex) ? tagged : quickFilter(tagged, query), error: null };
     },
-    [activeTags, matchesTags, query, regex],
+    [active, mode, query, regex, search],
   );
   const { events, error } = useMemo(() => filter(shown.events), [filter, shown]);
   const liveEvents = useMemo(() => (shown === live ? events : filter(live.events).events), [filter, shown, live, events]);
 
   const resume = useCallback((): void => {
-    model.set({ frozen: null, live: api.getSnapshot() });
+    model.set({ frozen: null, live: readLog() });
     returnToFollowing();
   }, [model, returnToFollowing]);
   const onClearStorage = useCallback((): void => {
-    api.clear();
+    clearLog();
     model.refresh();
   }, [model]);
   const { handleClear, confirming } = useSmartClear({ isPaused, isFollowing: scroll.isFollowing, onClearStorage, onResume: resume });
 
-  const progression = useCopyProgression();
-  /** With `then`, only once the browser has let it */
-  const copy = async (selected: readonly DebugEvent[], then: () => void): Promise<void> => {
-    const text = eventsText(selected.map((event) => pruneEvent(event, depth)), copyFormat, Infinity);
-    if (await model.copy(text, null)) then();
-  };
-
   return {
-    shown, events, liveEvents, error, isPaused, tags, scroll, scrollerRef, progression, resume,
+    shown, events, liveEvents, error, isPaused, scroll, scrollerRef, resume,
     confirming: confirming && !replay,
-    evicted: evictedIn(shown),
-    queued: replay ? 0 : Math.max(0, live.nextSeq - Math.max(shown.nextSeq, live.clearedBeforeSeq)),
-    isFiltered: query.trim() !== "" || activeTags.size > 0,
-    pause() {
-      const now = api.getSnapshot();
-      // Scrolled away, it is that snapshot which stays
-      model.set({ frozen: scroll.snapshot ?? now, live: now });
-    },
+    isFiltered: !!query.trim() || active.size > 0,
     clear() {
       // What is on screen is a file: the app's log is not to be emptied from here
       if (replay) return model.note("Exit replay to clear the log", { tone: "warn" });
       const step = handleClear();
-      if (step === "cleared") model.note("Log cleared", { tone: "ok" });
-      else if (step === "resumed") model.note("Snapshot cleared, following the log", { tone: "ok" });
-      else model.note("Storage cleared. Press Clear again to drop the snapshot.", { tone: "warn" });
+      if (step === "kept-snapshot") model.note("Storage cleared. Press Clear again to drop the snapshot.", { tone: "warn" });
+      else model.note(step === "cleared" ? "Log cleared" : "Snapshot cleared, following the log", { tone: "ok" });
     },
-    clearAll() {
-      api.clear();
-      resume();
-      model.note("All logs cleared", { tone: "ok" });
-    },
-    clearFilters() {
-      model.set({ query: "" });
-      tags.clearTags();
-    },
-    copyNext() {
-      const selected = progression.selectLogs(events);
-      // Everything is copied: this press only starts over
-      if (selected.length === 0) return progression.reset();
-      void copy(selected, () => {
-        const isAll = selected.length === events.length;
-        progression.advance();
-        // The first press took everything there is: no second one is left
-        if (isAll && progression.state === 0) progression.advance();
-        model.note(isAll ? `Copied all ${logs(events.length)}` : `Copied the ${selected.length} newest of ${events.length}. Press again for all`, {
-          tone: "ok",
-          progress: isAll ? 100 : 50,
-        });
-      });
-    },
-    copyAll: () => void copy(events, () => model.note(`Copied all ${logs(events.length)}`, { tone: "ok", progress: 100 })),
-    copyEvent: (event) => model.copy(formatEventForCopy(event, depth), `event ${event.seq} (depth: ${depth})`),
-    captureHealth() {
-      const before = api.getSnapshot().nextSeq;
-      captureHealthSnapshot();
-      const now = api.getSnapshot();
-      if (now.nextSeq === before) {
-        return model.note(now.stopped ? "Nothing logged: logging is stopped" : "Nothing logged: system:health is off", {
-          tone: "warn",
-        });
-      }
-      // Whoever reads what Health does stays there
-      model.set({ live: now, ...(!isPaused && model.get().tab !== "help" && { tab: "stream" }) });
-      // At the newest line, where the snapshot is, and going on from there. Paused by hand, the view stays as it is.
-      if (!isPaused) returnToFollowing();
-      model.note(isPaused ? "Health snapshot logged. Resume to see it." : "Health snapshot logged", { tone: "ok" });
-    },
+    clearFilters: () => model.set({ query: "", tags: { ...model.get().tags, active: new Set() } }),
   };
-}
-
-export const LogContext = createContext<LogControls | null>(null);
-
-export function useLogControls(): LogControls {
-  const log = useContext(LogContext);
-  if (!log) throw new Error("Outside the debugsy panel");
-  return log;
 }

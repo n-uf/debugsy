@@ -9,6 +9,9 @@
  *
  * The route has the broker's `agentToken`, which is what lets it open a line there. It never tells the page: that
  * has to prove itself to the broker as over a WebSocket, by its nonce or the pairing code.
+ *
+ * It passes frames on without a look inside, so those of every version get through: `hello` with or without
+ * namespaces, `tools_changed`, answers. Two POSTs may overtake each other, which is why lists of tools are numbered.
  */
 import { type BrokerSession, readSessions } from "../broker/session";
 

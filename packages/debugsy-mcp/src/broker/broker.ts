@@ -14,9 +14,9 @@ import { createServer, type IncomingMessage, type ServerResponse } from "node:ht
 import type { AddressInfo } from "node:net";
 import type { Duplex } from "node:stream";
 import { type WebSocket, WebSocketServer } from "ws";
-import { ERRORS, failure, isRecord, isTool, MAX_BYTES, MAX_WAIT_MS, type Reply, type TabInfo } from "../protocol";
+import { ERRORS, failure, isRecord, LIST_TOOLS, MAX_BYTES, MAX_WAIT_MS, type Reply, type TabInfo } from "../protocol";
 import { type BrokerSession, sessionsDir, writeSession } from "./session";
-import { type Line, Tabs } from "./tabs";
+import { type Line, partsOf, Tabs } from "./tabs";
 
 /** Closes a line whose credential is wrong, missing or late */
 const REFUSED = 4003;
@@ -259,14 +259,25 @@ export async function startBroker(options: BrokerOptions = {}): Promise<Broker> 
   }
 
   async function call(method: string, params: unknown = {}): Promise<Reply> {
-    if (!isTool(method)) return failure(ERRORS.unknownMethod, "Unknown tool");
+    if (method !== LIST_TOOLS && !partsOf(method)) return failure(ERRORS.unknownMethod, "Unknown tool");
     if (!isRecord(params)) return failure(ERRORS.invalidParams, "The parameters must be an object");
     if (method === "debugsy_tabs") return listTabs(params);
     const { tabId, ...rest } = params;
     if (tabId !== undefined && typeof tabId !== "string") return failure(ERRORS.invalidParams, '"tabId" must be a string');
     const asked = typeof rest.timeoutMs === "number" ? rest.timeoutMs : 5000;
-    const waits = method === "debugsy_wait" ? Math.min(MAX_WAIT_MS, Math.max(0, asked)) : 0;
-    return tabs.ask(tabId, method, rest, ANSWER_MS + waits);
+    const waits = Math.min(MAX_WAIT_MS, Math.max(0, asked));
+    if (method === LIST_TOOLS) return listTools(tabId, rest.since, waits);
+    // How long one of debugsy's may take is in the question; another library says it with the tool
+    return tabs.ask(tabId, method, rest, (own) => ANSWER_MS + (own ?? (method === "debugsy_wait" ? waits : 0)));
+  }
+
+  /** With `since`, waits until there is another list than that one, so that nobody has to ask again and again */
+  async function listTools(tabId: string | undefined, since: unknown, timeoutMs: number): Promise<Reply> {
+    // Another broker's numbers mean nothing here
+    const revision = (): string => `${session.port}-${session.createdAt}-${tabs.revision}`;
+    if (since === revision()) await tabs.changed(timeoutMs);
+    const tools = tabs.tools().filter((tool) => tabId === undefined || tool.tabs.includes(tabId));
+    return { result: { revision: revision(), tools } };
   }
 
   let closing: Promise<void> | undefined;
@@ -281,6 +292,7 @@ export async function startBroker(options: BrokerOptions = {}): Promise<Broker> 
       (closing ??= new Promise((resolve) => {
         process.off("exit", forget);
         forget();
+        tabs.close();
         for (const ws of sockets.clients) ws.terminate();
         server.close(() => resolve());
         server.closeAllConnections();

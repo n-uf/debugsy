@@ -1,6 +1,6 @@
-import { startSpan } from "../core/api";
-import { currentStore } from "../core/store";
-import type { PointId } from "../core/types";
+import { startSpan } from "../kernel/api";
+import { currentStore } from "../kernel/page";
+import type { PointId } from "../kernel/types";
 
 export interface WrapFetchOptions {
   /** Default `system:network` */

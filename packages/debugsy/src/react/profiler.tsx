@@ -1,5 +1,5 @@
 import { Profiler, type ProfilerOnRenderCallback, type ReactElement, type ReactNode } from "react";
-import { emit, isEnabled } from "../core/store";
+import { emit, isEnabled } from "../kernel/store";
 import { markInternal } from "./fiber";
 import { reactStore } from "./state";
 

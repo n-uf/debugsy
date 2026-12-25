@@ -5,13 +5,13 @@
  * as renders.
  */
 import { useEffect, useRef } from "react";
-import { now } from "../core/env";
-import { snapshot } from "../core/snapshot";
-import { emit, isEnabled } from "../core/store";
-import type { ChangeVerdict, LogLevel } from "../core/types";
-import { computeChangeVerdict } from "../core/verdict";
-import { levelFor } from "./deps-control";
-import { diffDebugValues } from "./diff";
+import { computeChangeVerdict } from "../core-ext/verdict";
+import { levelFor } from "../inspect/deps-control";
+import { diffDebugValues } from "../inspect/diff";
+import { now } from "../kernel/env";
+import { snapshot } from "../kernel/snapshot";
+import { emit, isEnabled } from "../kernel/store";
+import type { ChangeVerdict, LogLevel } from "../kernel/types";
 import { noteInWindow, reactStore } from "./state";
 
 const RENDERS = "perf:renders";

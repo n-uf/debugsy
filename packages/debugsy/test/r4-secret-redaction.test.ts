@@ -1,7 +1,7 @@
 import fc from "fast-check";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createDebugsy, redactString, snapshotValue } from "../index";
-import type { DebugEvent } from "../src/core/types";
+import type { DebugEvent } from "../src/kernel/types";
 import { freshPage, NODE_ENVS, settled, withNodeEnv } from "./helpers";
 
 beforeEach(() => freshPage());

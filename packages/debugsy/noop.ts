@@ -12,7 +12,9 @@ import type {
   PointDef,
   PointHandle,
   PointId,
-} from "./src/core/types";
+  SliceDef,
+  SliceHandle,
+} from "./src/kernel/types";
 
 const nothing = (): void => {};
 const off = (): boolean => false;
@@ -100,4 +102,32 @@ export const createDebugsy: typeof import("./index").createDebugsy = () => ({
   addCollector: stop,
   attachStore: stop,
   exportTrace,
+});
+
+/** A slice still has its state, one per instance: the extension that defined it reads it */
+export const defineSlice: typeof import("./index").defineSlice = <T>(def: SliceDef<T>): SliceHandle<T> => {
+  const states = new WeakMap<object, { state: T }>();
+  return {
+    get(debugsy = dsy as DebugsyInstance) {
+      const made = states.get(debugsy) ?? { state: def.init() };
+      states.set(debugsy, made);
+      return made.state;
+    },
+    reset: (debugsy = dsy as DebugsyInstance) => void states.delete(debugsy),
+  };
+};
+export const addRedactor: typeof import("./index").addRedactor = stop;
+export const registerEventKind: typeof import("./index").registerEventKind = stop;
+export const emitCustomEvent: typeof import("./index").emitCustomEvent = nothing;
+/** A plugin isn't set up at all */
+export const usePlugin: typeof import("./index").usePlugin = stop;
+export const getKernel: typeof import("./index").getKernel = () => ({
+  schemaVersion: 2,
+  dsy,
+  defineModule,
+  defineSlice,
+  addRedactor,
+  registerEventKind,
+  emitCustomEvent,
+  use: stop,
 });

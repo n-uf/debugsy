@@ -1,31 +1,19 @@
 "use client";
 
 /** `@n-uf/debugsy/react`: hooks, profiler, error capture and Fiber inspection for React 19. No UI, no CSS. */
-export {
-  configureDeps,
-  type DepsConfig,
-  type DepsControlState,
-  type DepsFilter,
-  type DepsLevel,
-  type DepsPhase,
-  type DepsThresholds,
-  type DepsValueType,
-  getDepsControl,
-  resetDepsControl,
-  subscribeDepsControl,
-} from "./src/react/deps-control";
-export {
-  analyzeChangeDelta,
-  type ChangeDelta,
-  diffDebugValues,
-  type DiffEntry,
-  type DiffOptions,
-  type DiffResult,
-} from "./src/react/diff";
+export type {
+  DepsConfig,
+  DepsControlState,
+  DepsFilter,
+  DepsLevel,
+  DepsPhase,
+  DepsThresholds,
+  DepsValueType,
+} from "./src/inspect/deps-control";
+export type { ChangeDelta, DiffEntry, DiffOptions, DiffResult } from "./src/inspect/diff";
+export type { Fanout } from "./src/inspect/fanout";
 export { type EffectTrackerOptions, useEffectTracker } from "./src/react/effect-tracker";
 export { captureBoundaryError, createReactErrorHandlers, type ReactErrorHandlers } from "./src/react/errors";
-export { explainRender } from "./src/react/explain";
-export { type Fanout, fanoutsIn } from "./src/react/fanout";
 export {
   discoverReactRoots,
   type FiberInspection,
@@ -43,5 +31,17 @@ export {
   useWhyRendered,
   type WhyRenderedOptions,
 } from "./src/react/hooks";
+export {
+  analyzeChangeDelta,
+  configureDeps,
+  diffDebugValues,
+  explainRender,
+  FANOUT_MIN_COMPONENTS,
+  FANOUT_WINDOW_MS,
+  fanoutsIn,
+  getDepsControl,
+  resetDepsControl,
+  subscribeDepsControl,
+} from "./src/react/inspect-in-dev";
 export { DebugsyProfiler, type DebugsyProfilerProps } from "./src/react/profiler";
 export { captureReactWarnings } from "./src/react/warnings";

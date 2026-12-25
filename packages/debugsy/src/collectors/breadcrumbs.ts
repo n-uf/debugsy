@@ -1,6 +1,6 @@
-import { cleanText, hidesValues } from "../core/snapshot";
-import { currentStore } from "../core/store";
-import type { Breadcrumb } from "../core/types";
+import { currentStore } from "../kernel/page";
+import { cleanText, hidesValues } from "../kernel/snapshot";
+import type { Breadcrumb } from "../kernel/types";
 
 const MAX_BREADCRUMBS = 50;
 
