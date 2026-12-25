@@ -30,8 +30,8 @@ interface ResolveArgs {
 }
 interface Esbuild {
   build(options: object): Promise<{
-    outputFiles: { text: string; contents: Uint8Array }[];
-    metafile: { outputs: Record<string, { inputs: Record<string, { bytesInOutput: number }> }> };
+    outputFiles: { path: string; text: string; contents: Uint8Array }[];
+    metafile: { outputs: Record<string, { entryPoint?: string; inputs: Record<string, { bytesInOutput: number }> }> };
   }>;
 }
 interface Vite {
@@ -71,10 +71,12 @@ async function bundle(contents: string, options: BuildOptions = {}, env = "produ
     absWorkingDir: packageDir,
     ...options,
   });
-  const [output] = Object.values(metafile.outputs);
+  // The app's own file; with splitting there are chunks as well, in any order
+  const [name, output] = Object.entries(metafile.outputs).find(([, { entryPoint }]) => entryPoint === "<stdin>")!;
+  const file = outputFiles.find(({ path }) => path.endsWith(name))!;
   return {
-    text: outputFiles[0]!.text,
-    gzip: gzipSync(outputFiles[0]!.contents, { level: 9 }).length,
+    text: file.text,
+    gzip: gzipSync(file.contents, { level: 9 }).length,
     files: Object.entries(output!.inputs)
       .filter(([path, { bytesInOutput }]) => !/^(\.\.|<)/.test(path) && bytesInOutput > 0)
       .map(([path]) => path),

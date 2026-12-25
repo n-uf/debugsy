@@ -4,22 +4,28 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { act, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { configureDebugsy, defineModule, dsy, snapshotValue } from "../index";
 import * as noop from "../noop-panel";
 import * as entry from "../panel";
 import { DebugsyPanel, type DebugsyPanelMode, type DebugsyPanelProps } from "../panel-live";
 import { configureDeps, getDepsControl, isHighlightOn } from "../react";
-import type { ChangeRecord, DebugEvent, DebugsyStore } from "../src/core/types";
-import { currentStore, emit } from "../src/core/store";
-import { renderGroups } from "../src/panel/groups";
-import { pointGroups } from "../src/panel/module-nav";
+import { groupEvents } from "../src/inspect/groups";
+import { currentStore } from "../src/kernel/page";
+import { emit } from "../src/kernel/store";
+import type { ChangeRecord, DebugEvent, DebugsyStore } from "../src/kernel/types";
+import { BUILT_INS } from "../src/panel/built-ins";
+import { pointGroups } from "../src/panel/points";
 import { freeTextOf, levelTermOf, withLevelTerm } from "../src/panel/query-terms";
-import { anchoredScroll, indexOfSeq, layoutRows, nearestIndex } from "../src/panel/row-layout";
-import { PANEL_CSS } from "../src/panel/styles";
-import { contrastRatio, THEMES } from "../src/panel/themes";
+import { fetchPlugin, loadedPlugin } from "../src/panel/registry";
 import { FILTERED_TAG } from "../src/react/state";
+import { HOST_CSS, UI_CSS } from "../src/ui-dom";
 import { freshPage, STORE_KEY } from "./helpers";
+
+// The panel's parts are here already: how they come is R22's to test
+beforeAll(async () => void (await Promise.all(BUILT_INS.map(fetchPlugin))));
+/** What the panel adds to the kit's stylesheet, all its parts together */
+const panelCss = (): string => BUILT_INS.map((plugin) => loadedPlugin(plugin)!.css ?? "").join("");
 
 const store = (): DebugsyStore => (globalThis as unknown as Record<symbol, DebugsyStore>)[STORE_KEY]!;
 const host = (): HTMLElement => document.querySelector<HTMLElement>("debugsy-host")!;
@@ -40,7 +46,7 @@ const word = (name: string | RegExp, where = ".dbg-chassis"): HTMLButtonElement 
 const messages = (): string[] => all(".dbg-log-msg").map((el) => el.getAttribute("title") ?? "");
 const banners = (): string => text(".dbg-log-banners");
 const stat = (label: string): { value: string; tone?: string } => {
-  const value = all(".dbg-stat-label").find((el) => el.textContent === label)!.nextElementSibling as HTMLElement;
+  const value = all(".dbg-drawer dt").find((el) => el.textContent === label)!.nextElementSibling!.querySelector<HTMLElement>(".dbg-stat-value")!;
   return { value: value.textContent!, tone: value.dataset.tone };
 };
 
@@ -178,7 +184,7 @@ describe("R15: three modes", () => {
   it("changes its height by the edge's keys and the presets, and tells of its theme", async () => {
     const themes: string[] = [];
     await show({ defaultMode: "full", defaultHeight: 300, onThemeChange: (theme) => themes.push(theme) });
-    const height = (): string => find(".dbg-body")!.style.height;
+    const height = (): string => find(".dbg-chassis")!.style.getPropertyValue("--size");
     expect(height()).toBe("300px");
     await press({ key: "ArrowUp" }, find(".dbg-edge")!);
     await press({ key: "ArrowDown", shiftKey: true }, find(".dbg-edge")!);
@@ -187,7 +193,7 @@ describe("R15: three modes", () => {
     await click(word("400"));
     expect([height(), stat("Height").value]).toEqual(["400px", "400px"]);
     await click(word("paper"));
-    expect([find(".dbg-chassis")!.dataset.theme, ...themes]).toEqual(["paper", "paper"]);
+    expect([host().dataset.theme, ...themes]).toEqual(["paper", "paper"]);
   });
 
   it("closes by a press on the page only where that is asked for", async () => {
@@ -210,7 +216,9 @@ describe("R15: three modes", () => {
   });
 
   it("is one panel under every entry", () => {
-    for (const module of [entry, noop]) expect(Object.keys(module).sort()).toEqual(["DebugsyPanel", "mountDebugsyPanel"]);
+    for (const module of [entry, noop]) {
+      expect(Object.keys(module).sort()).toEqual(["DebugsyPanel", "lazyPanelPlugin", "mountDebugsyPanel", "registerPanelPlugin"]);
+    }
   });
 });
 
@@ -301,25 +309,15 @@ describe("R15: the newest line is at the top", () => {
     expect(shadow().innerHTML).not.toMatch(/\p{Extended_Pictographic}/u);
   });
 
-  it("finds rows the same way in either order", () => {
-    const seqs = [2, 3, 5, 8, 9];
-    const up = layoutRows(seqs.map((seq) => ({ seq })), new Map());
-    const down = layoutRows([...seqs].reverse().map((seq) => ({ seq })), new Map());
-    for (let seq = 0; seq < 12; seq++) {
-      expect(down.seqs[nearestIndex(down, seq)], `nearest to ${seq}`).toBe(up.seqs[nearestIndex(up, seq)]);
-      expect(down.seqs[indexOfSeq(down, seq)]).toBe(up.seqs[indexOfSeq(up, seq)]);
-    }
-  });
-
-  it("keeps a row in place as newer ones come above it and older ones are evicted", () => {
-    const rows = (from: number, to: number): { seq: number }[] => Array.from({ length: from - to + 1 }, (_, i) => ({ seq: from - i }));
-    const before = layoutRows(rows(100, 1), new Map());
-    // Seven more on top
-    expect(anchoredScroll(before, layoutRows(rows(107, 8), new Map()), 240)).toBe(240 + 7 * 24);
-    // All that was in sight and below is gone: the row above keeps its distance
-    const top = 90 * 24;
-    const after = layoutRows(rows(120, 21), new Map());
-    expect(anchoredScroll(before, after, top) - after.tops[indexOfSeq(after, 21)]!).toBe(top - before.tops[indexOfSeq(before, 21)]!);
+  it("keeps a row in place as newer ones come above it and older ones are evicted", async () => {
+    configureDebugsy({ maxEvents: 60, persistKey: false });
+    await logMany(60);
+    await show({ defaultMode: "full" });
+    // Within three rows of the newest the log goes on, and the row at the top edge stays there
+    await scroll(48);
+    await logMany(7, "newer");
+    expect(scroller().scrollTop).toBe(48 + 7 * 24);
+    expect(messages()).not.toContain("line 7");
   });
 });
 
@@ -338,7 +336,7 @@ describe("R15: the log held still", () => {
     await log("late 2", undefined, "error");
     expect(banners()).toContain("Viewing snapshot at 21 logs (+2 new) · Click to return to live stream");
     expect(messages()).not.toContain("late 1");
-    expect(word("Latest").disabled, "the banner is the way back").toBe(true);
+    expect(() => word("Latest"), "the banner is the way back").toThrow();
 
     // A filter works on the snapshot, and doesn't let go of it
     await type("live");
@@ -412,23 +410,24 @@ describe("R15: the log held still", () => {
   it("offers Latest only once there is somewhere to go back to", async () => {
     // An opened row grows, which happy-dom doesn't work out
     vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
-      return { height: this.dataset.seq ? (this.getAttribute("aria-expanded") === "true" ? 200 : 24) : 0, width: 0, top: 0, left: 0 } as DOMRect;
+      return { height: this.dataset.index ? (this.getAttribute("aria-expanded") === "true" ? 200 : 24) : 0, width: 0, top: 0, left: 0 } as DOMRect;
     });
     await logMany(5);
     await show({ defaultMode: "full" });
-    const latest = (): unknown[] => [word("Latest").disabled, word("Latest").classList.contains("dbg-shown")];
-    await click(find(".dbg-row-head")!);
-    expect([scroller().scrollTop, latest()]).toEqual([0, [true, false]]);
+    // Disabled it doesn't show either
+    const isOffered = (): boolean => !word("Latest").disabled;
+    await click(find("[data-row-head]")!);
+    expect([scroller().scrollTop, isOffered()]).toEqual([0, false]);
     await log("newer");
-    expect([scroller().scrollTop, latest(), banners()]).toEqual([24, [false, true], ""]);
+    expect([scroller().scrollTop, isOffered(), banners()]).toEqual([24, true, ""]);
     await click(word("Latest"));
-    expect([scroller().scrollTop, latest()]).toEqual([0, [true, false]]);
+    expect([scroller().scrollTop, isOffered()]).toEqual([0, false]);
   });
 
   it("stops following for whoever opens a row, once the log has grown past them", async () => {
     await logMany(5);
     await show({ defaultMode: "full" });
-    await click(find(".dbg-row-head")!);
+    await click(find("[data-row-head]")!);
     expect(find(".dbg-log-expand")).not.toBeNull();
     for (let i = 0; i < 4; i++) await log(`more ${i}`);
     expect(banners()).toContain("Viewing snapshot");
@@ -583,7 +582,7 @@ describe("R15: tags", () => {
   it("are chosen under Filters or on a row, and all or any of them have to match", async () => {
     await show({ defaultMode: "full" });
     await click(word("Filters"));
-    const tags = (): string[] => texts(".dbg-tags .dbg-log-tag");
+    const tags = (): string[] => texts(".dbg-tags .dbg-tag");
     expect(tags()).toEqual(["net", "slow"]);
     await click(word("net", ".dbg-tags"));
     expect(messages()).toEqual(["both", "one"]);
@@ -678,7 +677,7 @@ describe("R15: copying", () => {
   it("copies a row that is held down, or by its key, without opening it", async () => {
     await log("held", ["net"], "warn", { deep: { er: 1 } });
     await show({ defaultMode: "full" });
-    const head = find(".dbg-row-head")!;
+    const head = find("[data-row-head]")!;
     const init = { bubbles: true, composed: true, isPrimary: true, button: 0, clientX: 5, clientY: 5 };
     await act(async () => void head.dispatchEvent(new PointerEvent("pointerdown", init)));
     await wait(560);
@@ -703,7 +702,7 @@ describe("R15: copying", () => {
     // Only now does the app say that this one is a secret
     configureDebugsy({ redactKeys: ["badge"] });
     await show({ defaultMode: "full" });
-    await click(find(".dbg-row-head")!);
+    await click(find("[data-row-head]")!);
     const copyNode = (name: string): Promise<void> => click(word(`Copy ${name} as JSON`));
     const open = (name: string): Promise<void> => click(all(".dbg-node-toggle").find((el) => el.querySelector(".dbg-name")?.textContent === name)!);
     await copyNode("user");
@@ -757,14 +756,14 @@ describe("R15: dependencies, health and highlight", () => {
     await logMany(10);
     await show({ defaultMode: "full" });
     await scroll(300);
-    await click(word("Health"));
+    await click(word("Health", ".dbg-rail"));
     expect(messages()[0]).toMatch(/^Health snapshot · 10 events, 0 errors, 0 renders, \d+ points/);
     expect([banners(), scroller().scrollTop]).toEqual(["", 0]);
     for (let i = 0; i < 5; i++) await log(`busy ${i}`);
     expect([messages()[0], banners()]).toEqual(["busy 4", ""]);
 
     await click(word("Pause", ".dbg-rail"));
-    await click(word("Health"));
+    await click(word("Health", ".dbg-rail"));
     expect(messages()[0]).toBe("busy 4");
     expect(text(".dbg-readout-msg")).toContain("Resume to see it");
   });
@@ -780,8 +779,8 @@ describe("R15: dependencies, health and highlight", () => {
     const onClick = vi.fn();
     const action = { id: "rq", label: "Query", title: "Toggle the query devtools", active: false, tone: "led" as const, onClick };
     await show({ defaultMode: "tray", extraActions: [action] });
-    const before = texts(".dbg-readout-actions button");
-    const query = word("Query", ".dbg-readout-actions");
+    const before = texts(".dbg-tray > .dbg-actions button");
+    const query = word("Query", ".dbg-tray > .dbg-actions");
     expect([query.getAttribute("aria-pressed"), query.dataset.tone]).toEqual(["false", "led"]);
     await act(async () => void query.dispatchEvent(new MouseEvent("mouseover", { bubbles: true, composed: true })));
     expect(text(".dbg-readout-msg")).toBe("Toggle the query devtools");
@@ -790,7 +789,7 @@ describe("R15: dependencies, health and highlight", () => {
     await show({ defaultMode: "tray", extraActions: [{ ...action, active: true }] });
     expect(word("Query").getAttribute("aria-pressed")).toBe("true");
     await show({ defaultMode: "tray" });
-    expect(before).toEqual(["Query", ...texts(".dbg-readout-actions button")]);
+    expect(before).toEqual(["Query", ...texts(".dbg-tray > .dbg-actions button")]);
   });
 
   it("groups points by module, those only logged to as well", async () => {
@@ -875,7 +874,7 @@ describe("R15: what changed, and whether it matters", () => {
     dsy.enable("perf:renders");
     rendered(equal);
     rendered(equal, [FILTERED_TAG]);
-    expect(renderGroups(dsy.getSnapshot().events)).toMatchObject([{ component: "Card", commits: 2, avoidable: 1 }]);
+    expect(groupEvents(dsy.getSnapshot().events).renders).toMatchObject([{ component: "Card", commits: 2, avoidable: 1 }]);
   });
 });
 
@@ -885,7 +884,7 @@ describe("R15: opening rows", () => {
   const headOf = (name: string): HTMLElement => heads().find((head) => head.querySelector(".dbg-group-name")!.textContent === name)!;
   /** What a line says, part by part */
   const parts = (name: string): string[] => [...headOf(name).children].slice(1).map((el) => el.textContent!);
-  const detailsOf = (name: string): Element => headOf(name).closest(".dbg-group")!.querySelector(".dbg-details")!;
+  const detailsOf = (name: string): Element => headOf(name).closest("li")!.querySelector(".dbg-details")!;
   const paragraphs = (name: string): string[] => [...detailsOf(name).querySelectorAll(":scope > p")].map((el) => el.textContent!);
   const view = (name: string): Promise<void> => click(word(name, ".dbg-views"));
   const allWord = (): HTMLButtonElement => find(".dbg-view-all button") as HTMLButtonElement;
@@ -930,7 +929,7 @@ describe("R15: opening rows", () => {
       expect(rows, name).toBe(name === "Stream" ? 4 : 2);
       expect(states(), "another view's rows are not this one's").toEqual(Array(rows).fill("false"));
       // One open row is not all of them
-      await click(all(name === "Stream" ? ".dbg-row-head" : ".dbg-group-head")[0]!);
+      await click(all(name === "Stream" ? "[data-row-head]" : ".dbg-group-head")[0]!);
       expect(allWord().textContent).toBe("Expand all");
       await click(allWord());
       expect([states(), allWord().textContent]).toEqual([Array(rows).fill("true"), "Collapse all"]);
@@ -980,7 +979,7 @@ describe("R15: opening rows", () => {
     await view("Renders");
     expect(parts("Plain")).toEqual(["Plain", "1 commit"]);
     expect(parts("Busy")).toEqual(["Busy", "3 commits", "1 avoidable", "1 slow", "1 alert", "20 ms worst"]);
-    expect([...headOf("Busy").querySelectorAll<HTMLElement>(".dbg-count")].map((el) => el.dataset.tone)).toEqual([undefined, "warn", "error", "warn", undefined]);
+    expect([...headOf("Busy").querySelectorAll<HTMLElement>(".dbg-count")].map((el) => el.dataset.tone)).toEqual([undefined, "warn", "err", "warn", undefined]);
     expect(parts("Once")).toEqual(["Once", "1 commit", "4 ms"]);
 
     await click(allWord());
@@ -1031,47 +1030,30 @@ describe("R15: opening rows", () => {
 });
 
 describe("R15: the look", () => {
-  const mix = (over: string, under: string, share: number): string => {
-    const channels = (hex: string): number[] => [1, 3, 5].map((at) => Number.parseInt(hex.slice(at, at + 2), 16));
-    const below = channels(under);
-    return `#${channels(over).map((c, i) => Math.round(c * share + below[i]! * (1 - share)).toString(16).padStart(2, "0")).join("")}`;
-  };
-  const HOVER = { dark: ["#ffffff", 0.06], light: ["#000000", 0.055], surface: ["#000000", 0.05], paper: ["#3c2814", 0.06], contrast: ["#000000", 0.08] } as const;
-
-  it.each(Object.entries(THEMES))("%s keeps 4.5:1 on a row tinted by its level, with the pointer over it", (name, theme) => {
-    const [wash, share] = HOVER[name as keyof typeof HOVER];
-    const low: string[] = [];
-    for (const [tint, amount] of [["error", 0.1], ["warn", 0.08], ["success", 0.08], ["accent", 0.1]] as const) {
-      const surface = mix(wash, mix(theme[tint], theme.canvas, amount), share);
-      // The accent's tint is a notice's or a mark's, which have no text in the other colours
-      const inks = tint === "accent" ? (["text", "accent"] as const) : (["text", "muted", "accent", tint] as const);
-      for (const ink of inks) if (contrastRatio(theme[ink], surface) < 4.5) low.push(`${ink} on ${tint}`);
-    }
-    expect(low).toEqual([]);
-  });
-
-  it("gives a tag a ground of its own, so that no row's tint takes from its 4.5:1", () => {
-    const ground = (selector: string): string | undefined => {
-      const at = PANEL_CSS.indexOf(`${selector}{`);
-      return /[;{]background:([^;}]+)/.exec(PANEL_CSS.slice(at, PANEL_CSS.indexOf("}", at)))?.[1];
-    };
-    expect(ground(".dbg-log-tag,.dbg-chip,.dbg-badge")).toBe("var(--c-canvas)");
-    expect(ground('.dbg-log-tag[aria-pressed="true"]')).toBe("color-mix(in srgb,var(--c-accent) 10%,var(--c-canvas))");
-    for (const [name, { muted, accent, warn, canvas }] of Object.entries(THEMES)) {
-      // `warn` is a badge's; the accent is also a tag's under the pointer
-      for (const ink of [muted, accent, warn]) expect(contrastRatio(ink, canvas), `${name} ${ink}`).toBeGreaterThanOrEqual(4.5);
-      expect(contrastRatio(accent, mix(accent, canvas, 0.1)), `${name} pressed`).toBeGreaterThanOrEqual(4.5);
-    }
+  // The colours are the kit's: R19 has their contrast in every theme, and R8 that the panel writes in no others
+  it("tints a row by the kit's own rule, and gives a tag a ground of its own", async () => {
+    await log("broken", ["net"], "error");
+    await log("slow", undefined, "warn");
+    await log("plain");
+    dsy.mark("here");
+    await show({ defaultMode: "full" });
+    expect(all(".dbg-row").map((row) => row.dataset.tone)).toEqual(["led", undefined, "warn", "err"]);
+    expect(panelCss()).toMatch(/\.dbg-tag\{[^}]*;background:var\(--ui-canvas\)/);
   });
 
   it("moves as designed, brings nothing from elsewhere, and stands still where asked", () => {
-    for (const name of ["rise", "sink", "drop", "fade", "tray-in", "signal", "unfold"]) expect(PANEL_CSS).toContain(`@keyframes dbg-k-${name}{`);
-    expect(PANEL_CSS).toMatch(/\.dbg-chassis\[data-resizing="true"\] \.dbg-body\{transition:none\}/);
-    expect(PANEL_CSS).not.toMatch(/@import|url\(|undefined|NaN/);
-    // Every animation there is has its keyframes
-    const used = [...PANEL_CSS.matchAll(/animation(?:-name)?:(dbg-k-[a-z-]+)/g)].map(([, name]) => name!);
-    expect(used.filter((name) => !PANEL_CSS.includes(`@keyframes ${name}{`))).toEqual([]);
-    expect(PANEL_CSS.trimEnd().endsWith("transition:none!important}}")).toBe(true);
+    const css = UI_CSS + panelCss();
+    expect(css).not.toMatch(/@import|url\(|undefined|NaN/);
+    // Every animation there is has its keyframes, and every one of the panel's is used
+    const used = new Set([...css.matchAll(/animation:(dbg-[a-z-]+)/g)].map(([, name]) => name!));
+    const made = [...panelCss().matchAll(/@keyframes (dbg-[a-z-]+)\{/g)].map(([, name]) => name!);
+    expect([...used].filter((name) => !css.includes(`@keyframes ${name}{`))).toEqual([]);
+    expect(made.filter((name) => !used.has(name))).toEqual([]);
+    // In every sheet, and by `!important` whatever comes after
+    expect(HOST_CSS).toContain("@media(prefers-reduced-motion:reduce){*,::before,::after{animation:none!important;transition:none!important}}");
+    for (const { id, css: own = "" } of BUILT_INS.map((plugin) => ({ id: plugin.id, css: loadedPlugin(plugin)!.css }))) {
+      expect([own.split("{").length, own.includes("\n")], id).toEqual([own.split("}").length, false]);
+    }
   });
 
   const root = join(import.meta.dirname, "..");

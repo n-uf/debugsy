@@ -18,9 +18,6 @@ import * as inspect from "../inspect";
 import * as noop from "../noop-inspect";
 import * as noopReact from "../noop-react";
 import * as react from "../react";
-import { filterEvents, parseQuery as panelParse } from "../src/panel/query";
-import { errorGroups, renderGroups } from "../src/panel/groups";
-import { pruneDebugValue as panelPrune } from "../src/panel-ux/depth-prune";
 import { recordError, recordProblem } from "../src/react/errors";
 import { clear, createStore, emit, type EventInput, runtimeSnapshot, stop } from "../src/kernel/store";
 import type { DebugEvent, DebugsyStore, RuntimeSnapshot } from "../src/kernel/types";
@@ -642,13 +639,16 @@ describe("R20: queries, groups, pruning and health", () => {
   );
   const query = fc.array(piece, { maxLength: 6 }).map((pieces) => pieces.join(" "));
 
-  it("answer any query, the way the panel does", () => {
+  it("answer any query, with lines of the log in their order", () => {
     fc.assert(
       fc.property(anyLog, query, fc.boolean(), ({ events }, text, regex) => {
         const found = queryEvents(events, text, regex);
-        const theirs = filterEvents(events, text, regex);
-        expect(found.events.map(({ seq }) => seq)).toEqual(theirs.events.map(({ seq }) => seq));
-        expect(found.error).toBe(theirs.error);
+        const { test, error } = parseQuery(text, regex);
+        // Marks stay, unless a kind is asked for
+        const keepsMarks = !/(?:^|\s)-?kind:/.test(text);
+        const wanted = text.trim() ? events.filter((event) => (keepsMarks && event.kind === "mark") || test(event)) : events;
+        expect(found.events.map(({ seq }) => seq)).toEqual(wanted.map(({ seq }) => seq));
+        expect(found.error).toBe(text.trim() ? error : null);
         expect(typeof parseQuery(text, regex).test({ ...events[0], point: "a:b", message: "", kind: "log" } as DebugEvent)).toBe("boolean");
       }),
       { numRuns: 300 },
@@ -663,21 +663,20 @@ describe("R20: queries, groups, pruning and health", () => {
       "a{1,100}a{1,100}a{1,100}a{1,100}a{1,100}b", `${"a?".repeat(35)}${"a".repeat(35)}`, "a?".repeat(9), "(a|a)".repeat(9), "(?:a|a|a|a)".repeat(5), "a".repeat(257),
     ];
     const started = performance.now();
-    for (const source of slow) {
-      for (const ask of [queryEvents, filterEvents]) expect(ask(events, `/${source}/`, false), source).toMatchObject({ error: expect.stringContaining("too slow") });
-    }
+    for (const source of slow) expect(queryEvents(events, `/${source}/`, false), source).toMatchObject({ error: expect.stringContaining("too slow") });
     expect(performance.now() - started).toBeLessThan(500);
     for (const source of ["a?".repeat(8), "(?:error|warn|fatal|info|debug|trace|log|mark|span)", "a|b|c|d|e|f|g|h|i|j", "\\d{4}-\\d{2}-\\d{2}", "a{1,3}b{1,3}c*", "https?://", "a".repeat(256)]) {
-      for (const parse of [parseQuery, panelParse]) expect(parse(`/${source}/`).error, source).toBeNull();
+      expect(parseQuery(`/${source}/`).error, source).toBeNull();
     }
   });
 
-  it("group like the panel does, and sum up the log", () => {
+  it("group each component and each problem once, and sum up the log", () => {
     fc.assert(
       fc.property(anyLog, ({ events }) => {
         const { renders, errors } = inspect.groupEvents(events);
-        expect(renders).toEqual(renderGroups(events));
-        expect(errors).toEqual(errorGroups(events));
+        const components = events.flatMap((event) => (event.kind === "render" ? [event.component] : []));
+        expect(renders.map(({ component }) => component).sort()).toEqual([...new Set(components)].sort());
+        expect(new Set(errors.map(({ key }) => key)).size).toBe(errors.length);
         expect(inspect.dedupErrors(events)).toEqual(errors);
         const overview = inspect.summarizeOverview(events, { shown: events.slice(1), maxGroups: 1, maxEvents: 5 });
         expect(overview).toEqual({
@@ -690,11 +689,12 @@ describe("R20: queries, groups, pruning and health", () => {
     );
   });
 
-  it("prune like the panel does", () => {
+  it("prune any value to one that is JSON still, and no deeper the second time", () => {
     fc.assert(
       fc.property(hostileValue, fc.constantFrom<inspect.DepthSetting>("str", "1", "3", "5", "10", "all"), (make, depth) => {
-        const value = snapshotValue(make());
-        expect(inspect.pruneDebugValue(value, depth)).toEqual(panelPrune(value, depth));
+        const pruned = inspect.pruneDebugValue(snapshotValue(make()), depth);
+        expect(JSON.parse(JSON.stringify(pruned))).toEqual(pruned);
+        if (depth !== "str") expect(inspect.pruneDebugValue(pruned, depth)).toEqual(pruned);
       }),
       { numRuns: 200 },
     );

@@ -1,12 +1,20 @@
 /** Docking to each edge of the window: the geometry's hooks, the rail, resizing, the page's room and the panes. */
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { configureDebugsy, defineModule, dsy } from "../index";
 import { DebugsyPanel, type DebugsyPanelEdge, type DebugsyPanelProps } from "../panel-live";
-import { RAIL_PX } from "../src/panel/styles/window";
-import { PANEL_CSS } from "../src/panel/styles";
+import { BUILT_INS } from "../src/panel/built-ins";
+import { fetchPlugin } from "../src/panel/registry";
+import { UI_CSS } from "../src/ui-dom";
 import { freshPage } from "./helpers";
+
+// The panel's parts are here already: how they come is R22's to test
+beforeAll(async () => void (await Promise.all(BUILT_INS.map(fetchPlugin))));
+
+/** What the kit takes a rail and a tray of one row for, before it can measure them */
+const RAIL_PX = 112;
+const TRAY_PX = 60;
 
 const host = (): HTMLElement => document.querySelector<HTMLElement>("debugsy-host")!;
 const shadow = (): ShadowRoot => host().shadowRoot!;
@@ -25,11 +33,12 @@ const room = (): { h: string; w: string } => ({
   h: document.documentElement.style.getPropertyValue("--debugsy-panel-h"),
   w: document.documentElement.style.getPropertyValue("--debugsy-panel-w"),
 });
+/** The log's, along the axis it is sized on */
 const size = (): { height: string; width: string } => {
-  const { height, width } = find(".dbg-body")!.style;
-  return { height, width };
+  const px = chassis().style.getPropertyValue("--size");
+  return chassis().dataset.axis === "x" ? { height: "", width: px } : { height: px, width: "" };
 };
-const stat = (label: string): string => all(".dbg-stat-label").find((el) => el.textContent === label)!.nextElementSibling!.textContent!;
+const stat = (label: string): string => all(".dbg-drawer dt").find((el) => el.textContent === label)!.nextElementSibling!.textContent!;
 
 const wait = (ms: number): Promise<void> => act(async () => void (await new Promise((done) => setTimeout(done, ms))));
 /** A frame, and the zero-length exit animations of reduced motion */
@@ -76,6 +85,13 @@ const windowSize = (width: number, height: number): void => {
 beforeEach(() => {
   freshPage();
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  // happy-dom lays nothing out: the log is as large as it is told to be
+  for (const [measure, axis] of [["offsetHeight", "y"], ["offsetWidth", "x"]] as const) {
+    vi.spyOn(HTMLElement.prototype, measure, "get").mockImplementation(function (this: HTMLElement) {
+      const shell = this.className === "dbg-extended" ? this.closest<HTMLElement>(".dbg-shell") : null;
+      return shell?.dataset.axis === axis ? Number.parseFloat(shell.style.getPropertyValue("--size")) + 9 : 0;
+    });
+  }
   const matchMedia = window.matchMedia.bind(window);
   vi.spyOn(window, "matchMedia").mockImplementation((query) =>
     query.includes("reduced-motion")
@@ -108,7 +124,7 @@ describe.each(EDGES)("R16: docked to the %s edge", (edge) => {
     windowSize(1280, 800);
     await show({ defaultMode: "full", defaultEdge: edge });
     expect([dock(), chassis().dataset.dock, chassis().dataset.edge]).toEqual([edge, edge, edge]);
-    expect(chassis().dataset.vertical).toBe(vertical ? "true" : undefined);
+    expect(chassis().dataset.axis).toBe(vertical ? "x" : "y");
     const full = room();
     expect([full.h !== "", full.w !== ""]).toEqual([!vertical, vertical]);
     await click(word("Compact"));
@@ -133,7 +149,7 @@ describe.each(EDGES)("R16: docked to the %s edge", (edge) => {
     expect(stat(axis)).toBe(vertical ? "440px" : "400px");
     await click(word("Max", ".dbg-drawer"));
     // The window less the resize edge, and the tray as it is taken before it can be measured
-    const max = vertical ? 1280 - 9 - RAIL_PX : 800 - 9 - 61;
+    const max = vertical ? 1280 - 9 - RAIL_PX : 800 - 9 - TRAY_PX;
     expect([stat(axis), word("Max", ".dbg-drawer").getAttribute("aria-pressed")]).toEqual([`${max}px`, "true"]);
     expect(find(".dbg-edge")!.getAttribute("aria-valuemax")).toBe(String(max));
     await click(word(vertical ? "360" : "200", ".dbg-drawer"));
@@ -165,18 +181,20 @@ describe.each(EDGES)("R16: docked to the %s edge", (edge) => {
   });
 
   it("opens a module's points and the dependency settings", async () => {
+    windowSize(1280, 800);
     await show({ defaultMode: "full", defaultEdge: edge });
-    await press({ key: "ArrowUp" }, word(/^Auth, /, ".dbg-nav"));
+    const chip = word(/^Auth, /, ".dbg-nav");
+    vi.spyOn(chip, "getBoundingClientRect").mockReturnValue(new DOMRect(edge === "right" ? 1174 : 6, 300, 100, 22));
+    await press({ key: "ArrowUp" }, chip);
     // A rail has no room for a capsule, so its points open beside it
     expect([find(".dbg-popover") !== null, find('.dbg-nav [aria-label="Auth points"]') !== null]).toEqual([vertical, !vertical]);
     if (vertical) {
-      expect(find(".dbg-popover")!.parentElement!.className).toBe("dbg-control");
-      expect(find(".dbg-popover")!.style.top).not.toBe("");
-      expect(find(".dbg-popover")!.style.left).toBe("");
-      expect(find(".dbg-popover")!.style.bottom).toBe("");
+      // Out of the panel, so that nothing there moves or clips it, on the side of the rail that is the page's
+      expect(find("[data-portal-root] > .dbg-popover")!.dataset.side).toBe(edge === "right" ? "left" : "right");
     }
     await click(word("Adv: dependency settings"));
-    expect(find(".dbg-control > .dbg-advanced")).not.toBeNull();
+    // Beside a rail they float as well; else they are a strip above the tray
+    expect([find(".dbg-popover .dbg-advanced") !== null, find(".dbg-control > .dbg-advanced") !== null]).toEqual([vertical, !vertical]);
   });
 });
 
@@ -184,8 +202,7 @@ describe("R16: a popover on the top edge", () => {
   it("opens below its word", async () => {
     await show({ defaultMode: "tray", defaultEdge: "top", defaultModuleNav: "popover" });
     await press({ key: "ArrowUp" }, word(/^Auth, /, ".dbg-nav"));
-    const popover = find(".dbg-popover")!;
-    expect([popover.style.top !== "", popover.style.bottom]).toEqual([true, ""]);
+    expect(find(".dbg-popover")!.dataset.side).toBe("bottom");
   });
 });
 
@@ -290,10 +307,15 @@ describe("R16: a narrow window", () => {
     expect(Number.parseFloat(size().width) + 9 + RAIL_PX).toBeLessThanOrEqual(375);
   });
 
-  it("leaves what opens beside the rail that room too, in the tray as well", async () => {
+  it("leaves what opens beside the rail no more than that room, in the tray as well", async () => {
     windowSize(375, 812);
     await show({ defaultMode: "tray", defaultEdge: "right" });
-    expect(chassis().style.getPropertyValue("--dbg-room")).toBe(`${375 - 9 - RAIL_PX}px`);
+    vi.spyOn(word("Adv: dependency settings"), "getBoundingClientRect").mockReturnValue(new DOMRect(375 - RAIL_PX + 6, 300, 100, 22));
+    vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockReturnValue(340);
+    await click(word("Adv: dependency settings"));
+    const { left, maxWidth } = find(".dbg-popover")!.style;
+    expect(Number.parseFloat(left)).toBeGreaterThanOrEqual(8);
+    expect(Number.parseFloat(left) + Number.parseFloat(maxWidth)).toBeLessThanOrEqual(375 - RAIL_PX + 6);
   });
 
   it("leaves out the page's scrollbar", async () => {
@@ -306,16 +328,14 @@ describe("R16: a narrow window", () => {
 
 describe("R16: the stylesheet", () => {
   it("floats the log beyond the tray on every edge, so the panel's own box stays", () => {
-    expect(PANEL_CSS).toContain(".dbg-extended{position:absolute;left:0;right:0;bottom:100%;z-index:0;");
-    expect(PANEL_CSS).toContain('.dbg-chassis[data-edge="top"]:not([data-dock="hidden"])>.dbg-extended{top:100%;bottom:auto;');
-    expect(PANEL_CSS).toContain(".dbg-chassis[data-vertical]>.dbg-extended{top:0;bottom:0;left:auto;right:100%;");
-    expect(PANEL_CSS).toContain('.dbg-chassis[data-vertical][data-edge="left"]>.dbg-extended{left:100%;right:auto;');
+    expect(UI_CSS).toContain(".dbg-extended{position:absolute;");
+    for (const [edge, beyond] of [["bottom", "inset-block-end"], ["top", "inset-block-start"], ["right", "inset-inline-end"], ["left", "inset-inline-start"]]) {
+      expect(UI_CSS).toContain(`[data-edge=${edge}]>.dbg-extended{${beyond}:100%`);
+    }
   });
 
-  it.each(["top", "right", "left"])("slides in from the %s edge and out by it", (edge) => {
-    for (const name of [`dbg-k-in-${edge}`, `dbg-k-out-${edge}`, `dbg-k-pop-${edge}`, `dbg-k-unpop-${edge}`]) {
-      expect(PANEL_CSS).toContain(`@keyframes ${name}{`);
-      expect(PANEL_CSS).toContain(`animation-name:${name}}`);
-    }
+  it.each([["bottom", "0 100%"], ["top", "0 -100%"], ["right", "100%"], ["left", "-100%"]])("slides in from the %s edge and out by it", (edge, away) => {
+    expect(UI_CSS).toContain(`--in:dbg-${edge};--away:${away}}`);
+    expect(UI_CSS).toContain(`@keyframes dbg-${edge}{from{translate:${away}}}`);
   });
 });
