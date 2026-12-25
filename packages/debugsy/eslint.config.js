@@ -28,4 +28,23 @@ export default [
       "turbo/no-undeclared-env-vars": "off",
     },
   },
+  // The layers, bottom up. scripts/check-dist.mjs follows the same imports once more, dynamic ones too.
+  {
+    files: ["src/kernel/**/*.{ts,tsx}"],
+    rules: {
+      "no-restricted-imports": [
+        "error",
+        { patterns: [{ regex: "^(?!\\./(?!\\.\\.))", message: "src/kernel (L0) imports its own files only: no React, no package, no other layer." }] },
+      ],
+    },
+  },
+  {
+    files: ["src/core-ext/**/*.{ts,tsx}"],
+    rules: {
+      "no-restricted-imports": [
+        "error",
+        { patterns: [{ regex: "^(?!\\./(?!\\.\\.)|\\.\\./kernel/(?!\\.\\.))", message: "src/core-ext (L1) imports src/kernel and its own files only." }] },
+      ],
+    },
+  },
 ];

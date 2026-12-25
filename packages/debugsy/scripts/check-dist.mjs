@@ -3,43 +3,97 @@
 // 2. "use client" starts react.js, panel.js, panel-live.js and agent.js, and nothing else (a client core couldn't log
 //    on a server);
 // 3. process.env.NODE_ENV is left for the app's bundler;
-// 4. the core, with every chunk it loads, holds no React, panel or agent tools, and bundled for production it is at
-//    most 5,120 bytes gzip; the entries import each other downward only;
-// 5. production bundles (made here with tsup's own esbuild): the panel is `() => null` to a Server Component and next
-//    to nothing in the browser, as are the agent tools; `panel/live` stays whole; hooks bring none of them; what
+// 4. the core, with every chunk it loads, holds no React, panel or agent tools; the entries import each other downward
+//    only;
+// 5. the layers of the source, dynamic imports and type imports included: src/kernel (L0) and core.ts import
+//    src/kernel only, src/core-ext (L1) those two only, and none of them any package;
+// 6. production bundles (made here with tsup's own esbuild, React left out, gzip -9): the budgets in LIMITS, in
+//    decimal bytes; the built-in points' descriptions are gone; the panel is `() => null` to a Server Component and
+//    next to nothing in the browser, as are the agent tools; `panel/live` stays whole; hooks bring none of them; what
 //    `noop` leaves behind;
-// 6. Node imports the entries without a window, the server's default log keeps nothing on globalThis, and
+// 7. Node imports the entries without a window, the server's default log keeps nothing on globalThis, and
 //    concurrent scopes don't mix.
-// Prints the sizes. Exits 1 with a list of problems.
+// Prints the sizes, and a list of problems. Exits 1 when there is one.
 
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
-import { basename, dirname, join } from "node:path";
+import { basename, dirname, join, relative, resolve, sep } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { gzipSync } from "node:zlib";
+import ts from "typescript";
 
-const dist = join(dirname(fileURLToPath(import.meta.url)), "..", "dist");
-const CORE_LIMIT = 5120;
+const root = join(dirname(fileURLToPath(import.meta.url)), "..");
+const dist = join(root, "dist");
+/** Bytes gzip of a production bundle, by what an app imports */
+const LIMITS = [
+  ["core, every export", 'export * from "./core.js";', 1300],
+  ["index, defineModule and dsy", 'export { defineModule, dsy } from "./index.js";', 1400],
+  ["index, every export", 'export * from "./index.js";', 3800],
+];
 const SHELL_LIMIT = 150;
 const NOOP_LIMIT = 100;
 
 const CLIENT = ["react.js", "panel.js", "panel-live.js", "agent.js"];
-const NOOP = ["noop.js", "noop-react.js", "noop-panel.js", "noop-agent.js", "noop-collectors.js"];
+const NOOP = ["noop.js", "noop-core.js", "noop-react.js", "noop-panel.js", "noop-agent.js", "noop-collectors.js"];
 const NODE = ["vite.js", "next.js", "webpack.js", "node.js"];
-const ENTRIES = ["index.js", "collectors.js", "panel-server.js", ...CLIENT, ...NOOP, ...NODE];
+const ENTRIES = ["index.js", "core.js", "collectors.js", "panel-server.js", ...CLIENT, ...NOOP, ...NODE];
+/** What the files of a layer may import, by where they are */
+const LAYERS = [
+  ["src/kernel/", ["src/kernel/"]],
+  ["core.ts", ["src/kernel/"]],
+  ["src/core-ext/", ["src/kernel/", "src/core-ext/"]],
+];
 
 const problems = [];
+const sizes = {};
 const check = (ok, problem) => {
   if (!ok) problems.push(problem);
 };
 
+/** Every module a source file names: `import`, `export … from`, `import()`, `require()`, and types' `import("…")` */
+function importsOf(path) {
+  const found = [];
+  const visit = (node) => {
+    const [first] = ts.isCallExpression(node) ? node.arguments : [];
+    if (ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) found.push(node.moduleSpecifier);
+    else if (ts.isExternalModuleReference(node)) found.push(node.expression);
+    else if (ts.isImportTypeNode(node)) found.push(node.argument.literal);
+    else if (first && (node.expression.kind === ts.SyntaxKind.ImportKeyword || node.expression.getText(source) === "require")) {
+      found.push(first);
+    }
+    ts.forEachChild(node, visit);
+  };
+  const source = ts.createSourceFile(path, readFileSync(path, "utf8"), ts.ScriptTarget.Latest);
+  visit(source);
+  // One that isn't a plain string can't be followed, so it counts as a way out
+  return found.filter(Boolean).map((node) => (ts.isStringLiteralLike(node) ? node.text : `(${node.getText(source)})`));
+}
+
+const posix = (path) => relative(root, path).split(sep).join("/");
+for (const [layer, allowed] of LAYERS) {
+  const sources = layer.endsWith("/")
+    ? readdirSync(join(root, layer), { recursive: true }).filter((f) => /\.[cm]?[jt]sx?$/.test(f)).map((f) => join(root, layer, f))
+    : [join(root, layer)];
+  let seen = 0;
+  for (const path of sources) {
+    for (const name of importsOf(path)) {
+      seen++;
+      const to = name.startsWith(".") ? posix(resolve(dirname(path), name)) : name;
+      check(allowed.some((folder) => to.startsWith(folder)), `layers: ${posix(path)} imports ${name}`);
+    }
+  }
+  // Without these the check would pass on nothing
+  check(seen > 0, `layers: no import was read in ${layer}`);
+}
+
 const files = existsSync(dist) ? readdirSync(dist).filter((f) => f.endsWith(".js")) : [];
+const missing = problems.length;
 for (const entry of ENTRIES) {
   check(files.includes(entry), `${entry}: missing`);
   check(existsSync(join(dist, entry.replace(/\.js$/, ".d.ts"))), `${entry}: no type definitions`);
 }
-if (problems.length > 0) finish();
+if (problems.length > missing) finish();
 
 const read = (file) => readFileSync(join(dist, file), "utf8");
 const { build } = createRequire(createRequire(import.meta.url).resolve("tsup"))("esbuild");
@@ -102,10 +156,14 @@ for (const entry of ENTRIES) {
   }
 }
 for (const leaf of [...NOOP, ...NODE]) check(closure(leaf).length === 1, `${leaf}: loads ${closure(leaf).slice(1).join(", ")}`);
-for (const file of closure("index.js")) {
-  const code = read(file);
-  for (const marker of ["DebugsyPanel", "enableAgent", "getAgentKernel"]) check(!code.includes(marker), `core: ${file} holds ${marker}`);
-  for (const path of imports.get(file) ?? []) check(!/^react/.test(path), `core: ${file} imports ${path}`);
+for (const entry of ["index.js", "core.js"]) {
+  // Names of the layers above; for `/core` that's the rest of the core too
+  const above = ["DebugsyPanel", "enableAgent", "getAgentKernel", ...(entry === "core.js" ? ["computeChangeVerdict", "configureDebugsy"] : [])];
+  for (const file of closure(entry)) {
+    const code = read(file);
+    for (const marker of above) check(!code.includes(marker), `${entry}: ${file} holds ${marker}`);
+    for (const path of imports.get(file) ?? []) check(!/^react/.test(path), `${entry}: ${file} imports ${path}`);
+  }
 }
 
 /** An app's production bundle of `contents`, with React left out of it */
@@ -125,12 +183,17 @@ async function bundle(contents) {
   return { text, gzip: gzipSync(bytes, { level: 9 }).length };
 }
 const whole = (file) => bundle(`export * from "./${file}";`);
-const sizes = {};
 
-const core = await whole("index.js");
-sizes["core (index)"] = core.gzip;
-check(core.gzip <= CORE_LIMIT, `core: ${core.gzip} bytes gzip in production, over ${CORE_LIMIT}`);
-check(!/from\s*"react/.test(core.text), "core: a production bundle imports React");
+for (const [name, contents, limit] of LIMITS) {
+  const { gzip, text } = await bundle(contents);
+  sizes[`${name} (at most ${limit})`] = gzip;
+  check(gzip <= limit, `${name}: ${gzip} bytes gzip in production, over ${limit}`);
+  check(!/from\s*"react/.test(text), `${name}: a production bundle imports React`);
+  // The words of a built-in point's description, and what opens a value: both for development only
+  for (const marker of ["Commits of the components", "react.transitional.element"]) {
+    check(!text.includes(marker), `${name}: a production bundle holds "${marker}"`);
+  }
+}
 
 const server = await bundle('export { DebugsyPanel } from "./panel-server.js";');
 sizes["panel-server"] = server.gzip;
@@ -162,14 +225,16 @@ for (const name of ["noop-panel", "noop-agent"]) {
   check(sizes[`${name}, every export`] <= NOOP_LIMIT, `${name}.js: ${sizes[`${name}, every export`]} bytes gzip, over ${NOOP_LIMIT}`);
 }
 
-if (problems.length === 0) {
+{
+  // Even when something above has failed: what is over its budget may still be right, or wrong here too
   try {
     check(typeof window === "undefined", "Node check: a window exists, so this is no server check");
     const before = Reflect.ownKeys(globalThis).length;
     const load = (file) => import(pathToFileURL(join(dist, file)).href);
-    const [lib, panel, node] = await Promise.all(
-      ["index.js", "panel-server.js", "node.js", "collectors.js", "vite.js", "next.js", "webpack.js", ...NOOP].map(load),
+    const [lib, panel, node, core] = await Promise.all(
+      ["index.js", "panel-server.js", "node.js", "core.js", "collectors.js", "vite.js", "next.js", "webpack.js", ...NOOP].map(load),
     );
+    check(core.dsy === lib.dsy && core.getKernel().dsy === lib.dsy, "core.js: its dsy isn't the one of index.js");
 
     const point = lib.defineModule("check", { label: "Check", points: { dist: { label: "dist" } } }).dist;
     const received = [];
@@ -200,10 +265,10 @@ if (problems.length === 0) {
 finish();
 
 function finish() {
-  if (problems.length > 0) {
-    console.error(`dist check failed:\n- ${problems.join("\n- ")}`);
-    process.exit(1);
-  }
-  console.log("dist check ok. Production bundles, bytes gzip:");
+  if (problems.length === 0) console.log("dist check ok");
+  console.log("Production bundles, bytes gzip:");
   for (const [name, size] of Object.entries(sizes)) console.log(`  ${name}: ${size}`);
+  if (problems.length === 0) return;
+  console.error(`dist check failed:\n- ${problems.join("\n- ")}`);
+  process.exit(1);
 }
