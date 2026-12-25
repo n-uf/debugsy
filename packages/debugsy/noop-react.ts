@@ -1,6 +1,6 @@
 /** `@n-uf/debugsy/noop/react`: the names of `@n-uf/debugsy/react` with nothing behind them. */
 import type * as real from "./react";
-import type { DebugsyGlobal } from "./src/core/types";
+import type { DebugsyGlobal } from "./src/kernel/types";
 
 const nothing = (): void => {};
 const nil = (): null => null;

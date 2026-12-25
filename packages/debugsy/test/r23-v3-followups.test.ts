@@ -46,6 +46,7 @@ describe("R23: patterns with short bounded repeats", () => {
     const events = [event("a".repeat(2000))];
     const slow = [
       "(a+)+$",
+      "[^](a+)+[^]", // `[^]` is any character, and closes at once: the group after it is no part of a class
       "(a|a)*b",
       "(a{0,9}){9}",
       "(a?){25}a{25}b",

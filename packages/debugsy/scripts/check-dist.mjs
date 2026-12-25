@@ -12,7 +12,8 @@
 // 6. production bundles (made here with tsup's own esbuild, React left out, gzip -9): the budgets in LIMITS, in
 //    decimal bytes; the built-in points' descriptions and the questions about the environment are gone; the panel is
 //    `() => null` to a Server Component and next to nothing in the browser, as are the agent tools; `panel/live`
-//    keeps its shell and all it fetches later, bundled with splitting, within a budget each; hooks bring none of them;
+//    keeps its shell, a tray that is open and all it fetches later, bundled with splitting, within a budget each; hooks
+//    bring none of them;
 //    what `noop` leaves behind;
 // 7. Node imports the entries without a window, the server's default log keeps nothing on globalThis, concurrent
 //    scopes don't mix, and what a server adds to redact as it starts holds in them;
@@ -44,9 +45,13 @@ const COLLECTOR_LIMITS = { breadcrumbsCollector: 2200, createBatchSink: 2200, in
 const COLLECTOR_LIMIT = 4600;
 /** `HOST_CSS` and `UI_CSS`, before any plugin adds to them */
 const UI_CSS_LIMIT = 2650;
-/** `panel/live` in an app that splits its code: what is in the page from the start, and all chunks fetched later */
+/**
+ * `panel/live` in an app that splits its code: what is in the page from the start, that with what an open tray fetches,
+ * and all chunks fetched later, which nobody has unless they open every view
+ */
 const PANEL_SHELL_LIMIT = 15000;
-const PANEL_LAZY_LIMIT = 42000;
+const PANEL_TRAY_LIMIT = 31000;
+const PANEL_LAZY_LIMIT = 60000;
 const SHELL_LIMIT = 150;
 const NOOP_LIMIT = 100;
 
@@ -75,7 +80,7 @@ const LAYERS = [
   ["panel-live.ts", ["src/panel/"]],
 ];
 /** Folders whose files have moved to a layer of their own, and may not come back */
-const GONE = ["src/panel-ux"];
+const GONE = ["src/core", "src/panel-ux"];
 
 const problems = [];
 const sizes = {};
@@ -300,19 +305,28 @@ for (const file of ["panel.js", "agent.js"]) {
   const lazy = [...chunks.keys()].filter((name) => !shell.has(name));
   sizes[`panel-live, what it imports (at most ${PANEL_SHELL_LIMIT})`] = sum(shell);
   sizes[`panel-live, all it fetches later (at most ${PANEL_LAZY_LIMIT})`] = sum(lazy);
-  // For whoever wonders what a panel that is open costs. No limits of their own: they are parts of the two above
   const fetched = (part) => new Set([...chunks.keys()].filter((name) => name.startsWith(`${part}-`)).flatMap((name) => [...statically(name)]));
   const [tray, log] = [fetched("tray"), fetched("log-view")];
   check(tray.size > 0 && log.size > 0, "panel-live: its parts weren't found by their names");
-  sizes["panel-live, with the tray open"] = sum(new Set([...shell, ...tray]));
+  const trayTotal = sum(new Set([...shell, ...tray]));
+  sizes[`panel-live, with the tray open (at most ${PANEL_TRAY_LIMIT})`] = trayTotal;
+  check(trayTotal <= PANEL_TRAY_LIMIT, `panel-live: ${trayTotal} bytes gzip in production with the tray open, over ${PANEL_TRAY_LIMIT}`);
+  // For whoever wonders what the full view costs. No limit of its own: it is a part of the two around it
   sizes["panel-live, with the full log open"] = sum(new Set([...shell, ...tray, ...log]));
   check(sum(shell) <= PANEL_SHELL_LIMIT, `panel-live: imports ${sum(shell)} bytes gzip in production, over ${PANEL_SHELL_LIMIT}`);
   check(sum(lazy) <= PANEL_LAZY_LIMIT, `panel-live: fetches ${sum(lazy)} bytes gzip in production, over ${PANEL_LAZY_LIMIT}`);
   check(lazy.length >= 8, `panel-live: only ${lazy.length} chunks are fetched later`);
   const inShell = [...shell].map((name) => chunks.get(name).text).join("\n");
   check(inShell.includes("debugsy-host"), "panel-live: a production bundle lacks the panel");
-  // The help, the value tree and the palette come when they are asked for
-  for (const marker of ["What it does", "dbg-node", "dbg-palette-", "treegrid"]) check(!inShell.includes(marker), `panel-live: the shell holds "${marker}"`);
+  const inLazy = lazy.map((name) => chunks.get(name).text).join("\n");
+  // The help, the value tree, the list and the palette come when they are asked for
+  for (const marker of ["What it does", "dbg-node", "treegrid", "Type a command", "Copy a brief for an agent"]) {
+    check(!inShell.includes(marker), `panel-live: the shell holds "${marker}"`);
+    // Or the check above would pass on words that are nowhere
+    check(inLazy.includes(marker), `panel-live: "${marker}" is in no chunk, so it tells nothing of the shell`);
+  }
+  // A setting of the hooks', which log nothing in a live site
+  check(!inLazy.includes("initPhaseMs"), "panel-live: a production bundle holds the dependency control");
 }
 
 const hooks = await bundle('export { useWhyRendered, useRenderTracker, DebugsyProfiler } from "./react.js";');

@@ -161,7 +161,7 @@ diffTraces(parseTrace(oldFile), parseTrace(newFile)); // { totals, points, error
 evaluateBudgets(dsy.getSnapshot(), { maxErrors: 0 }); // { pass, incompleteWindow, reasons, verdicts }
 assertBudget(dsy.getSnapshot(), { maxRenders: 50 }, { fromMarkId: from }); // throws BudgetError
 queryEvents(dsy.getSnapshot().events, "level:error point:auth:*"); // { events, error }
-readHealthMetrics(); // memory, viewport, DOM size, the log
+readHealthMetrics({ page: window }); // memory, viewport, DOM size, the log; without `page` the log alone
 ```
 
 Budgets: `maxErrors`, `maxRenders`, `maxRendersByComponent`,
@@ -187,7 +187,7 @@ getPageAgentBridge()?.kill(); // every namespace at once
 | ⌘K, Ctrl+K | opens the command palette, with the focus in the panel |
 | `/` | goes to the find field, with the focus in the panel |
 | Esc | clears the find field, then closes the innermost open thing (palette, module points, dependency settings, drawer, panel), with the focus in the panel |
-| Drop a `.debugsy.json` on the panel | replay mode: Stream, Timeline, Renders and Errors show the file until *Exit replay* (also *Settings* → *Import trace*; 10 MB, 20,000 events) |
+| Drop a `.debugsy.json` on the panel | replay mode: Stream, Timeline, Renders and Errors show the file until *Exit replay* (also *Settings* → *Import trace*; 10 MB, 20,000 events). Events that can't be read are left out and counted; a file with none that can is refused |
 | Cmd/Ctrl+A | selects the rows |
 | `c` on a row, or holding it down | copies it |
 | Alt+click on a module or a point | leaves only that on; again puts the others back |
@@ -214,7 +214,7 @@ const cartPanel = lazyPanelPlugin(
   () => import("./cart-views").then((m) => m.cartViews), // views, rowRenderers, SettingsSection, copyFormatters, css
 );
 <DebugsyPanel plugins={[cartPanel]} budgets={{ maxErrors: 0 }} />
-const remove = registerPanelPlugin(cartPanel); // for every panel
+const remove = registerPanelPlugin(cartPanel); // for every panel; the same id with another load replaces it
 ```
 
 More props: `theme`, `onThemeChange`, `defaultModuleNav` (`capsule`, `popover`,

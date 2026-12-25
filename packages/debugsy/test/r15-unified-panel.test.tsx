@@ -1070,6 +1070,10 @@ describe("R15: the look", () => {
     expect(size("core, every export (at most 5000)")).toBeLessThanOrEqual(5000);
     expect(size("index, every export (at most 7350)")).toBeLessThanOrEqual(7350);
     for (const name of ["panel", "agent"]) expect(size(name)).toBeLessThanOrEqual(150);
+    // Of the panel in every build: with the page, with the tray open, and every view there is
+    expect(size("panel-live, what it imports (at most 15000)")).toBeLessThanOrEqual(15_000);
+    expect(size("panel-live, with the tray open (at most 31000)")).toBeLessThanOrEqual(31_000);
+    expect(size("panel-live, all it fetches later (at most 60000)")).toBeLessThanOrEqual(60_000);
   });
 });
 

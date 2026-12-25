@@ -381,7 +381,7 @@ assertBudget(dsy.getSnapshot(), { maxSpanDurationMs: 200 }, { fromMarkId: before
 | `assertBudget(snapshot, budgets, options?)` | throws when a budget is broken, or events are missing (unless `allowIncomplete`) |
 | `queryEvents(events, input, regex?)`, `parseQuery` | the panel's filter syntax; a pattern that could take exponential time is refused |
 | `groupEvents`, `dedupErrors`, `summarizeOverview` | renders by component, each different error once, the log in short |
-| `readHealthMetrics()` | memory, viewport, DOM size and the state of the log |
+| `readHealthMetrics({ page: window })` | memory, viewport, DOM size and the state of the log; without `page` the log alone |
 
 The budgets are `maxErrors`, `maxRenders`, `maxRendersByComponent`,
 `maxAvoidableRenderRatio`, `maxProfilerActualMs`, `maxSpanDurationMs`,
@@ -511,9 +511,11 @@ with its `highlightRef`.
 *Import trace* in *Settings*. The panel then says `Viewing trace (name, N events)`,
 and Stream, Timeline, Renders and Errors show the file until *Exit replay*. Your
 app's log goes on beside it and is never changed: *Pause*, *Mark*, *Health* and
-*Clear* wait until you leave. A file over 10 MB, with more than 20,000 events or
-with anything that isn't a debugsy v2 event is refused, with the reason in the
-tray.
+*Clear* wait until you leave. An event that can't be read (of a kind the page
+doesn't know, with a field of the wrong type, or at a time no date can hold) is
+left out, and the tray says how many were. A file is refused, with the reason in the
+tray, when it isn't a debugsy v2 trace, is over 10 MB, has more than 20,000 events
+or has none that can be read.
 
 | Prop | Default | |
 | --- | --- | --- |
@@ -578,7 +580,17 @@ export const cartPanel = lazyPanelPlugin(
   {
     id: "cart",
     tabs: [{ id: "cart", label: "Cart" }],
-    commands: [{ id: "cart:show", label: "Show the cart", group: "Cart", run: (ctx) => ctx.setTab("cart") }],
+    commands: [
+      {
+        id: "show",
+        label: "Show the cart",
+        group: "Cart",
+        run: (ctx) => {
+          ctx.setTab("cart");
+          ctx.setMode("full");
+        },
+      },
+    ],
   },
   () => import("./cart-views").then((module) => module.cartViews),
 );
@@ -608,7 +620,10 @@ the first view shows. A view gets the context: the `snapshot` on screen, `mode`,
 `edge`, `activeTab`, `query`, and `setTab`, `setQuery`, `setMode`, `openPalette`
 and `announce`. A plugin that can't be fetched, or fails, takes only its own place
 in the panel, with a way to try again. Plugins are known by their `id`, so a list
-written inline in JSX loads nothing twice; debugsy's own can't be replaced.
+written inline in JSX loads nothing twice, even where its `load` is a new function
+at each render. `registerPanelPlugin` with an `id` that is there already and another
+`load` replaces that plugin, and what was fetched of it. debugsy's own can't be
+replaced.
 
 ## Coding agents
 
@@ -723,7 +738,7 @@ getPageAgentBridge()?.enable({ namespacePermissions: { doodl: "write" }, bridgeU
   each `onKill`. Only `reconnect()`, for a human's click, lifts it.
 
 In a production build all of this is gone: `registerAgentNamespace` does nothing
-and `getPageAgentBridge()` is null. `getPageAgentBridge().listTools()` shows what
+and `getPageAgentBridge()` is null. `getPageAgentBridge()?.listTools()` shows what
 is on the page.
 
 ## The UI kit
@@ -781,18 +796,20 @@ Bytes your production bundle gets, minified and gzipped without React, as
 
 | Import | Size | The build fails over |
 | --- | --- | --- |
-| `defineModule` and `dsy` from `@n-uf/debugsy` | about 4.1 KB | 4,100 bytes |
+| `defineModule` and `dsy` from `@n-uf/debugsy` | about 4.1 KB | 4,150 bytes |
 | `@n-uf/debugsy/core`, every export | about 4.9 KB | 5,000 bytes |
 | `@n-uf/debugsy`, every export | about 7.3 KB | 7,350 bytes |
 | `/react`, every export | about 4.6 KB | 4,850 bytes |
 | `useWhyRendered`, `useRenderTracker` and `<DebugsyProfiler>` | about 240 bytes | 300 bytes |
 | one export of `/collectors` | 0.1 to 5.1 KB | 4,600 bytes (2,200 and 5,200 for some) |
-| `/panel` | about 80 bytes | 150 bytes |
+| `/panel` | about 132 bytes | 150 bytes |
 | `/panel` from a Server Component | about 62 bytes | |
 | `/agent` | about 94 bytes | 150 bytes |
 | `/bridge` | about 112 bytes | 150 bytes |
 | the headless pill from `/ui/dom` | about 1.6 KB | 1,650 bytes |
-| `/panel/live` | up to 15 KB at first, the rest as views open | 15,000 bytes at first, 42,000 for the rest |
+| `/panel/live`, with the page | about 15.0 KB | 15,000 bytes |
+| `/panel/live`, with the tray open | about 29.7 KB, and 49.1 KB with the full log | 31,000 bytes with the tray |
+| `/panel/live`, all it can fetch after the page's part | about 58.2 KB, as views first open | 60,000 bytes |
 | each `/noop` entry, unused | 20 bytes | 100 bytes |
 
 To leave out the core too, let a plugin put `/noop` in its place in production

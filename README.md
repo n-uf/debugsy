@@ -98,8 +98,10 @@ In a production build `<DebugsyPanel />` renders nothing and its code is dropped
 | `@n-uf/debugsy/styles` | deprecated and empty |
 
 In a production bundle, gzipped and without React, `dsy` and `defineModule` are
-about 4.1 KB, the whole root entry about 7.3 KB, `/panel` about 80 bytes (62 from
-a Server Component) and `/agent` about 94 bytes.
+about 4.1 KB, the whole root entry about 7.3 KB, `/panel` about 132 bytes (62 from
+a Server Component) and `/agent` about 94 bytes. `/panel/live`, the panel in every
+build, is about 15 KB with the page and 30 KB once its tray is open; each view is
+fetched as it first opens.
 More in [the package README](packages/debugsy/README.md).
 
 The library is layered, and each layer imports only the ones below it: the store

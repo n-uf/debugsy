@@ -86,7 +86,9 @@ the instance it returns.
 - `addRedactor` adds key names, patterns and a `transform` to what is redacted.
   Nothing in the settings lifts them. On a server outside a request they become
   what every later request starts with.
-- `emitCustomEvent` records an `ext:…` event, its fields snapshotted;
+- `emitCustomEvent` records an `ext:…` event, its fields snapshotted, and every field of
+  its own scrubbed by the app's patterns, also one named like a word of debugsy's
+  (`source`, `orderId`);
   `registerEventKind` gives a kind its `validate`, by which `parseTrace` reads it
   back from a file.
 - `use(plugin)` runs `setup(kernel)` and keeps everything it added, to take it out
@@ -167,13 +169,25 @@ a React root of its own, built on the kit of `ui-dom` and `ui-react`. The page h
 one panel, found by a symbol on `document`. `<DebugsyPanel />` renders nothing where
 it stands: it only keeps the panel mounted.
 
-- **A shell and plugins.** What loads with the panel is the chassis, the tray and
-  the stream. Everything else is a `DebugsyPanelPlugin` behind a dynamic import,
-  debugsy's own as an app's: the value inspector, the groups views, diff and
-  budgets, the React tools, the agent drawer, replay, settings and help, and the
-  command palette. Each sets its stylesheet into the shadow root before its view
-  renders, and has an error boundary with a retry, so a chunk that fails takes
-  only its own place.
+- **A shell and plugins.** What loads with the page is the kit's shell, the panel's
+  state and, in development, the agent's light and KILL. Everything else is a
+  `DebugsyPanelPlugin` behind a dynamic import, debugsy's own (`panel/built-ins.ts`)
+  as an app's: the tray, the full view with the stream, the value inspector, the
+  groups views, diff and budgets, the React tools, the agent drawer, replay,
+  settings and help, and the command palette. A chunk is fetched when its part first
+  shows: replay with the first trace file, the palette with the first ⌘K. Each sets
+  its stylesheet into the shadow root before its view renders, and has an error
+  boundary with a retry, so a chunk that fails takes only its own place. A
+  `SettingsSection` has a boundary of its own, and a `badge` or `active` that throws
+  counts as none and off.
+- **The first paint.** An open panel takes no room of the page's until the tray is
+  here, and in development waits up to 400 ms more for the React tools, so that
+  nothing in it moves later. A tray that can't be fetched leaves a line with Retry
+  and Close, and with the light and KILL while an agent may look.
+- **Another plugin under the same `id`.** Registered with another `load`, it takes the
+  place of the first: its sheet, views, rows and formats go, and are fetched anew
+  (`stale` in the panel's state). A list in the props never does that to itself, since
+  one written inline has a new `load` at each render.
 - **The palette** (⌘K or Ctrl+K) listens only while the focus is in the shadow
   root, stops the key there, and Esc gives the focus back.
 - **Budgets.** With the `budgets` prop they are checked in idle time, at most every
@@ -218,7 +232,8 @@ whichever it is; the tray's two lines are always the live log's.
 - More than 72 px from the top the log freezes, and within it goes on again.
 - A replayed `.debugsy.json` comes before the three: the views read it and nothing
   else does. The store is never written, and *Pause*, *Mark* and *Health* wait. The
-  file is untrusted and bounded (10 MB, 20,000 events).
+  file is untrusted and bounded (10 MB, 20,000 events). An event that can't be read is
+  left out and counted, and a file with none that can is refused.
 - Fan-out (`inspect/fanout.ts`) groups render events whose `monoMs` is within 2 ms
   of the first, without warnings and mounts, and keeps groups of 3 or more
   components.
@@ -282,24 +297,28 @@ MCP clients when they change, and checks every manifest a page sends.
 ## Size
 
 Production bundles in bytes, minified and gzipped without React, as
-`check-dist.mjs` limits them:
+`check-dist.mjs` limits them, and as they were when v3's layers came together:
 
-| Bundle | Limit |
-| --- | --- |
-| `core`, every export | 5,000 |
-| root: `defineModule` and `dsy` | 4,100 |
-| root, every export | 7,350 |
-| `react`, every export | 4,850 |
-| `react`: the two render hooks and the profiler | 300 |
-| `bridge`, every export | 150 |
-| `ui-dom`: `mountHeadlessAgentPill` | 1,650 |
-| `ui-dom`: `HOST_CSS` and `UI_CSS`, the CSS alone | 2,650 |
-| one export of `collectors`, by itself | 4,600 (`breadcrumbsCollector`, `createBatchSink` 2,200; `installDebugsyCli` 5,200) |
-| `panel`, `agent` | 150 |
-| `panel-server` | must be `() => null` |
-| `panel-live`: what loads with it (`--splitting`) | 15,000 |
-| `panel-live`: its lazy chunks together | 42,000 |
-| each `noop*` entry, unused | 100 (`noop-panel`, `noop-agent` with every export too) |
+| Bundle | Limit | Then |
+| --- | --- | --- |
+| `core`, every export | 5,000 | 4,931 |
+| root: `defineModule` and `dsy` | 4,150 | 4,126 |
+| root, every export | 7,350 | 7,317 |
+| `react`, every export | 4,850 | 4,636 |
+| `react`: the two render hooks and the profiler | 300 | 243 |
+| `bridge`, every export | 150 | 112 |
+| `ui-dom`: `mountHeadlessAgentPill` | 1,650 | 1,647 |
+| `ui-dom`: `HOST_CSS` and `UI_CSS`, the CSS alone | 2,650 | 2,600 |
+| one export of `collectors`, by itself | 4,600 (`breadcrumbsCollector`, `createBatchSink` 2,200; `installDebugsyCli` 5,200) | up to 4,506 (1,815, 2,065; 5,075) |
+| `panel`, `agent` | 150 | 132, 94 |
+| `panel-server` | must be `() => null` | 62 |
+| `panel-live`: what loads with it (`--splitting`) | 15,000 | 14,990 |
+| `panel-live`: that and what an open tray fetches | 31,000 | 29,676 |
+| `panel-live`: its lazy chunks together | 60,000 | 58,244 |
+| each `noop*` entry, unused | 100 (`noop-panel`, `noop-agent` with every export too) | 20 (100, 94) |
+
+An open tray is what most readers pay for, so it has a limit of its own. With the
+full log open too it was 49,077.
 
 Some have a few bytes to spare, so a feature that isn't essential goes in another
 entry or a lazy chunk.
