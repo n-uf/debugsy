@@ -268,6 +268,110 @@ const COUNT_SHIFTS = () => {
   }).observe({ type: "layout-shift", buffered: true });
 };
 
+const PALETTE = "debugsy-host .dbg-palette";
+const PALETTE_KEY = "ControlOrMeta+KeyK";
+
+/** Which of the page's own listeners heard the palette's key, and whether anything had claimed it by then */
+const HEAR_KEYS = () => {
+  window.__heard = [];
+  const listen = (target, name, capture) =>
+    target.addEventListener(
+      "keydown",
+      (event) => {
+        if (event.code === "KeyK") window.__heard.push(`${name}${event.defaultPrevented ? " (taken)" : ""}`);
+      },
+      capture,
+    );
+  document.addEventListener("DOMContentLoaded", () => {
+    listen(document, "capture", true);
+    listen(document, "bubble", false);
+  });
+};
+
+async function paletteChecks(browser) {
+  const page = await openPage(browser, HEAR_KEYS);
+  const heard = () => page.evaluate(() => window.__heard.splice(0).join(", "));
+  try {
+    await waitDock(page, "bottom");
+    await page.locator("debugsy-host .dbg-log-row").first().waitFor();
+
+    await check("the page keeps its ⌘K / Ctrl+K", async () => {
+      await page.evaluate(() => document.activeElement?.blur());
+      await page.keyboard.press(PALETTE_KEY);
+      const got = await heard();
+      expect(got === "capture, bubble", `the page heard "${got}"`);
+      // Long enough for a palette that is fetched first
+      await sleep(500);
+      expect((await page.locator(PALETTE).count()) === 0, "the panel's palette opened");
+      return "both page listeners heard it, unclaimed; no palette";
+    });
+
+    await check("palette opens in the panel, Escape closes it", async () => {
+      const word = page.locator("debugsy-host .dbg-views").getByRole("button", { name: "Stream", exact: true });
+      await word.focus();
+      await page.keyboard.press(PALETTE_KEY);
+      await page.locator(PALETTE).waitFor();
+      expect((await heard()) === "", "the page heard the panel's key as well");
+      const focused = () => page.evaluate(() => document.querySelector("debugsy-host").shadowRoot.activeElement?.getAttribute("role") ?? "none");
+      expect((await focused()) === "combobox", `the focus is on "${await focused()}"`);
+      await page.keyboard.type("theme");
+      const found = await page.locator(`${PALETTE} [role=option]`).count();
+      expect(found > 0, 'nothing is found by "theme"');
+      await page.keyboard.press("Escape");
+      await page.locator(PALETTE).waitFor({ state: "detached" });
+      await waitDock(page, "bottom");
+      expect(await word.evaluate((element) => element.getRootNode().activeElement === element), "the focus did not go back");
+      return `${found} commands for "theme"; the panel stays open`;
+    });
+  } finally {
+    await page.context().close();
+  }
+}
+
+/** Where the panel and its fixed parts are, to half a pixel */
+const placesOf = (page) =>
+  page.evaluate(() => {
+    const { shadowRoot } = document.querySelector("debugsy-host");
+    // List and Timeline are the stream's own, and leave with it
+    const parts = [".dbg-chassis", ".dbg-tray", ".dbg-tray button", ".dbg-views", ".dbg-views button:not(.dbg-view-slot *)"];
+    return JSON.stringify(
+      parts.flatMap((selector) =>
+        [...shadowRoot.querySelectorAll(selector)].map((element) => {
+          const { x, y, width, height } = element.getBoundingClientRect();
+          return [selector, ...[x, y, width, height].map((value) => Math.round(value * 2) / 2)].join(" ");
+        }),
+      ),
+    );
+  });
+
+async function lazyTabCheck(browser) {
+  await check("a tab is fetched when it is first shown, CLS 0", async () => {
+    const page = await openPage(browser, COUNT_SHIFTS);
+    try {
+      await waitDock(page, "bottom");
+      await page.locator("debugsy-host .dbg-log-row").first().waitFor();
+      await page.waitForLoadState("networkidle");
+      const scripts = () => page.evaluate(() => performance.getEntriesByType("resource").filter(({ name }) => /\.js(\?|$)/.test(name)).length);
+      const [before, places] = [await scripts(), await placesOf(page)];
+      await page.evaluate(() => (window.__cls = 0));
+      // By script: a shift right after a real click counts as the reader's own, and would go unseen
+      await page
+        .locator("debugsy-host .dbg-tabs")
+        .getByRole("tab", { name: "Diff", exact: true })
+        .evaluate((element) => element.click());
+      await page.locator("debugsy-host .dbg-view > .dbg-page").waitFor();
+      await sleep(400);
+      const [fetched, cls] = [(await scripts()) - before, await page.evaluate(() => window.__cls)];
+      expect(fetched > 0, "no script was fetched for the tab");
+      expect(cls === 0, `CLS ${cls}`);
+      expect((await placesOf(page)) === places, "a control moved or changed its size");
+      return `${fetched} script(s) fetched, CLS ${cls}, no control moved`;
+    } finally {
+      await page.context().close();
+    }
+  });
+}
+
 async function clsCheck(browser) {
   await check("scroll-fold CLS < 0.1 (1280x800)", async () => {
     const page = await openPage(browser, COUNT_SHIFTS);
@@ -301,6 +405,8 @@ try {
   await demoChecks(page);
   await viewChecks(page);
   await page.context().close();
+  await paletteChecks(browser);
+  await lazyTabCheck(browser);
   await clsCheck(browser);
   await check("no console.error or pageerror", () => {
     expect(problems.length === 0, `${problems.length}: ${problems.slice(0, 3).join(" / ")}`);
