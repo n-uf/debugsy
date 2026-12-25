@@ -1,7 +1,8 @@
 // End-to-end test of the agent path with real processes: `pnpm turbo run build`, then `pnpm test:agent-e2e`.
-// A React 19 development fixture bundled from the built packages runs in headless Chromium. It is asked through the
-// real broker (`debugsy serve`), the real stdio MCP server (`debugsy-mcp`), the real command line and the real
-// development route. Prints a Markdown table; exits 0 when every check passes, 1 otherwise.
+// A React 19 development fixture bundled from the built packages runs in headless Chromium, and so does a page with a
+// second library's tools on the bridge. They are asked through the real broker (`debugsy serve`), the real stdio MCP
+// server (`debugsy-mcp`), the real command line and the real development route. Prints a Markdown table; exits 0 when
+// every check passes, 1 otherwise.
 import { spawn } from "node:child_process";
 import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer, request as httpRequest } from "node:http";
@@ -30,15 +31,22 @@ const RUN_MS = 4 * 60_000;
 const QUIET_MS = 2_000;
 const CSP = "default-src 'self'; connect-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'";
 const EVIL_ORIGIN = "https://evil.example";
+const FORBIDDEN = -32001;
 const NO_TAB = -32002;
+const KILLED = -32003;
 
 /** Put together at run time, here and in the page, so that no file holds what looks like a key */
 const SECRET_PARTS = ["sk", "live", "e2e000111222333"];
 const SECRET = SECRET_PARTS.join("_");
 /** Its last part alone would already be a leak */
 const SECRET_TAIL = SECRET_PARTS.at(-1);
+/** What the second library's tool hands out. Put together at run time too */
+const NOTE_SECRET_PARTS = ["sk", "test", "secret", "1234567890"];
+const NOTE_SECRET = NOTE_SECRET_PARTS.join("-");
+const NOTE_SECRET_TAIL = NOTE_SECRET_PARTS.slice(-2).join("-");
 
-const scrub = (text) => String(text).replaceAll(SECRET, "‹secret›").replaceAll(SECRET_TAIL, "‹secret›");
+const scrub = (text) =>
+  [SECRET, SECRET_TAIL, NOTE_SECRET, NOTE_SECRET_TAIL].reduce((all, secret) => all.replaceAll(secret, "‹secret›"), String(text));
 
 function expect(condition, message) {
   if (!condition) throw new Error(message);
@@ -46,7 +54,7 @@ function expect(condition, message) {
 
 function noLeak(value, where) {
   const text = typeof value === "string" ? value : JSON.stringify(value);
-  expect(!text.includes(SECRET_TAIL), `the secret shows in ${where}`);
+  expect(!text.includes(SECRET_TAIL) && !text.includes(NOTE_SECRET_TAIL), `the secret shows in ${where}`);
 }
 
 // ── results ─────────────────────────────────────────────────────────────────
@@ -58,6 +66,9 @@ const NAMES = {
   4: "strangers are refused",
   5: "AgentStrip, KILL and the latch over a reload",
   6: "in-page window.__DEBUGSY_AGENT__",
+  7: "two libraries on one bridge: tools, tiers, redaction, KILL",
+  8: "headless AGENT · PAIR · KILL pill, no panel",
+  9: "command line: inspect-trace --diff and budgets",
 };
 const results = new Map(Object.keys(NAMES).map((id) => [id, { ok: false, detail: "not run" }]));
 
@@ -188,6 +199,8 @@ function startMcp() {
   services.push(proc);
   const waiting = new Map();
   let nextId = 1;
+  /** How often the server has said that there are other tools */
+  let changes = 0;
   createInterface({ input: proc.child.stdout }).on("line", (line) => {
     let message;
     try {
@@ -196,6 +209,7 @@ function startMcp() {
       for (const { reject } of waiting.values()) reject(new Error("debugsy-mcp printed a line that isn't JSON"));
       return;
     }
+    if (message.method === "notifications/tools/list_changed") changes++;
     waiting.get(message.id)?.resolve(message);
   });
   proc.closed.then(() => {
@@ -231,10 +245,11 @@ function startMcp() {
     expect(!isError && !body.error, `${name}: ${body.error?.message}`);
     return body;
   };
-  return { request, notify: (method) => send({ method }), tool, ask };
+  return { request, notify: (method) => send({ method }), tool, ask, changes: () => changes };
 }
 
-async function cli(...args) {
+/** The command line to its end, whatever it ends with */
+async function runCli(...args) {
   const proc = launch(`debugsy ${args[0]}`, [CLI_BIN, ...args]);
   proc.child.stdin.end();
   const timer = setTimeout(() => signalGroup(proc, "SIGKILL"), RPC_MS);
@@ -242,8 +257,13 @@ async function cli(...args) {
   clearTimeout(timer);
   children.delete(proc);
   noLeak(proc.out + proc.err, `the output of debugsy ${args[0]}`);
-  expect(code === 0, `debugsy ${args[0]} ended with ${code ?? signal}: ${proc.err.trim()}`);
-  return JSON.parse(proc.out);
+  return { code, signal, out: proc.out, err: proc.err };
+}
+
+async function cli(...args) {
+  const { code, signal, out, err } = await runCli(...args);
+  expect(code === 0, `debugsy ${args[0]} ended with ${code ?? signal}: ${err.trim()}`);
+  return JSON.parse(out);
 }
 
 // ── fixture ─────────────────────────────────────────────────────────────────
@@ -286,8 +306,86 @@ function E2EApp() {
   );
 }
 
-window.__e2e = { exportTrace };
+window.__e2e = { exportTrace, clear: () => dsy.clear(), regress: () => shop.checkout.error("cart total mismatch") };
 createRoot(root).render(<E2EApp />);
+`;
+
+/**
+ * A library of notes with three tools, and no panel on the page. With data-host="agent" debugsy's agent tools are
+ * there too and the notes come and go by hand; with "bridge" the notes are alone, and let agents in themselves.
+ */
+const notesSource = () => `
+import { enableAgent } from ${built("agent.js")};
+import { getPageAgentBridge, registerAgentNamespace } from ${built("bridge.js")};
+
+const secret = ${JSON.stringify(NOTE_SECRET_PARTS)}.join("-");
+const root = document.getElementById("root");
+const bridgeUrl = root.dataset.bridge;
+const notes = [{ id: "n1", text: "Rotate the key " + secret, done: false }];
+const waiting = new Set();
+const seen = { kills: 0, aborted: 0 };
+const NONE = { type: "object", properties: {}, additionalProperties: false };
+let handle = null;
+
+const register = () => {
+  handle = registerAgentNamespace({
+    namespace: "doodl",
+    version: "1.0.0",
+    label: "Doodl notes",
+    onKill: () => seen.kills++,
+    tools: [
+      { name: "list_notes", description: "The notes on this page.", tier: "read", inputSchema: NONE, handler: () => ({ notes }) },
+      {
+        name: "wait_next_note",
+        description: "Waits for the next note.",
+        tier: "read",
+        inputSchema: NONE,
+        handler: (_params, { signal }) =>
+          new Promise((resolve, reject) => {
+            const next = () => resolve({ note: notes.at(-1) });
+            waiting.add(next);
+            signal.addEventListener("abort", () => {
+              waiting.delete(next);
+              seen.aborted++;
+              reject(signal.reason);
+            });
+          }),
+      },
+      {
+        name: "mark_note_done",
+        description: "Marks a note as done.",
+        tier: "write",
+        inputSchema: { type: "object", properties: { id: { type: "string", maxLength: 40 } }, required: ["id"], additionalProperties: false },
+        handler: ({ id }) => {
+          const note = notes.find((one) => one.id === id);
+          if (!note) return { error: { code: 404, message: "No such note" } };
+          note.done = true;
+          return { ok: true };
+        },
+      },
+    ],
+  });
+};
+
+window.__notes = {
+  register,
+  unregister: () => handle.unregister(),
+  allow: (namespacePermissions) => void enableAgent({ bridgeUrl, namespacePermissions }),
+  pair: (code) => getPageAgentBridge().submitPairingCode(code),
+  state: () => ({
+    ...seen,
+    waiting: waiting.size,
+    done: notes.filter((note) => note.done).map((note) => note.id),
+    killed: getPageAgentBridge().getState().killed,
+  }),
+};
+
+if (root.dataset.host === "agent") {
+  enableAgent({ bridgeUrl });
+} else {
+  register();
+  getPageAgentBridge().enable({ bridgeUrl, headlessPill: true });
+}
 `;
 
 /** esbuild is no dependency of its own here: it is the one the library is built with */
@@ -296,10 +394,10 @@ function loadEsbuild() {
   return createRequire(tsup)("esbuild");
 }
 
-async function bundleFixture() {
-  const outfile = path.join(TMP, "fixture.js");
+async function bundleFixture(name, contents) {
+  const outfile = path.join(TMP, `${name}.js`);
   await loadEsbuild().build({
-    stdin: { contents: fixtureSource(), loader: "jsx", resolveDir: LIBRARY, sourcefile: "agent-e2e-fixture.jsx" },
+    stdin: { contents, loader: "jsx", resolveDir: LIBRARY, sourcefile: `agent-e2e-${name}.jsx` },
     bundle: true,
     format: "esm",
     platform: "browser",
@@ -340,15 +438,22 @@ async function serveRoute(handlers, incoming, outgoing) {
   await pipeline(Readable.fromWeb(response.body), outgoing);
 }
 
-/** Two pages over one bundle: `/ws-app` goes to the broker itself, `/csp-app` through `/api/debugsy` */
-async function startServer({ bundle, handlers, brokerPort }) {
-  const page = (bridge) =>
+/**
+ * Two pages over the fixture: `/ws-app` goes to the broker itself, `/csp-app` through `/api/debugsy`. Two over the
+ * notes: `/notes-app` with debugsy's tools beside them, `/pill-app` with them alone.
+ */
+async function startServer({ bundle, notes, handlers, brokerPort }) {
+  const socket = `ws://127.0.0.1:${brokerPort}/ws`;
+  const page = (bridge, script = "/fixture.js", host = "") =>
     `<!doctype html><meta charset="utf-8"><title>debugsy agent e2e</title>` +
-    `<div id="root" data-bridge="${bridge}"></div><script type="module" src="/fixture.js"></script>`;
+    `<div id="root" data-bridge="${bridge}" data-host="${host}"></div><script type="module" src="${script}"></script>`;
   const routes = {
-    "/ws-app": [{ "content-type": "text/html" }, page(`ws://127.0.0.1:${brokerPort}/ws`)],
+    "/ws-app": [{ "content-type": "text/html" }, page(socket)],
     "/csp-app": [{ "content-type": "text/html", "content-security-policy": CSP }, page("/api/debugsy")],
+    "/notes-app": [{ "content-type": "text/html" }, page(socket, "/notes.js", "agent")],
+    "/pill-app": [{ "content-type": "text/html" }, page(socket, "/notes.js", "bridge")],
     "/fixture.js": [{ "content-type": "text/javascript" }, bundle],
+    "/notes.js": [{ "content-type": "text/javascript" }, notes],
   };
   server = createServer((incoming, outgoing) => {
     const { pathname } = new URL(incoming.url, "http://127.0.0.1");
@@ -653,6 +758,202 @@ async function killLatch({ mcp, app }) {
   return "strip with KILL while closed; KILL cut the line; still killed after a reload";
 }
 
+const DOODL_TOOLS = ["doodl_list_notes", "doodl_wait_next_note", "doodl_mark_note_done"];
+const toolNames = async (mcp) => (await mcp.request("tools/list")).result.tools.map(({ name }) => name);
+
+/**
+ * Does something on the page and waits for the server to say that there are other tools. `tools/list` is asked only
+ * after that: asked before, its answer would be what the server has told already.
+ */
+async function changedBy(mcp, what, act) {
+  // What is still on its way from before must not count: longer than the server waits to say it
+  await sleep(500);
+  const before = mcp.changes();
+  await act();
+  await until(`notifications/tools/list_changed after ${what}`, () => mcp.changes() > before);
+  return toolNames(mcp);
+}
+
+/** 7. A second library on the bridge: its own tools, its own permission, the same redaction and the same KILL */
+async function twoLibraries({ browser, mcp, origin }) {
+  const app = await openFixture(browser, `${origin}/notes-app`);
+  try {
+    const { page } = app;
+    const inNotes = (name, argument) => page.evaluate(([method, input]) => window.__notes[method](input), [name, argument]);
+    const state = () => inNotes("state");
+    const { pairingCode } = await mcp.ask("debugsy_tabs");
+    await inNotes("pair", pairingCode);
+    const { tabId } = await until("tab of /notes-app", () => tabAt(mcp, "/notes-app"));
+    const early = await toolNames(mcp);
+    expect(!early.some((name) => name.startsWith("doodl_")), "doodl tools before doodl registered");
+
+    const listed = await changedBy(mcp, "registering doodl", () => inNotes("register"));
+    for (const name of ["debugsy_overview", ...DOODL_TOOLS]) expect(listed.includes(name), `tools/list has no ${name}`);
+    const { tools } = await cli("tools");
+    const namespaces = new Set(tools.map(({ namespace }) => namespace));
+    expect(namespaces.has("debugsy") && namespaces.has("doodl"), `debugsy tools lists ${[...namespaces].join(", ")}`);
+    for (const name of DOODL_TOOLS) expect(tools.some((tool) => tool.name === name), `debugsy tools has no ${name}`);
+
+    const notes = await mcp.tool("doodl_list_notes", { tabId });
+    expect(!notes.isError && notes.body.notes?.[0]?.id === "n1", `doodl_list_notes: ${notes.body.error?.message}`);
+    expect(notes.body.notes[0].text === "Rotate the key [REDACTED]", "the secret in a doodl note isn't [REDACTED]");
+    const refused = await mcp.tool("doodl_mark_note_done", { tabId, id: "n1" });
+    expect(refused.isError && refused.body.error?.code === FORBIDDEN, "doodl_mark_note_done wasn't refused under read");
+    expect((await state()).done.length === 0, "the refused call ran");
+
+    await inNotes("allow", { debugsy: "read", doodl: "write" });
+    await until("write permission for doodl", async () => {
+      const tab = await tabAt(mcp, "/notes-app");
+      return tab?.namespaces.find(({ namespace }) => namespace === "doodl")?.permission === "write";
+    });
+    const marked = await mcp.tool("doodl_mark_note_done", { tabId, id: "n1" });
+    expect(!marked.isError && marked.body.ok === true, `doodl_mark_note_done: ${marked.body.error?.message}`);
+    expect((await state()).done.join() === "n1", "the note isn't done");
+
+    const without = await changedBy(mcp, "unregistering doodl", () => inNotes("unregister"));
+    expect(!without.some((name) => name.startsWith("doodl_")), "doodl tools after doodl unregistered");
+    const again = await changedBy(mcp, "registering doodl again", () => inNotes("register"));
+    expect(DOODL_TOOLS.every((name) => again.includes(name)), "doodl tools didn't come back");
+
+    const waiting = mcp.tool("doodl_wait_next_note", { tabId });
+    // Looked at below. Until then a failure before this one must not leave it unhandled
+    waiting.catch(() => {});
+    await until("doodl_wait_next_note on the page", async () => (await state()).waiting === 1);
+    const changes = mcp.changes();
+    await page.evaluate(() => window.__DEBUGSY_AGENT__.kill());
+    const cut = await waiting;
+    expect(cut.isError && [NO_TAB, KILLED].includes(cut.body.error?.code), `the waiting call ended with ${cut.text}`);
+    const after = await state();
+    expect(after.killed && after.kills === 1, `onKill ran ${after.kills} times`);
+    expect(after.aborted === 1 && after.waiting === 0, "the call under way wasn't aborted");
+    expect((await latch(page)) === "1", "KILL set no latch");
+    await until("end of the tab", async () => !(await hasTab(mcp, tabId)));
+    await until("notifications/tools/list_changed after KILL", () => mcp.changes() > changes);
+    expect(!(await toolNames(mcp)).some((name) => name.startsWith("doodl_")), "doodl tools after KILL");
+    noPageErrors(app);
+    return "3 doodl tools came and went; write refused under read, done under write; secret [REDACTED]; KILL aborted the wait";
+  } finally {
+    await app.context.close();
+  }
+}
+
+/** A browser under automation shows no pill, so this one says that it isn't */
+const AS_A_PERSON = () => Object.defineProperty(Navigator.prototype, "webdriver", { configurable: true, get: () => false });
+
+/** 8. All a page without the panel shows of the agent */
+async function headlessPill({ browser, mcp, origin }) {
+  const app = await openFixture(browser, `${origin}/pill-app`, AS_A_PERSON);
+  try {
+    const { page } = app;
+    // Playwright's selectors reach into the open shadow root
+    const pill = page.locator("devtools-agent-pill .dbg-pill");
+    await pill.waitFor();
+    expect((await page.locator("debugsy-host").count()) === 0, "there is a debugsy panel on the page");
+    const pair = pill.getByRole("button", { name: /^Pair/ });
+    const kill = pill.getByRole("button", { name: "Kill" });
+    await pair.waitFor();
+    await kill.waitFor();
+
+    const { pairingCode } = await mcp.ask("debugsy_tabs");
+    page.once("dialog", (dialog) => void dialog.accept(pairingCode));
+    await pair.click();
+    const { tabId, namespaces } = await until("tab of /pill-app", () => tabAt(mcp, "/pill-app"));
+    expect(namespaces.map(({ namespace }) => namespace).join() === "doodl", "the tab has other namespaces than doodl");
+    await pair.waitFor({ state: "hidden" });
+    const title = await pill.getByRole("status").getAttribute("title");
+    expect(title === "May read this page", `the pill's status says "${title}"`);
+    const notes = await mcp.tool("doodl_list_notes", { tabId });
+    expect(!notes.isError, `doodl_list_notes: ${notes.body.error?.message}`);
+
+    await kill.click();
+    await until("end of the tab", async () => !(await hasTab(mcp, tabId)));
+    expect((await latch(page)) === "1", "KILL set no latch");
+    const after = await page.evaluate(() => window.__notes.state());
+    expect(after.killed && after.kills === 1, `onKill ran ${after.kills} times`);
+    await page.locator("devtools-agent-pill").waitFor({ state: "detached" });
+    noPageErrors(app);
+    return "pill in its own shadow root, paired by its button, connected; its KILL latched and cut the line";
+  } finally {
+    await app.context.close();
+  }
+}
+
+/** Commits of the fixture's counter that a trace holds */
+const commitsIn = (trace) =>
+  JSON.parse(trace)
+    .events.filter(({ kind, component }) => kind === "render" && component === "E2ECounter")
+    .reduce((all, { commits = 1 }) => all + commits, 0);
+
+/** 9. A log before and after a change, and whether each keeps within a budget */
+async function diffAndBudgets({ browser, origin }) {
+  const app = await openFixture(browser, `${origin}/ws-app`);
+  try {
+    const { page } = app;
+    /** The log as a file, once it has this many commits of the counter: lines that are close together wait a little */
+    const save = async (name, commits) => {
+      const trace = await until(`${commits} commits in the log`, async () => {
+        const text = await page.evaluate(() => window.__e2e.exportTrace());
+        return commitsIn(text) >= commits && text;
+      });
+      noLeak(trace, "the exported trace");
+      const file = path.join(TMP, `${name}.debugsy.json`);
+      writeFileSync(file, trace);
+      return file;
+    };
+    const budgetsFile = (name, spec) => {
+      const file = path.join(TMP, `${name}.budgets.json`);
+      writeFileSync(file, JSON.stringify(spec));
+      return file;
+    };
+    const lenient = budgetsFile("lenient", { maxErrors: 1000, maxRenders: 1000 });
+    const strict = budgetsFile("strict", { maxErrors: 0 });
+    /** The exit code and the report */
+    const budgets = async (...args) => {
+      const { code, out, err } = await runCli("budgets", ...args);
+      expect(out.trim(), `debugsy budgets ended with ${code} and no report: ${err.trim()}`);
+      return { code, ...JSON.parse(out) };
+    };
+
+    await page.locator("#e2e-act").click();
+    const baseline = await save("baseline", 1);
+    await page.locator("#e2e-act").click();
+    await page.locator("#e2e-act").click();
+    await page.evaluate(() => window.__e2e.regress());
+    const regressed = await save("regressed", 3);
+
+    const diff = await cli("inspect-trace", baseline, "--diff", regressed);
+    expect(diff.incompleteWindow === false, `inspect-trace --diff: incomplete (${diff.reasons?.join(", ")})`);
+    expect(diff.errors?.new?.some(({ message }) => message === "cart total mismatch"), "inspect-trace --diff: the new error isn't new");
+    const counter = diff.renders?.find(({ component }) => component === "E2ECounter");
+    expect(counter?.commits.delta >= 2, `inspect-trace --diff: E2ECounter commits ${JSON.stringify(counter?.commits)}`);
+
+    const kept = await budgets(baseline, "--spec", lenient);
+    expect(kept.code === 0 && kept.passed === true && kept.incompleteWindow === false, `lenient budgets: exit ${kept.code}`);
+    const broken = await budgets(regressed, "--spec", strict);
+    const [errors] = broken.checks;
+    expect(broken.code === 1 && broken.passed === false, `strict budgets: exit ${broken.code}`);
+    expect(errors.budget === "maxErrors" && errors.passed === false && errors.actual > 0, `strict budgets: ${JSON.stringify(errors)}`);
+    const typo = await runCli("budgets", baseline, "--spec", budgetsFile("typo", { maxErorrs: 0 }));
+    expect(typo.code === 1 && typo.err.includes('There is no budget "maxErorrs"'), `a budget with a typo: exit ${typo.code}`);
+
+    // What `clear` took might have broken any budget
+    await page.evaluate(() => window.__e2e.clear());
+    await page.locator("#e2e-act").click();
+    const cleared = await save("cleared", 1);
+    const unsure = await budgets(cleared, "--spec", lenient);
+    expect(unsure.code === 1 && unsure.passed === false && unsure.incompleteWindow === true, `cleared log: exit ${unsure.code}`);
+    expect(unsure.reasons.includes("cleared") && unsure.checks.every((one) => one.passed), `cleared log: ${JSON.stringify(unsure.reasons)}`);
+    const allowed = await budgets(cleared, "--spec", lenient, "--allow-incomplete");
+    expect(allowed.code === 0 && allowed.passed === true && allowed.incompleteWindow === true, `--allow-incomplete: exit ${allowed.code}`);
+    const partial = await cli("inspect-trace", baseline, "--diff", cleared);
+    expect(partial.incompleteWindow === true && partial.reasons.includes("after: cleared"), "inspect-trace --diff: the hole isn't said");
+    noPageErrors(app);
+    return "diff names the new error and renders; budgets exit 0 and 1; a cleared log fails unless allowed";
+  } finally {
+    await app.context.close();
+  }
+}
+
 // ── run ─────────────────────────────────────────────────────────────────────
 
 let browser = null;
@@ -665,10 +966,11 @@ const watchdog = setTimeout(() => {
 watchdog.unref();
 
 try {
-  const bundle = await bundleFixture();
+  const bundle = await bundleFixture("fixture", fixtureSource());
+  const notes = await bundleFixture("notes", notesSource());
   const { createDebugsyDevHandlers } = await import(pathToFileURL(path.join(MCP, "dist/next-route.js")).href);
   const session = await startBroker();
-  const origin = await startServer({ bundle, handlers: createDebugsyDevHandlers(), brokerPort: session.port });
+  const origin = await startServer({ bundle, notes, handlers: createDebugsyDevHandlers(), brokerPort: session.port });
   const mcp = startMcp();
   // The signals are this script's: its exit ends the browser too
   browser = await chromium.launch({ headless: true, handleSIGINT: false, handleSIGTERM: false, handleSIGHUP: false });
@@ -688,6 +990,10 @@ try {
   await check(2, () => strictCsp(context));
   await check(4, () => strangers(context));
   await check(5, () => killLatch(context));
+  // Each in a browser context of its own, which no KILL above has latched
+  await check(7, () => twoLibraries(context));
+  await check(8, () => headlessPill(context));
+  await check(9, () => diffAndBudgets(context));
   for (const proc of printed) noLeak(proc.out + proc.err, `what ${proc.name} printed`);
 } catch (error) {
   setupError = firstLine(error);
