@@ -122,12 +122,9 @@ sources:
   - title: "React DevTools source: WhatChanged.js (\"Why did this render?\")"
     url: "https://raw.githubusercontent.com/facebook/react/main/packages/react-devtools-shared/src/devtools/views/Profiler/WhatChanged.js"
     checked: 2026-11-03
-  - title: "debugsy 26.12.0: package README"
-    url: "https://github.com/n-uf/debugsy/blob/v26.12.0/packages/debugsy/README.md"
-    checked: 2026-12-12
-  - title: "debugsy 26.12.0: changelog"
-    url: "https://github.com/n-uf/debugsy/blob/v26.12.0/packages/debugsy/CHANGELOG.md"
-    checked: 2026-12-12
+  - title: "debugsy 0.0.0-v2: package README"
+    url: "https://github.com/n-uf/debugsy/blob/v0.0.0-v2/packages/debugsy/README.md"
+    checked: 2026-12-25
 related:
   - /blog/react-debugging-tools
   - /use-cases/react-render-count
@@ -287,17 +284,25 @@ Start outside DevTools.
 
 The Components tab shows values as they are now, and the Profiler covers the session you recorded. A log of your own values that builds up while you use the page needs code in the page.
 
-debugsy is an in-process [React debug panel](/) by n-uf: a component you mount in your app that shows one ordered log of debug messages, render counts and dependency changes. Its `useWhyDidYouUpdate` hook compares each key of the object you pass with the previous render, with `Object.is`, and logs the keys that changed, saying `same value` when a new object or array equals the old one:
+debugsy is an in-process [React debug panel](/) by n-uf: a component you mount in your app that shows one ordered log of your debug messages, errors and what changed between renders. Its `useWhyRendered` hook compares the values you pass from one commit to the next and logs the ones that changed, with a verdict such as `equal-recreated` for a new object with the same content:
 
 ```tsx
-import { useWhyDidYouUpdate } from "@n-uf/debugsy/core";
+import { useWhyRendered } from "@n-uf/debugsy/react";
 
 // inside CartRow
-useWhyDidYouUpdate("CartRow", { item, onRemove });
+useWhyRendered("CartRow", { item, onRemove });
 ```
 
-Mount `<DebugsyLook />` once near the root and switch on the Deps toggle, or run `window.debugsy.enable("dependencies")` in the console: the hook does nothing until the `dependencies` debug point is on. Each change then gets a line that starts `📝 [CartRow] onRemove: function changed`, in order with your other debug messages, for as long as the page runs. `useRenderTracker`, which counts renders, is covered in [counting renders](/use-cases/react-render-count).
+**Still on debugsy 26.12.x or older?** There the hook is `useWhyDidYouUpdate` from `@n-uf/debugsy/core`, the panel is `<DebugsyLook />`, and the point is `dependencies`. The new version drops all three; see the [migration notes](https://github.com/n-uf/debugsy/blob/v0.0.0-v2/packages/debugsy/README.md#migrating-from-v1).
 
-It sees only the components where you call its hooks, and only the values you pass in. It has no component tree, no editing and no flame charts, so it doesn't replace React DevTools. It doesn't stop renders, and it doesn't remove itself from production builds. Load the panel with a dynamic `import()` behind a development check, because a static import leaves the panel in the build whatever check surrounds the mount; the hook stays in your bundle either way. Install debugsy with `npm i @n-uf/debugsy`. {{live:/blog/react-devtools-mcp}}To give a coding agent a view of the Components tab's data, see [React DevTools MCP](/blog/react-devtools-mcp).{{/live}}
+Mount `<DebugsyPanel />` from `@n-uf/debugsy/panel` once near the root. The hook's lines are off at the start: press Alt+Shift+D (⌥⇧D on a Mac) and click Deps, or add `?debug=perf:renders` to the address. In our run with debugsy 0.0.0-v2 (React 19.3.1, 2026-12-25), with two rows, each character typed in the note field logged this line once per row:
+
+```text
+CartRow: onRemove fn-recreated
+```
+
+`fn-recreated` means `onRemove` is a new function each time. `useRenderTracker`, which watches how often a component renders, is covered in [counting renders](/use-cases/react-render-count).
+
+The hook sees only what you pass it, where you call it. The panel has no component tree, no editing and no flame charts, so it doesn't replace React DevTools. debugsy doesn't stop renders. In a production build the panel and the hook do nothing, so a plain import is enough. Install it with `npm i @n-uf/debugsy`. {{live:/blog/react-devtools-mcp}}To give a coding agent a view of the Components tab's data, see [React DevTools MCP](/blog/react-devtools-mcp).{{/live}}
 
 debugsy is independent and isn't affiliated with Meta or the React team.

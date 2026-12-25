@@ -13,7 +13,7 @@ takeaways:
   - "A React error's component stack lists the component that threw and the names and source locations of its parents. In production the names are minified, and source maps decode them."
   - "A production build of React leaves out the full error text. The minified error links to react.dev/errors/<code>, which rebuilds the message."
   - "Next.js leaves browser source maps off in production builds unless productionBrowserSourceMaps is true, and Vite's build.sourcemap defaults to false."
-  - "A breakpoint shows one moment. To see which value changed on which render, an in-page log such as debugsy's useWhyDidYouUpdate records the sequence for the values you pass in."
+  - "A breakpoint shows one moment. To see which value changed on which render, an in-page log such as debugsy's useWhyRendered records the sequence for the values you pass in."
 faq:
   - q: "How do I debug React in Chrome?"
     a: "Install the React Developer Tools extension for Chrome and use its Components panel to inspect props and state. To pause code, click a line number in the Sources panel, add a conditional breakpoint, or put a debugger statement in your code. The Network panel shows each request's status, size, time and what initiated it."
@@ -110,12 +110,9 @@ sources:
   - title: "Build options: build.sourcemap (Vite)"
     url: "https://vite.dev/config/build-options"
     checked: 2026-11-03
-  - title: "debugsy 26.12.0: package README"
-    url: "https://github.com/n-uf/debugsy/blob/v26.12.0/packages/debugsy/README.md"
-    checked: 2026-12-12
-  - title: "debugsy 26.12.0: changelog"
-    url: "https://github.com/n-uf/debugsy/blob/v26.12.0/packages/debugsy/CHANGELOG.md"
-    checked: 2026-12-12
+  - title: "debugsy 0.0.0-v2: package README"
+    url: "https://github.com/n-uf/debugsy/blob/v0.0.0-v2/packages/debugsy/README.md"
+    checked: 2026-12-25
 related:
   - /blog/react-debugging-tools
   - /blog/maximum-update-depth-exceeded
@@ -235,28 +232,28 @@ For levels, namespaces and a way to switch logs off, see [how logging libraries 
 
 ### When the question is what changed between renders
 
-Breakpoints and `console.log` are weakest at one question: which value changed on which render. debugsy, an in-process [React debug panel](/), is built for that. Mount `<DebugsyLook />` once near the root and call `useWhyDidYouUpdate` in the component you suspect, passing the values to watch:
+Breakpoints and `console.log` are weakest at one question: which value changed on which render. debugsy, an in-process [React debug panel](/), is built for that. Mount `<DebugsyPanel />` from `@n-uf/debugsy/panel` once near the root and call `useWhyRendered` in the component you suspect, passing the values to watch:
 
 ```tsx
-import { useWhyDidYouUpdate } from "@n-uf/debugsy/core";
+import { useWhyRendered } from "@n-uf/debugsy/react";
 
 function OrderList({ filters, onSelect }: Props) {
-  useWhyDidYouUpdate("OrderList", { filters, onSelect });
+  useWhyRendered("OrderList", { filters, onSelect });
   // ...
 }
 ```
 
-Turn on the panel's Deps toggle (⌘+D opens the panel, and a second press shows the full log), or run `window.debugsy.enable("dependencies")` in the console. From then on, each render that changes one of those keys adds lines like these to the log (our jsdom run with 26.12.0 on 2026-12-12, with an inline `filters` object and an inline `onSelect`):
+**Still on debugsy 26.12.x or older?** There the hook is `useWhyDidYouUpdate` from `@n-uf/debugsy/core`, the panel is `<DebugsyLook />`, and the point is `dependencies`. The new version drops all three names, as the [migration notes](https://github.com/n-uf/debugsy/blob/v0.0.0-v2/packages/debugsy/README.md#migrating-from-v1) explain.
+
+Render lines are off at the start. Press Alt+Shift+D (⌥⇧D on a Mac) and click Deps, or add `?debug=perf:renders` to the address. In our run with debugsy 0.0.0-v2 (React 19.3.1, 2026-12-25), typing one letter in a search box above this list, with an inline `filters` object and an inline `onSelect`, logged:
 
 ```text
-🔄 [OrderList] Dependencies changed:
-📦 [OrderList] filters: object changed (#1), same value 🚀
-📝 [OrderList] onSelect: function changed (#1) (function → function) 🚀
+OrderList: filters equal-recreated, onSelect fn-recreated
 ```
 
-It compares each key with the previous render with `Object.is`, so a new object with the same contents counts as a change, and the line says `same value` when it does. It sees only the components where you call it and the values you pass, and it only logs: it doesn't stop a render or a loop. `(#1)` counts the changes to that key, and 🚀 marks the start-up phase; the page on [finding what causes a re-render](/use-cases/why-did-this-component-render) explains the marks.
+`equal-recreated` means a new object with the same content, and `fn-recreated` a new function. The mount logs nothing. The hook sees only what you pass, and it only logs: it doesn't stop a render or a loop. [Finding what causes a re-render](/use-cases/why-did-this-component-render) goes further.
 
-Install debugsy with `npm i @n-uf/debugsy`; the home page linked above has the mount steps. It doesn't remove itself from production builds, and a check around the mount doesn't keep it out: load the panel with a dynamic `import()` behind a development check. `useWhyDidYouUpdate` stays in the build, without the panel as long as you import it from `/core`.
+Install with `npm i @n-uf/debugsy`; the home page linked above has the mount steps. In a production build the panel and the hook do nothing, so a plain import is enough.
 
 ## Debug a React app in Chrome
 

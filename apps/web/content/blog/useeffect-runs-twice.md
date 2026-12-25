@@ -53,12 +53,9 @@ sources:
   - title: "MDN: RequestInit"
     url: "https://developer.mozilla.org/en-US/docs/Web/API/RequestInit"
     checked: 2026-11-03
-  - title: "debugsy 26.12.0: package README"
-    url: "https://github.com/n-uf/debugsy/blob/v26.12.0/packages/debugsy/README.md"
-    checked: 2026-12-12
-  - title: "debugsy 26.12.0: changelog"
-    url: "https://github.com/n-uf/debugsy/blob/v26.12.0/packages/debugsy/CHANGELOG.md"
-    checked: 2026-12-12
+  - title: "debugsy 0.0.0-v2: package README"
+    url: "https://github.com/n-uf/debugsy/blob/v0.0.0-v2/packages/debugsy/README.md"
+    checked: 2026-12-25
 related:
   - /use-cases/useeffect-which-dependency-changed
   - /blog/useeffect-dependency-array
@@ -278,47 +275,45 @@ To confirm Strict Mode, run a production build or remove the wrapper for a minut
 
 ## See the sequence in debugsy
 
-The console is enough for one effect. When you want setup, cleanup and your own messages in one ordered log, debugsy is an in-process [React debug panel](/): a component you mount in your own app that shows debug messages, render counts and dependency changes in one list. It is independent and not affiliated with Meta, the React team, Vercel or the Vite project.
+The console is enough for one effect. When you want setup, cleanup and your own messages in one ordered log, debugsy is an in-process [React debug panel](/): a component you mount in your own app that shows debug messages, renders and effect runs in one list. It is independent and not affiliated with Meta, the React team, Vercel or the Vite project.
 
-Install it with `npm i @n-uf/debugsy`; the home page has the mount steps. Declare a debug point for the effect, then log from the setup and the cleanup:
+Install it with `npm i @n-uf/debugsy`; the home page has the mount steps. Declare a debug point for the effect, log from the setup and the cleanup, and give `useEffectTracker` the effect's own list:
 
 ```tsx
 import { useEffect } from "react";
-import { dsy, registerModule, useWhyDidYouUpdate } from "@n-uf/debugsy/core";
+import { defineModule } from "@n-uf/debugsy";
+import { useEffectTracker } from "@n-uf/debugsy/react";
 
-registerModule("effects", {
+const effectsLog = defineModule("effects", {
   label: "Effects",
-  emoji: "🔁",
-  description: "Effect setup and cleanup",
-  points: {
-    todos: {
-      emoji: "📋",
-      label: "Todos",
-      description: "TodoList effect",
-    },
-  },
+  points: { todos: { label: "Todos", description: "TodoList effect" } },
 });
 
 export function TodoList({ userId }: { userId: string }) {
-  useWhyDidYouUpdate("TodoList", { userId });
-
   useEffect(() => {
-    dsy.log("todos", "effect setup", { userId });
-    return () => dsy.log("todos", "effect cleanup", { userId });
+    effectsLog.todos.info("effect setup", { userId });
+    return () => effectsLog.todos.info("effect cleanup", { userId });
   }, [userId]);
+  useEffectTracker("TodoList", [userId], { depNames: ["userId"] });
 
   // ...
 }
 ```
 
-A call to a debug point that isn't switched on is dropped, so switch `todos` on in the panel (⌘+D shows it) and reload, or open the page with `?debug=todos`. A mount in Strict Mode then logs `effect setup`, `effect cleanup` and `effect setup`, each with the same `{ userId }`.
+**Still on debugsy 26.12.x or older?** There the closest hook is `useWhyDidYouUpdate`, you declare points with `registerModule`, both come from `@n-uf/debugsy/core`, the panel is `<DebugsyLook />`, and the hook's point is `dependencies`. None of these names work in the new version; the [migration notes](https://github.com/n-uf/debugsy/blob/v0.0.0-v2/packages/debugsy/README.md#migrating-from-v1) list them all.
 
-`useWhyDidYouUpdate` adds the other half. After each render it compares the values you pass with the previous render's, using `Object.is`, and logs only what changed. Strict Mode's extra cycle re-runs the same render's effect with the same values, so it produces no change line; a real dependency change does. The hook does nothing until the `dependencies` point is on (the panel's Deps toggle, or `window.debugsy.enable("dependencies")`), and the first render after that is the baseline. For a string like `userId`, the default level writes the summary line `🔄 [TodoList] Dependencies changed:` with the values as its data (under `changes`: `data.changes.userId`). The Verbose level, set with the panel's level button, adds a line of its own:
+Your points start switched off, and so does `perf:renders`, where the hook writes. In development, open the page with `?debug=effects:todos,perf:renders`, or switch Effects and Deps on in the panel (Alt+Shift+D shows it) and reload. In our run with debugsy 0.0.0-v2 (React 19.3.1, 2026-12-25), under Strict Mode, we mounted `TodoList` with user 42 and then switched to 43:
 
 ```text
-🔧 [TodoList] userId: string → string (#1) 🚀
+effect setup
+TodoList: effect mounted
+effect cleanup
+effect setup
+effect cleanup
+effect setup
+TodoList: effect ran again, userId value-changed
 ```
 
-The `🚀` marks debugsy's start-up phase, which ends 5 seconds after the last tracked change.
+The mount is the first four lines: your setup, cleanup and setup, all with `userId` 42 in their data, and one line from the hook, which doesn't count Strict Mode's extra run. The last three are a real change: the old value is cleaned up, the new one is set up, and the hook names `userId`.
 
-The use case on how to [see which dependency changed](/use-cases/useeffect-which-dependency-changed) covers the hook in full. debugsy sees only the components where you call its hooks and the values you pass, and it never stops an effect or a loop. It doesn't remove itself from production builds either, so load the panel with a dynamic `import()` behind a development check; a check around the mount alone isn't enough. The log calls and the hook are part of your component, so they ship too.
+The use case on how to [see which dependency changed](/use-cases/useeffect-which-dependency-changed) covers the hook in full. debugsy sees only the components where you call its hooks and the values you pass, and it never stops an effect or a loop. In a production build the panel and the hook do nothing. Your log calls stay in the component, with logged values hidden.

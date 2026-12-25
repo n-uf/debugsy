@@ -53,18 +53,9 @@ sources:
   - title: "React: StrictMode"
     url: "https://react.dev/reference/react/StrictMode"
     checked: 2026-11-29
-  - title: "debugsy 26.11.7: package README"
-    url: "https://github.com/n-uf/debugsy/blob/v26.11.7/packages/debugsy/README.md"
-    checked: 2026-11-29
-  - title: "debugsy 26.11.7: changelog"
-    url: "https://github.com/n-uf/debugsy/blob/v26.11.7/packages/debugsy/CHANGELOG.md"
-    checked: 2026-11-29
-  - title: "debugsy 26.12.0: package README (owner stack of captured warnings)"
-    url: "https://github.com/n-uf/debugsy/blob/v26.12.0/packages/debugsy/README.md"
-    checked: 2026-12-12
-  - title: "debugsy 26.12.0: changelog"
-    url: "https://github.com/n-uf/debugsy/blob/v26.12.0/packages/debugsy/CHANGELOG.md"
-    checked: 2026-12-12
+  - title: "debugsy 0.0.0-v2: package README"
+    url: "https://github.com/n-uf/debugsy/blob/v0.0.0-v2/packages/debugsy/README.md"
+    checked: 2026-12-25
 related:
   - /blog/too-many-re-renders
   - /blog/maximum-update-depth-exceeded
@@ -75,7 +66,7 @@ If React logs "Cannot update a component while rendering a different component",
 
 The rule is on react.dev. Its useState page allows a set call during rendering only from the component that is rendering, and says that calling another component's set function there is an error. So you can't update a component from inside the function body of a different component, even through a prop or a store.
 
-The console text and behavior below come from our own runs with React 19.3.1 on 2026-11-29, in Node with a simulated DOM (happy-dom).
+The console text and behavior below come from our own runs with React 19.3.1 on 2026-11-29, in Node with a simulated DOM (happy-dom). Where a run is newer, its date is given with it.
 
 ## What does the warning say?
 
@@ -213,28 +204,27 @@ debugsy can keep React's warning in the [React debug panel](/), next to your own
 ```tsx
 "use client";
 
-import { captureReactWarnings, DebugsyLook } from "@n-uf/debugsy";
+import { captureReactWarnings } from "@n-uf/debugsy/react";
+import { DebugsyPanel } from "@n-uf/debugsy/panel";
 
 captureReactWarnings(true);
 
-export function DebugPanel() {
-  return <DebugsyLook />;
+export function DebugTools() {
+  return <DebugsyPanel />;
 }
 ```
 
-With debugsy 26.11.7, the broken `Cart` produced one `warn` entry under the built-in `react` point, which opting in switches on. Its line is debugsy's short form:
+**Still on debugsy 26.12.x or older?** There `captureReactWarnings` comes from `@n-uf/debugsy` or `@n-uf/debugsy/core`, the panel is `<DebugsyLook />`, the point is `react` and the hook is `useWhyDidYouUpdate`. The new version drops these forms, and the point is now `system:react`; see the [migration notes](https://github.com/n-uf/debugsy/blob/v0.0.0-v2/packages/debugsy/README.md#migrating-from-v1).
 
-```text
-Cannot update CheckoutPage while rendering Cart
-```
+In our run with debugsy 0.0.0-v2 (React 19.3.1, 2026-12-25), the broken `Cart` produced one `warn` entry in the `system:react` point, which is on from the start. Its message is React's full sentence with both names filled in. React's own `console.error` call still ran first, with the same four arguments.
 
-The entry's data holds both names, a count and React's full message. React's own `console.error` call still ran first, with the same four arguments, and debugsy then echoed its line with `console.log`.
+React had printed the message once for `Cart` and didn't again, so there was still one entry after a remount. When we sent the same arguments to `console.error` twice more ourselves, debugsy added entries with counts 2 and 3, and its Errors view showed all of them as one, marked `×3`.
 
-A repeat with the same two names raises the count instead of adding an entry. React had printed the message once for `Cart` and didn't again, so the count stayed at 1 through more renders and a remount. When we sent the same arguments to `console.error` twice more ourselves, there was still one entry, now ending in `(×3)`.
+React's message and its stack are still what find the bad call. The entry also has an `ownerStack` where React gives one in development: the components that created the one that was rendering. Ours read `at CheckoutPage`, then `at App`, each with a file, line and column. That's where those components create the next one, not the line of the bad call. Capture is development only, and a production build of the same page logged nothing.
 
-React's message and its stack are still what find the bad call. debugsy decodes the names and groups repeats, and with 26.11.7 our entry held no stack. Since 26.12.0 the entry's data has an `ownerStack` field where React gives one in development: the components that created the one concerned. In a jsdom run of the broken `Cart` with 26.12.0 on 2026-12-12 it read `at CheckoutPage` followed by a file, line and column: the place where `CheckoutPage` renders `Cart`, not the line of the bad call. The same entry kept `kind`, both names and React's full message. Capture is development only: our `NODE_ENV=production` run logged no entry, while the same script in development logged one. The prop form, `<DebugsyLook captureReactWarnings />`, captures only while the panel is mounted. In our runs it caught the warning when the page rendered after the panel, even when an effect showed the page right after mount. It missed it when the panel and the broken page mounted in the same render, and since React didn't print the message again, later renders added no entry. That's why the snippet calls `captureReactWarnings(true)` at the top of the module.
+The panel captures React's warnings by default while it's mounted. In our runs `<DebugsyPanel />` alone caught this one when the page rendered after the panel, even when an effect showed the page right after mount. It missed it when the panel and the broken page mounted in the same render, and since React doesn't print the message again, later renders added no entry. That's why the snippet calls `captureReactWarnings(true)` at the top of the module.
 
-debugsy also helps with the next question, why the new effect runs again. `useWhyDidYouUpdate` logs which of the values you pass it changed between renders. We passed `total` and `onTotal`, switched its point on with `dsy.enable("dependencies")`, and with the inline callback it listed `onTotal` as a changed function each time the parent rendered again. `total` got no line. Install debugsy with `npm i @n-uf/debugsy`. It needs React 19. The snippet above imports the panel statically, so it ships in a production build. To keep it out, import `captureReactWarnings` from `@n-uf/debugsy/core` and load `DebugsyLook` with a dynamic `import()` behind a development check. debugsy is independent and not affiliated with Meta or the React team.
+debugsy also helps with the next question, why the new effect runs again. `useEffectTracker` from `@n-uf/debugsy/react` logs an effect's runs with the dependencies that changed. You give it the effect's list, written out again: `useEffectTracker("Cart", [total, onTotal], { depNames: ["total", "onTotal"] })`. With the `perf:renders` point on (**Deps** in the panel) and the inline callback, it logged `Cart: effect ran again, onTotal fn-recreated` each time the parent rendered again, and never named `total`. Install debugsy with `npm i @n-uf/debugsy`. Its hooks and panel need React 19. In a production build the panel renders nothing and capture does nothing, so the static import above is fine. debugsy is independent and not affiliated with Meta or the React team.
 
 ### A store write during render
 

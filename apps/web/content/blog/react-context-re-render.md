@@ -13,7 +13,7 @@ takeaways:
   - "memo doesn't stop it. A memoized component still re-renders for a context it uses, because memo only compares props."
   - "A provider that writes value={{ items, addItem }} passes a new object each time it renders, so every reader re-renders whenever the provider does. useMemo and useCallback keep the value the same until its data changes."
   - "Splitting state and dispatch into two contexts keeps components that only dispatch out of state updates. A store read with useSyncExternalStore lets each component subscribe to one slice."
-  - "debugsy's useWhyDidYouUpdate logs a context value as changed only if you pass it in. It logs and never stops a render."
+  - "debugsy's useWhyRendered logs a context value as changed only if you pass it in. It logs and never stops a render."
 faq:
   - q: "Does React context re-render all child components?"
     a: "No, only the components that read the context. The useContext page says React re-renders the children that use a particular context, starting from the provider that receives a different value. A component that doesn't call useContext for it isn't re-rendered by the change, provided the provider gets its children as a prop, not as JSX it creates itself."
@@ -68,12 +68,9 @@ sources:
   - title: "React DevTools source: ProfilerSettings.js (setting label)"
     url: "https://raw.githubusercontent.com/facebook/react/main/packages/react-devtools-shared/src/devtools/views/Settings/ProfilerSettings.js"
     checked: 2026-11-03
-  - title: "debugsy 26.12.0: package README"
-    url: "https://github.com/n-uf/debugsy/blob/v26.12.0/packages/debugsy/README.md"
-    checked: 2026-12-12
-  - title: "debugsy 26.12.0: changelog"
-    url: "https://github.com/n-uf/debugsy/blob/v26.12.0/packages/debugsy/CHANGELOG.md"
-    checked: 2026-12-12
+  - title: "debugsy 0.0.0-v2: package README"
+    url: "https://github.com/n-uf/debugsy/blob/v0.0.0-v2/packages/debugsy/README.md"
+    checked: 2026-12-25
 related:
   - /blog/when-does-react-re-render
   - /blog/prevent-re-renders-react
@@ -310,26 +307,33 @@ For fixes that aren't about context, such as moving state down or passing JSX as
 
 The Profiler's "Context changed" line, described above, tells you that a context was the reason for one render. To follow it over time, compare what the component received on two renders. The guide to [finding what causes a re-render in React](/use-cases/why-did-this-component-render) does that three ways.
 
-debugsy is an in-process [React debug panel](/): a component you mount in your own app, with one ordered log of debug messages, render counts and dependency changes. Its `useWhyDidYouUpdate` hook compares the object you pass with the previous render, key by key, with `Object.is`. It doesn't watch context on its own, so pass in what you want checked. Put it in the provider to see why the value changed:
+debugsy is an in-process [React debug panel](/): a component you mount in your own app, with one ordered log of debug messages, render counts and dependency changes. Its `useWhyRendered` hook compares the object you pass between one commit and the next, key by key. It doesn't watch context on its own, so pass in what you want checked. Put it in the provider to see why the value changed:
 
 ```tsx
-import { useWhyDidYouUpdate } from "@n-uf/debugsy/core";
+import { useWhyRendered } from "@n-uf/debugsy/react";
 
 // inside the first example's CartProvider, rendering <CartContext value={value}>
 const value = { items, addItem };
-useWhyDidYouUpdate("CartProvider", { items, addItem, value });
+useWhyRendered("CartProvider", { items, addItem, value });
 ```
 
-Switch on the Deps toggle (the `dependencies` debug point) in the panel, or run `window.debugsy.enable("dependencies")` in the console. Add an item (the first render after you switch it on only sets the baseline), then dismiss the toast. The log looks like this, with your own counts:
+**Still on debugsy 26.12.x or older?** There the hook is `useWhyDidYouUpdate` from `@n-uf/debugsy/core`, the panel is `<DebugsyLook />`, and the point is `dependencies`. None of these names work in the new version; the [migration notes](https://github.com/n-uf/debugsy/blob/v0.0.0-v2/packages/debugsy/README.md#migrating-from-v1) list them all.
+
+In a reader, pass the context value the same way: `const cart = useCart()`, then `useWhyRendered("CartBadge", { cart })`. Switch on the `perf:renders` point with **Deps** in the panel (Alt+Shift+D opens it), or add `?debug=perf:renders` to the address in development. Add an item, then dismiss the toast. In our run with debugsy 0.0.0-v2 (React 19.3.1, 2026-12-25), the dismiss click logged:
 
 ```text
-🔄 [CartProvider] Dependencies changed:
-📝 [CartProvider] addItem: function changed (#1) (function → function) 🚀
-📦 [CartProvider] value: object changed (#1) 🚀
+CartBadge: cart value-changed
+CartProvider: addItem fn-recreated, value value-changed
 ```
 
-The 🚀 marks debugsy's start-up phase, which ends five seconds after the last tracked change. `items` isn't listed because it didn't change: the same array, a new wrapper around it. That's the whole bug. (We ran this in jsdom with 26.12.0 on 2026-12-12. `value` carries no `same value` mark because it holds `addItem`, a new function each time; a wrapper object holding only equal values would get the mark.) After the `useMemo` fix the same click logs one line, `🔁 [CartProvider] Rendered with no passed value changed: own state, context or its parent`: the provider still renders for its own `toast` state, but `value` stays the same object, so its readers don't. In a reader, pass the context value the same way: `const cart = useCart()`, then `useWhyDidYouUpdate("CartBadge", { cart })`. If the log says `CartBadge` rendered with no passed value changed, the cause wasn't its context but its parent or its own state, and [why a component re-rendered](/use-cases/why-did-this-component-render) shows how to tell those apart.
+`items` isn't listed because it didn't change: the same array, a new wrapper around it. That's the whole bug. `value` reads `value-changed`, not `equal-recreated`, because it holds `addItem`, a new function each time. After the `useMemo` fix the same click logs one line, and nothing for `CartBadge`:
 
-The hook sees only the components where you call it and only the values you pass, and does nothing while Deps is off. It logs; it never stops a render.
+```text
+CartProvider: no passed value changed (own state, context or parent)
+```
 
-Install debugsy with `npm i @n-uf/debugsy`. debugsy doesn't remove itself from production builds, so load the panel with a dynamic `import()` behind a development check. That covers the panel only; the hook call stays in your code. It is independent and not affiliated with Meta, the React team or the Zustand project.
+The provider still renders for its own `toast` state, but `value` stays the same object, so its readers don't. If the log says `CartBadge` rendered with no passed value changed, the cause wasn't its context but its parent or its own state, and [why a component re-rendered](/use-cases/why-did-this-component-render) shows how to tell those apart.
+
+The hook sees only the components where you call it and only the values you pass, and writes nothing while the point is off. It logs; it never stops a render.
+
+Install debugsy with `npm i @n-uf/debugsy` and mount `<DebugsyPanel />` from `@n-uf/debugsy/panel`. In a production build the panel renders nothing and the hook does nothing. It is independent and not affiliated with Meta, the React team or the Zustand project.

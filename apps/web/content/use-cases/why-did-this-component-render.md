@@ -1,6 +1,6 @@
 ---
 title: "Find what causes a re-render in React (3 ways)"
-description: "Three ways to find what causes a re-render in React: the DevTools Profiler, a small hook you paste in, and debugsy's useWhyDidYouUpdate."
+description: "Three ways to find what causes a re-render in React: the DevTools Profiler, a small hook you paste in, and debugsy's useWhyRendered."
 h1: "How to find what's causing a React component to re-render"
 mainKeyword: "react find what causes re render"
 kind: use-case
@@ -11,7 +11,7 @@ takeaways:
   - "A React component renders again when its own state changes, when a parent renders, or when a context it reads changes."
   - "memo compares props, and hooks compare dependencies and context values, with Object.is, so a new object or function counts as a change even when its contents are the same."
   - "The React DevTools Profiler can record why each component rendered, but only for a session you record, and it doesn't show where the new value was created."
-  - "debugsy's useWhyDidYouUpdate logs which keys of an object you pass changed between renders, and says \"same value\" when a new object or array equals the old one. It sees only the values you pass in."
+  - "debugsy's useWhyRendered logs which of the values you pass changed between commits, and marks a new object or array with the old contents equal-recreated. It sees only the values you pass in."
 faq:
   - q: "Why did my component render again?"
     a: "Its own or an ancestor's state was updated, or a context it reads got a different value. React's Render and Commit page names the state update as the trigger; by default React then renders every component nested inside the updated one. The useContext page adds that components reading a context re-render when the provider's value changes, compared with Object.is."
@@ -22,7 +22,7 @@ faq:
   - q: "How do I see re-renders in React DevTools?"
     a: "Turn on \"Highlight updates when components render\" in the DevTools settings to see components as they render. For the reason, tick \"Record why each component rendered while profiling\" in the Profiler settings, record a session, and select the component to read its \"Why did this render?\" section. The labels are taken from the DevTools source on GitHub (checked 2026-11-03)."
   - q: "Can I leave the re-render tracking in production?"
-    a: "Not without a guard. A dynamic import() behind a development check keeps debugsy's panel out, but useWhyDidYouUpdate still ships unless a production build swaps it for a stub. The why-did-you-render README says it should never be used in production. A hook you wrote yourself stays in your bundle until you delete it."
+    a: "It depends on the tool. debugsy's useWhyRendered does nothing in a production build, and the panel imported from /panel renders nothing there. The why-did-you-render README says it should never be used in production. A hook you wrote yourself stays in your bundle, logging, until you delete it."
 sources:
   - title: "React Developer Tools (react.dev)"
     url: "https://react.dev/learn/react-developer-tools"
@@ -66,18 +66,15 @@ sources:
   - title: "React DevTools changelog (GitHub)"
     url: "https://raw.githubusercontent.com/facebook/react/main/packages/react-devtools/CHANGELOG.md"
     checked: 2026-11-03
-  - title: "debugsy 26.12.0: package README"
-    url: "https://github.com/n-uf/debugsy/blob/v26.12.0/packages/debugsy/README.md"
-    checked: 2026-12-12
-  - title: "debugsy 26.12.0: changelog"
-    url: "https://github.com/n-uf/debugsy/blob/v26.12.0/packages/debugsy/CHANGELOG.md"
-    checked: 2026-12-12
+  - title: "debugsy 0.0.0-v2: package README"
+    url: "https://github.com/n-uf/debugsy/blob/v0.0.0-v2/packages/debugsy/README.md"
+    checked: 2026-12-25
 related:
   - /
   - /blog/maximum-update-depth-exceeded/
 ---
 
-To find what causes a re-render in React, start from the three reasons a component renders again: its own state changed, its parent rendered, or a context it reads changed. To tell which one it was, compare the values the component gets on two renders, by reference, and look for the one that's new. This page shows three ways to do that: the React DevTools Profiler, a small hook you write yourself, and `useWhyDidYouUpdate` from debugsy.
+To find what causes a re-render in React, start from the three reasons a component renders again: its own state changed, its parent rendered, or a context it reads changed. To tell which one it was, compare the values the component gets on two renders, by reference, and look for the one that's new. This page shows three ways to do that: the React DevTools Profiler, a small hook you write yourself, and `useWhyRendered` from debugsy.
 
 The examples use a checkout form that lags while you type.
 
@@ -110,7 +107,7 @@ To trace why a React component is re-rendering in one place, paste this. It keep
 ```tsx
 import { useEffect, useRef } from "react";
 
-export function useWhyRendered(name: string, values: Record<string, unknown>) {
+export function useChangedProps(name: string, values: Record<string, unknown>) {
   const previous = useRef<Record<string, unknown> | null>(null);
 
   useEffect(() => {
@@ -135,64 +132,73 @@ export function useWhyRendered(name: string, values: Record<string, unknown>) {
 }
 ```
 
-Call it with what you suspect: `useWhyRendered("CheckoutForm", { values, errors, onSubmit })`. A function or object that shows up as changed while its contents look identical is an unstable reference. If nothing you watched changed, the cause is something you didn't pass in: the parent, a context, or other state.
+Call it with what you suspect: `useChangedProps("CheckoutForm", { values, errors, onSubmit })`. A function or object that shows up as changed while its contents look identical is an unstable reference. If nothing you watched changed, the cause is something you didn't pass in: the parent, a context, or other state.
 
 It compares by reference only. You add it to each component by hand and take it out again when you're done.
 
 ## Find what causes a re-render in React with debugsy
 
-debugsy is an in-process [React debug panel](/): a component you mount in your own app that shows one ordered log of debug messages, render counts and dependency changes. Its `useWhyDidYouUpdate` hook does the same job as the hook above, and the results land in that log, so you can debug a component re-render without leaving the page. The source is on [GitHub](https://github.com/n-uf/debugsy).
+debugsy is an in-process [React debug panel](/): a component you mount in your own app that shows one ordered log of debug messages, render counts and dependency changes. Its `useWhyRendered` hook does the same job as the hook above, and the results land in that log, so you can debug a component re-render without leaving the page. The source is on [GitHub](https://github.com/n-uf/debugsy).
 
 Install debugsy with `npm i @n-uf/debugsy`. It needs React 19. The [home page](/) has the mount steps.
+
+**Still on debugsy 26.12.x or older?** There the hook is `useWhyDidYouUpdate` from `@n-uf/debugsy/core`, the panel is `<DebugsyLook />`, and the point is `dependencies`. None of these names work in the new version; the [migration notes](https://github.com/n-uf/debugsy/blob/v0.0.0-v2/packages/debugsy/README.md#migrating-from-v1) list them all.
 
 Mount the panel once near the root, then call the hook in the component you're chasing.
 
 ```tsx
-import { useWhyDidYouUpdate } from "@n-uf/debugsy/core";
+import { useWhyRendered } from "@n-uf/debugsy/react";
 
-// <DebugsyLook /> is loaded once, near the app root, with a dynamic import()
+// <DebugsyPanel /> from "@n-uf/debugsy/panel" is mounted once, near the app root
 
 // inside the component
 function CheckoutForm({ values, errors, onSubmit }: Props) {
-  useWhyDidYouUpdate("CheckoutForm", { values, errors, onSubmit });
+  useWhyRendered("CheckoutForm", { values, errors, onSubmit });
   // ...
 }
 ```
 
 ### Turn dependency tracking on
 
-The hook does nothing until the `dependencies` debug point is on. The panel starts hidden. Press ⌘+D to open it (once for the compact controls, again for the full log) and switch on the Deps toggle, or run this in the console:
+The hook logs nothing until the `perf:renders` debug point is on. Press Alt+Shift+D (⌥⇧D on a Mac) for the panel's tray and click **Deps**. In development or test you can also add `?debug=perf:renders` to the address, or call this in code:
 
-```js
-window.debugsy.enable("dependencies")
+```ts
+import { dsy } from "@n-uf/debugsy";
+
+dsy.enable("perf:renders");
 ```
 
-The choice is kept in `localStorage` (`surface-debug-config`). In development, `NEXT_PUBLIC_SURFACE_DEBUG=dependencies` turns it on at start. The first render after you switch it on becomes the baseline, and changes are logged from the render after that.
+A choice made in the panel or with `dsy` is kept in `localStorage` (`debugsy:v2`). The component's first commit is the baseline, so lines start with the second.
 
 ### Read the log
 
-After each render, the hook compares every key of the object you passed with the previous render, with `Object.is` as React does. In our run with 26.12.0 on 2026-12-12 (a jsdom test; the page passed `values: { name }`, `errors: {}` and an inline `onSubmit`, and the name changed three times, more than five seconds apart), the third change looked like this:
+After each commit, the hook compares every value you passed with the one from the commit before and says what kind of change it is. In our run with debugsy 0.0.0-v2 (React 19.3.1, 2026-12-25) the page passed `values: { name }`, `errors: {}` and an inline `onSubmit`, and the name changed three times. The third change wrote this line:
 
 ```text
-🔄 [CheckoutForm] Dependencies changed:
-📦 [CheckoutForm] values: object changed (#3)
-📦 [CheckoutForm] errors: object changed (#3), same value
-📝 [CheckoutForm] onSubmit: function changed (#3) (function → function)
+CheckoutForm: values value-changed, errors equal-recreated, onSubmit fn-recreated
 ```
 
-The first line carries the from and to value of every changed key as data, with a `verdict` for each: `same`, `different` or `unknown`. The data is `{ component, renders, changes }`, so a key's record is `data.changes[key]`. The number in `(#3)` counts how many times that key has changed so far. A primitive gets its own line only at the verbose or debug level (the panel's Quiet / Normal / Verbose button).
+`value-changed` is a different value. `equal-recreated` is a new object with the same contents: `errors` was rebuilt as an empty object on every render, which is the kind of change you can fix. `fn-recreated` is a new function. `type-changed`, `added` and `removed` cover the rest. Contents are compared only a few levels deep and up to fixed limits, and what debugsy can't compare in full is never called equal.
 
-`same value` means the new value equals the old one by content: `errors` was rebuilt as an empty object on every render, which is the kind of change you can fix. Arrays, plain objects, `Date`, `Map`, `Set` and React elements are compared by content, up to 10 levels and 1,000 values per key; two different functions are always different, and class instances and DOM nodes count as equal only if they are the same object. Anything it can't fully compare is left unmarked. When every changed value is equal like this, one more line follows: `♻️ [CheckoutForm] Avoidable unless its own state or context changed: every changed value is equal by value`. It is never a verdict on the render, because debugsy sees only the values you pass. Pass state and context beside the props to have them named: `{ ...props, open, theme }`.
+Open a row in the panel to see each value's old and new contents. The event itself also has, per key, a `count` of its changes, whether it's `frequent` (three changes in quick succession) and its `phase` (`init` while the page starts up, then `runtime`), for code that reads the log.
 
-Lines are written at most once per `throttleMs`, 100 ms by default, but every render is still compared with the one before it. Changes inside the window are held and joined into one line, such as `object changed (#6) in 2 renders`, written when the window ends.
+`explainRender`, which the panel uses when you open a row, puts a line into a sentence. In another run, where only `errors` was rebuilt, it gave:
 
-A render where none of the keys changed writes one line, tagged `no-prop-change`: `🔁 [CheckoutForm] Rendered with no passed value changed: own state, context or its parent`. At the Normal level only the first of a run is written. If the form keeps rendering and that is all you see, the cause is a value you didn't pass in, the same "parent rendered" case the Profiler reports.
+```text
+CheckoutForm rendered with 1 passed value changed: errors (new object, equal by value). Avoidable unless own state or context changed: every changed value is equal by value.
+```
 
-A key that keeps changing gets ` ⚠️ FREQUENT` at the end of its line, and the line is logged as a warning. That only happens after start-up. debugsy treats the app as starting up until 5 seconds pass with no tracked change; each tracked change restarts the 5 seconds. During start-up every key line ends with ` 🚀`, and a fast-changing key gets ` 📋 INIT` instead of the warning. So type a little, stop for five seconds, then type again. A loop that never pauses never leaves start-up, so it shows `📋 INIT`, not `⚠️ FREQUENT`.
+It says "unless" because debugsy sees only the values you pass. Pass state and context beside the props to have them named: `{ ...props, open, theme }`.
 
-"Frequent" means the key changes often, not that it's a bug: `values` should change on every keystroke. The flag is useful on a key you didn't expect to change, like `onSubmit`.
+Lines are written at most once per `throttleMs`, 100 ms by default, and what changes in between is joined into one line. A commit where none of the passed values changed writes this:
 
-An optional third argument, `onFrequentChanges`, is called with `{ changesCount, hasFrequentChanges, changeTypes, frequentChangeTypes }` after a commit that finds frequent changes, at most once per `throttleMs` for each instance. The hook also returns the latest of that object, which follows every changed commit, not only the logged ones.
+```text
+CheckoutForm: no passed value changed (own state, context or parent)
+```
+
+If the form keeps rendering and that is all you see, the cause is something you didn't pass in: the component's own state, a context, or a parent that rendered.
+
+When 8 commits with a change land within 2 seconds, debugsy also warns that the component churns, and calls `onChurn` if you pass it in the options, the third argument: `{ onChurn }`. `values` changing on every keystroke is expected. A key you didn't expect to change, like `onSubmit`, is the one to chase.
 
 The hook sees only the components where you call it and only the values you pass. It doesn't read React's internals or trace context on its own. To check a context, pass it in: `{ auth: useContext(AuthContext) }`. If a component re-renders in a loop until React gives up, the article on [maximum update depth exceeded](/blog/maximum-update-depth-exceeded/) covers that case.
 
@@ -202,7 +208,7 @@ Most of them come back to one fact: a new object or function is never equal to t
 
 ### A function created in render
 
-An inline handler is a new function on every render. The log shows it as `function changed`.
+An inline handler is a new function on every render. The log shows it as `fn-recreated`.
 
 ```tsx
 // before
@@ -217,7 +223,7 @@ const onSubmit = useCallback((order) => post("/buy", { productId, order }), [pro
 
 ### An object or array created in render
 
-`{ theme, locale }` written in JSX is a new object each time (`object changed` in the log).
+`{ theme, locale }` written in JSX is a new object each time (`equal-recreated` in the log while the contents stay the same).
 
 ```tsx
 // before
@@ -264,9 +270,9 @@ const ShippingForm = memo(function ShippingForm({ onSubmit }: Props) {
 |---|---|---|---|---|
 | Runs | Browser extension or standalone app | Library that patches React in your app | Your component code | Panel in your app |
 | Setup | Install, tick the setting, record | Dev dependency, JSX `importSource` in Babel, `wdyr.js` as the first import | Paste, call per component | Install from npm, mount, call the hook, switch on Deps |
-| Shows | Props, state, hooks or context changed, or the parent rendered | Re-renders it flags as potentially avoidable | Changed keys you pass | From and to per key you pass, a same-value mark, a counter, a frequent flag |
+| Shows | Props, state, hooks or context changed, or the parent rendered | Re-renders it flags as potentially avoidable | Changed keys you pass | From and to per value you pass, with a verdict; a churn warning |
 | React | Not stated on react.dev's DevTools page | Latest version tested with React 19 only; React 18 uses its v8 readme, 16 and 17 v7 | Whatever your app runs | 19 |
-| In production | Nothing in your code | README says never | Stays until deleted | Hook ships; load the panel with a dynamic import |
+| In production | Nothing in your code | README says never | Stays until deleted | Hook and `/panel` do nothing |
 
 The why-did-you-render cells come from its README, checked 2026-11-03. {{live:/blog/why-did-you-render-alternative}}Its setup in Next.js and Vite, and two more tools, React Scan and React Render Tracker, are in [this comparison of the alternatives](/blog/why-did-you-render-alternative).{{/live}}
 

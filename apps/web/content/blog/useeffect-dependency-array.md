@@ -62,12 +62,9 @@ sources:
   - title: "React: You Might Not Need an Effect"
     url: "https://react.dev/learn/you-might-not-need-an-effect"
     checked: 2026-11-03
-  - title: "debugsy 26.12.0: package README"
-    url: "https://github.com/n-uf/debugsy/blob/v26.12.0/packages/debugsy/README.md"
-    checked: 2026-12-12
-  - title: "debugsy 26.12.0: changelog"
-    url: "https://github.com/n-uf/debugsy/blob/v26.12.0/packages/debugsy/CHANGELOG.md"
-    checked: 2026-12-12
+  - title: "debugsy 0.0.0-v2: package README"
+    url: "https://github.com/n-uf/debugsy/blob/v0.0.0-v2/packages/debugsy/README.md"
+    checked: 2026-12-25
 related:
   - /use-cases/useeffect-which-dependency-changed
   - /blog/maximum-update-depth-exceeded
@@ -286,25 +283,24 @@ When an effect runs more often than you expect, React's useEffect page gives a c
 
 A hook can do the comparing for you. The use case on how to [check which useEffect dependency changed](/use-cases/useeffect-which-dependency-changed) has a hand-written one and the full debugsy walkthrough.
 
-debugsy is an in-process debug panel for React 19 apps. Its `useWhyDidYouUpdate` hook compares the values you pass with the previous render, key by key with `Object.is`, and logs the ones that changed. It doesn't read the useEffect dependency array, so you pass the same values in:
+debugsy is an in-process debug panel for React 19 apps. Its `useEffectTracker` hook names the dependencies that changed between two runs. It runs an effect of its own and doesn't read yours, so you write the useEffect dependency array a second time:
 
 ```tsx
-import { useWhyDidYouUpdate } from "@n-uf/debugsy/core";
+import { useEffectTracker } from "@n-uf/debugsy/react";
 
 // inside SearchResults, next to the effect
-useWhyDidYouUpdate("SearchEffect", { query, pageSize, params });
+useEffectTracker("SearchEffect", [params], { depNames: ["params"] });
 ```
 
-Mount `<DebugsyLook />` once near the app root. The hook does nothing until the `dependencies` debug point is on: switch on the Deps toggle in the panel, or run `window.debugsy.enable("dependencies")` in the console. The log then shows only the keys that changed. In the example from the objects section, `query` and `pageSize` stay the same and `params` is the one that changes:
+**Still on debugsy 26.12.x or older?** There the closest hook is `useWhyDidYouUpdate` from `@n-uf/debugsy/core`, the panel is `<DebugsyLook />`, and the point is `dependencies`. None of these names work in the new version; the [migration notes](https://github.com/n-uf/debugsy/blob/v0.0.0-v2/packages/debugsy/README.md#migrating-from-v1) list them all.
+
+Mount `<DebugsyPanel />` from `@n-uf/debugsy/panel` once near the app root. The lines go to the `perf:renders` point, which is off at the start: press Alt+Shift+D for the panel's tray and click Deps. With the example from the objects section, the log fills with the first of these lines, and every tenth run within a second adds the second:
 
 ```text
-🔄 [SearchEffect] Dependencies changed:
-📦 [SearchEffect] params: object changed (#30) in 29 renders, same value 🚀 📋 INIT
-♻️ [SearchEffect] Avoidable unless its own state or context changed: every changed value is equal by value
+SearchEffect: effect ran again, params equal-recreated
+SearchEffect: effect loops, 10 runs within 1000 ms, params equal-recreated
 ```
 
-Those lines are from our jsdom run with 26.12.0 on 2026-12-12, with the loop cut off after 40 renders; your counts will differ. The stand-in request resolved at once; with a slower real request you get one batch of lines per render. `same value` says `params` is a new object with the same contents each time, and `in 29 renders` says one line stands for 29 renders, because lines are written at most once per 100 ms while every render is still compared. The `♻️` line follows when every changed value is equal by value. It's hedged on purpose: debugsy sees only what you pass in, and here the component's own state also changed.
+Both are from our run with debugsy 0.0.0-v2 (React 19.3.1, 2026-12-25), with a stand-in request that resolved at once and stopped answering after 40 calls. A real request is often too slow for the second line: ten re-runs have to fit in one second, unless you raise `burstWindowMs`. `equal-recreated` says `params` is a new object with the same content each time: React sees a change where the values show none. debugsy warns; it never stops a loop, and it sees only the components where you call its hooks. If the changing dependency sets state, the [article on that error](/blog/maximum-update-depth-exceeded) has a checklist.
 
-`🚀` marks lines logged during debugsy's start-up phase, and `📋 INIT` marks a key that keeps changing in that phase. Start-up ends five seconds after the last tracked change, so a loop that never pauses keeps both marks. debugsy warns; it never stops a loop, and it sees only the components where you call its hooks. If the changing dependency sets state, the [article on that error](/blog/maximum-update-depth-exceeded) has a checklist.
-
-Install debugsy with `npm i @n-uf/debugsy`. It doesn't remove itself from production builds: load the panel with a dynamic `import()` behind a development check, because a static import leaves the panel in the build whatever surrounds the mount. The hook ships with your component. The mount code is on [debugsy's home page](/). debugsy is independent and not affiliated with Meta or the React team.
+Install debugsy with `npm i @n-uf/debugsy`. The mount code is on [debugsy's home page](/). In a production build the panel from `/panel` renders nothing and the hook does nothing. debugsy is independent and not affiliated with Meta or the React team.

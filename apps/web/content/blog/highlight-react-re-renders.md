@@ -13,7 +13,7 @@ takeaways:
   - "A render is React calling your component, and React changes DOM nodes only where the result differs. In our run, a child rendered five times with no DOM change."
   - "Setting state to an identical value, or mutating an array and setting it again, is skipped or ignored by React, so check that a render happened before blaming the highlighter."
   - "React Performance tracks put component render durations on the browser's Performance panel. react.dev says they work only in development and profiling builds."
-  - "In development, debugsy outlines components that carry its ref, labelled with a render count. With useWhyDidYouUpdate under the same name, the label adds changed props; a new object with equal contents is marked \"same value\"."
+  - "In development, debugsy outlines components that carry its ref, labelled with a render count. With useWhyRendered under the same name, the label adds changed props; a new object with equal contents is marked \"same value\"."
 faq:
   - q: "Does a highlighted re-render mean the DOM changed?"
     a: "Don't assume it does. The setting's label is about components rendering, and react.dev defines rendering as React calling your components. React changes DOM nodes only where the new result differs from the last one. To check what the browser repainted, Chrome has a separate option on its Rendering tab, called paint flashing."
@@ -72,18 +72,9 @@ sources:
   - title: "Rendering performance, DevTools Rendering tab (Chrome for Developers)"
     url: "https://developer.chrome.com/docs/devtools/rendering/performance"
     checked: 2026-11-29
-  - title: "debugsy 26.11.7: package README"
-    url: "https://github.com/n-uf/debugsy/blob/v26.11.7/packages/debugsy/README.md"
-    checked: 2026-11-29
-  - title: "debugsy 26.11.7: changelog"
-    url: "https://github.com/n-uf/debugsy/blob/v26.11.7/packages/debugsy/CHANGELOG.md"
-    checked: 2026-11-29
-  - title: "debugsy 26.12.0: package README"
-    url: "https://github.com/n-uf/debugsy/blob/v26.12.0/packages/debugsy/README.md"
-    checked: 2026-12-12
-  - title: "debugsy 26.12.0: changelog"
-    url: "https://github.com/n-uf/debugsy/blob/v26.12.0/packages/debugsy/CHANGELOG.md"
-    checked: 2026-12-12
+  - title: "debugsy 0.0.0-v2: package README"
+    url: "https://github.com/n-uf/debugsy/blob/v0.0.0-v2/packages/debugsy/README.md"
+    checked: 2026-12-25
 related:
   - /blog/how-to-use-react-devtools
   - /use-cases/why-did-this-component-render
@@ -240,41 +231,38 @@ It makes sense when you want highlights across the page from a setup that lives 
 
 ### debugsy's render highlight
 
-debugsy is an in-process [React debug panel](/) by n-uf that you mount inside your app. Since 26.11.7 it can also outline components in your page. Here's `PriceTag` with two hooks and a ref:
+debugsy is an in-process [React debug panel](/) by n-uf that you mount inside your app. It can also outline components in your page. Here's `PriceTag` with two hooks and a ref:
 
 ```tsx
 // the PriceTag from above, watched by debugsy
-import { useRenderTracker, useWhyDidYouUpdate } from "@n-uf/debugsy/core";
+import { useRenderTracker, useWhyRendered } from "@n-uf/debugsy/react";
 
 const PriceTag = memo(function PriceTag({ amount, format }: Props) {
-  useWhyDidYouUpdate("PriceTag", { amount, format });
+  useWhyRendered("PriceTag", { amount, format });
   const { highlightRef } = useRenderTracker("PriceTag", { highlight: true });
   return <b ref={highlightRef}>{new Intl.NumberFormat("en-US", format).format(amount)}</b>;
 });
 ```
 
-Put `highlightRef` on the component's element. Each committed render flashes an outline there with that instance's render count. With `useWhyDidYouUpdate` under the same name, the label also names the changed props, as in the README's `Card ×7 · items (same value), onClick`.
+**Still on debugsy 26.12.x or older?** There the hooks come from `@n-uf/debugsy/core`, the one that names values is `useWhyDidYouUpdate`, the panel is `<DebugsyLook />`, and the point is `dependencies`. None of these names work in the new version; the [migration notes](https://github.com/n-uf/debugsy/blob/v0.0.0-v2/packages/debugsy/README.md#migrating-from-v1) list them all.
 
-With the broken parent, our run's label read `PriceTag ×1` at mount, then `×2 · format` through `×4 · format` over three input events, with no DOM change on `<b>`. With 26.12.0 (run 2026-12-12) the same labels read `PriceTag ×2 · format (same value)` through `×4`: `(same value)` marks a prop that is a new object equal to the old one by content. With `USD`, no new label followed the mount. The label named `format` with the `dependencies` debug point off and no panel mounted. We read the labels from the DOM in happy-dom (26.11.7) and jsdom (26.12.0); neither does layout, so we gave elements a made-up size; we didn't try a browser. `highlightRenders(false)` or the panel's **Flash** word turns highlights off.
+Put `highlightRef` on the component's element. Each committed render flashes an outline there with that instance's render count. With `useWhyRendered` under the same name, the label also names the changed props, as in the README's `Card ×7 · items (same value), onClick`.
 
-With the extension, the DevTools setting needs no code change, so it's the simpler first look. debugsy needs `useRenderTracker` and the ref in each component you choose; without the ref there's no outline, and the label can't name a prop you didn't pass to `useWhyDidYouUpdate`. Changed props are matched by component name, so same-named instances that render together share them: when one of three `Row`s changed, all three labels named its prop. The highlight is development only: our production-build run made no highlight layer.
+In our run with debugsy 0.0.0-v2 (React 19.3.1, 2026-12-25, headless Chrome), the broken parent's label read `PriceTag ×1` at mount, then `PriceTag ×2 · format (same value)` through `×4` over three input events, with no DOM change on `<b>`. `(same value)` marks a prop that is a new object equal to the old one by content. With `USD`, no new label followed the mount. The label named `format` with the `perf:renders` debug point off and no panel mounted. `highlightRenders(false)` from `@n-uf/debugsy/react` or the **Highlight** word beside the panel's full log (press Alt+Shift+D twice) turns highlights off, also after a reload.
+
+With the extension, the DevTools setting needs no code change, so it's the simpler first look. debugsy needs `useRenderTracker` and the ref in each component you choose; without the ref there's no outline, and the label can't name a prop you didn't pass to `useWhyRendered`. Changed props are matched by component name, so same-named instances that render together share them: when one of three `Row`s changed, all three labels named its prop. The highlight is for development only.
 
 ## Which value changed?
 
-For a changed prop's from and to values, switch on the `dependencies` debug point, and `useWhyDidYouUpdate` writes to debugsy's log. With the broken parent and debugsy 26.12.0, three input events spaced 150 ms apart logged these six lines for the first two changes, and a similar three for the third:
+For a changed prop's from and to values, switch on the `perf:renders` debug point, and `useWhyRendered` writes to debugsy's log. With the broken parent, three input events spaced about 150 ms apart logged this line three times:
 
 ```text
-🔄 [PriceTag] Dependencies changed:
-📦 [PriceTag] format: object changed (#1), same value 🚀
-♻️ [PriceTag] Avoidable unless its own state or context changed: every changed value is equal by value
-🔄 [PriceTag] Dependencies changed:
-📦 [PriceTag] format: object changed (#2), same value 🚀 📋 INIT
-♻️ [PriceTag] Avoidable unless its own state or context changed: every changed value is equal by value
+PriceTag: format equal-recreated
 ```
 
-`amount` isn't listed because it stayed 49. `format` is listed although its contents matched each time: the object was new, and the line now says so. The `♻️` line is there because every changed value is equal by content; it says "unless" because debugsy can't see state or context. The mount wrote no change line. With the constant `USD`, nothing was logged.
+`amount` isn't listed because it stayed 49. `format` is listed although its contents matched each time: the object was new, and `equal-recreated` says so. The line's data holds the old and new values, and a row you open in the panel puts it in words: "Avoidable unless own state or context changed". It says "unless" because debugsy can't see state or context. The mount wrote no line. With the constant `USD`, nothing was logged.
 
-Install debugsy with `npm i @n-uf/debugsy`. It needs React 19. Mount `<DebugsyLook />` from a client component, press ⌘+D (Ctrl+D) to show the panel, and switch the point on with `dsy.enable("dependencies")` in code; in development you can also run `window.debugsy.enable("dependencies")` in the console. To keep the panel out of production builds, load it with a dynamic `import()` behind a development check; a static import leaves the panel in the build even when the mount is guarded. The hooks still ship; keep them on the `/core` import shown above, because the root entry brings the panel with it. For other ways to get this answer, including DevTools alone, see how to [find what causes a re-render in React](/use-cases/why-did-this-component-render).
+Install debugsy with `npm i @n-uf/debugsy`. It needs React 19. Mount `<DebugsyPanel />` from `@n-uf/debugsy/panel`, press Alt+Shift+D (⌥⇧D on a Mac) and click **Deps**, or add `?debug=perf:renders` to the address in development. In a production build the hooks do nothing and `/panel` renders nothing; our production run made no highlight layer. For other ways to get this answer, including DevTools alone, see how to [find what causes a re-render in React](/use-cases/why-did-this-component-render).
 
 ## Is every highlighted component a problem?
 

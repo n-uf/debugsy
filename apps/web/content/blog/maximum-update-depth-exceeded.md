@@ -12,7 +12,7 @@ takeaways:
   - "The usual cause is an effect that sets state and either has no dependency array or lists an object, array or function that is new on every render."
   - "\"Too many re-renders\" is a different error: state is being set during render, for example onClick={handleClick()}."
   - "To find the culprit, compare each dependency between two renders with Object.is and fix the one that differs."
-  - "debugsy's useWhyDidYouUpdate marks a value that keeps changing. It warns and never stops the loop."
+  - "debugsy's useEffectTracker names the dependencies that changed and warns when the effect keeps re-running. It never stops the loop."
 faq:
   - q: "What does \"Maximum update depth exceeded\" mean in React?"
     a: "A component keeps scheduling state updates that trigger more updates, and React has counted too many nested ones. The message on react.dev says React limits the number of nested updates to prevent infinite loops. The fix is to remove whatever re-triggers the update, usually an effect's dependency or a missing guard."
@@ -76,12 +76,9 @@ sources:
   - title: "React source: scripts/error-codes/codes.json (error 185 and 301 text)"
     url: "https://github.com/facebook/react/blob/main/scripts/error-codes/codes.json"
     checked: 2026-11-03
-  - title: "debugsy 26.12.0: package README"
-    url: "https://github.com/n-uf/debugsy/blob/v26.12.0/packages/debugsy/README.md"
-    checked: 2026-12-12
-  - title: "debugsy 26.12.0: changelog"
-    url: "https://github.com/n-uf/debugsy/blob/v26.12.0/packages/debugsy/CHANGELOG.md"
-    checked: 2026-12-12
+  - title: "debugsy 0.0.0-v2: package README"
+    url: "https://github.com/n-uf/debugsy/blob/v0.0.0-v2/packages/debugsy/README.md"
+    checked: 2026-12-25
 related:
   - /use-cases/why-did-this-component-render/
   - /
@@ -334,20 +331,23 @@ useLayoutEffect(() => {
 
 ## Debugging a render loop with debugsy
 
-debugsy is an [in-app React debug panel](/) that shows structured logs, render counts and dependency changes in one ordered list inside your own app. Two of its hooks fit this bug. Install debugsy with `npm i @n-uf/debugsy`.
+debugsy is an [in-app React debug panel](/) that shows structured logs, renders and effect runs in one ordered list inside your own app. Two of its hooks fit this bug. Install debugsy with `npm i @n-uf/debugsy`.
+
+**Still on debugsy 26.12.x or older?** There you call `useWhyDidYouUpdate` and `useRenderTracker` from `@n-uf/debugsy/core`, the tracker takes `renderThreshold` and `onExcessiveRenders`, the panel is `<DebugsyLook />`, and the point is `dependencies`. `useRenderTracker` keeps its name but moves to `/react` with new options; the rest doesn't work in the new version. The [migration notes](https://github.com/n-uf/debugsy/blob/v0.0.0-v2/packages/debugsy/README.md#migrating-from-v1) list it all.
 
 Put both hooks in the looping component, here `Results` from the parent and child example:
 
 ```jsx
 import { useEffect } from "react";
-import { useRenderTracker, useWhyDidYouUpdate } from "@n-uf/debugsy/core";
+import { useEffectTracker, useRenderTracker } from "@n-uf/debugsy/react";
 
 function Results({ filters, onChange }) {
-  useWhyDidYouUpdate("Results", { filters, onChange });
+  useEffectTracker("Results", [filters, onChange], {
+    depNames: ["filters", "onChange"],
+  });
   useRenderTracker("Results", {
-    renderThreshold: 20,
-    onExcessiveRenders: (info) => {
-      console.warn("Results render alert", info.renderCount, info.timeElapsed);
+    onExcessive: (report) => {
+      console.warn("Results render alert", report.count, report.windowMs);
     },
   });
 
@@ -359,35 +359,25 @@ function Results({ filters, onChange }) {
 }
 ```
 
-Both hooks do nothing until the `dependencies` debug point is on: flip the Deps toggle in the panel, or run `window.debugsy.enable("dependencies")` in the console. Mount `<DebugsyLook />` once near the app root. It stays hidden until you press ⌘+D.
+Mount `<DebugsyPanel />` from `@n-uf/debugsy/panel` once near the app root, then press Alt+Shift+D (⌥⇧D on a Mac). Both hooks write to the `perf:renders` point, which is off at the start: click Deps to turn it on.
 
-`useWhyDidYouUpdate` compares each key with the previous render using `Object.is`, so a new `{ query: "a", limit: 20 }` counts as changed even when its contents are the same, and the line then says `same value`. We ran this `Results` and `Page` pair with debugsy 26.12.0 on 2026-12-12 in jsdom, with a cap in the parent that stopped the loop after 60 renders. For a loop that starts with the page, one batch of lines looked like this; your counts will differ:
-
-```
-🔄 [Results] Dependencies changed:
-📦 [Results] filters: object changed (#21) in 20 renders, same value 🚀 📋 INIT
-📝 [Results] onChange: function changed (#21) in 20 renders (function → function) 🚀 📋 INIT
-```
-
-The first entry carries the from and to values for each key, with a `verdict` (`same`, `different` or `unknown`), in `data.changes`. Here `filters` is equal by value every time (it is only recreated), while `onChange` is a different function every time. Both are new references to the effect's dependency array, so the effect runs again; memoizing both breaks the cycle. `📋 INIT` marks a key that keeps changing while debugsy is still in its start-up phase, and `🚀` marks every line logged in that phase. Start-up ends five seconds after the last tracked change, and every change restarts that timer. So a loop that never pauses stays in start-up and keeps the `📋 INIT` mark. If the loop starts later, after five quiet seconds (say, on a click), the same lines end in ` ⚠️ FREQUENT` and are logged as warnings. A key's first change is never marked.
-
-Lines are written at most once per 100 ms by default (`throttleMs`), so a fast loop doesn't write a line per render. Changes inside the window are joined into one line that says how many renders it stands for (`in 20 renders`). The `#` number counts changes. An optional third argument, `onFrequentChanges`, and the returned `{ changesCount, hasFrequentChanges, changeTypes, frequentChangeTypes }` give you the same answer in code.
-
-A loop writes a lot of lines. The panel's Find field keeps the ones whose message, point name or tag contains what you type (`Results`), and its level control can show only warnings, such as the render-rate alerts.
-
-`useRenderTracker` counts renders. When the count reaches `renderThreshold` (10 if you leave it out), it writes a warning, shows a short notice in the panel, calls `onExcessiveRenders` and starts counting again:
+We ran this `Results` and `Page` pair with debugsy 0.0.0-v2 (React 19.3.1, 2026-12-25), with a cap in the parent that stopped the loop after 60 updates. These lines were in the log:
 
 ```
-⚠️ [Results] Excessive render rate detected: 59.35 renders/sec (20 in 337ms)
+Results: effect ran again, filters equal-recreated, onChange fn-recreated
+Results: effect loops, 10 runs within 1000 ms, filters equal-recreated, onChange fn-recreated
+Results: 21 renders within 1000 ms
 ```
 
-It counts renders, not time. A healthy component reaches 20 too, only slowly, so read the renders per second in the line.
+The first line came at every re-run. `equal-recreated` means `filters` is equal by value and only made anew; `fn-recreated` means `onChange` is a new function. Both are new references in the effect's array, so it runs again, and memoizing both breaks the cycle. The second line is a warning at every tenth run within a second. The third is from `useRenderTracker`, which warns past 20 renders in a second (`maxRendersInWindow`) and calls `onExcessive`. A healthy component that renders slowly stays under that limit.
 
-debugsy warns. It doesn't stop the loop or block a render or a state update. In `onExcessiveRenders` you can log the info or set a flag in a ref, but the code still has to change. React itself throws only on the `componentDidUpdate` and `useLayoutEffect` paths; a loop through `useEffect`, like this one, gets the development warning and keeps going. debugsy also sees only the components where you call its hooks, and only the values you pass in.
+A loop writes a lot of lines. Press Alt+Shift+D once more for the full panel and type `level:warn` in its find field to keep only the warnings. The panel also captures React's own warnings, so the `useEffect` message lands in the same log when React prints it.
 
-One more limit comes from how the hooks work. They log from effects, which run after a commit, so they see loops that go through effects. "Too many re-renders" is thrown while React is still rendering the component (the check is in `renderWithHooksAgain` in React's source), before that render is committed. For that error, go by the component React names in its development log. The two hooks can't show it; debugsy's `captureReactWarnings(true)` can copy React's message and the component's name into the panel.{{live:/blog/too-many-re-renders}} There's a guide to [finding the call behind that error](/blog/too-many-re-renders).{{/live}}
+debugsy warns. It doesn't stop the loop or block a render or a state update. In `onExcessive` you can log the report or set a flag in a ref, but the code still has to change. React itself throws only on the `componentDidUpdate` and `useLayoutEffect` paths; a loop through `useEffect`, like this one, gets the development warning and keeps going. debugsy also sees only the components where you call its hooks, and only what you give them.
 
-debugsy is independent and not affiliated with Meta or the React team. It doesn't remove itself from production builds, so load the panel with a dynamic `import()` behind a development check; guarding only the mount still ships it. The two hooks remain in your components, so remove the calls when the loop is fixed. If the loop turns out to be a plain extra render and not an infinite one, the sibling guide on how to [find what causes a re-render in React](/use-cases/why-did-this-component-render/) covers that case.
+One more limit comes from how the hooks work. They log from effects, which run after a commit, so they see loops that go through effects. "Too many re-renders" is thrown while React is still rendering the component (the check is in `renderWithHooksAgain` in React's source), before that render is committed. For that error, go by the component React names in its development log. The two hooks can't show it. The panel logs the error when it's thrown after the page has loaded, and `createReactErrorHandlers()` from `@n-uf/debugsy/react`, passed to `createRoot`, adds the component stack. If the very first render throws, a panel mounted inside that app never appears, so read React's message in the console.{{live:/blog/too-many-re-renders}} There's a guide to [finding the call behind that error](/blog/too-many-re-renders).{{/live}}
+
+debugsy is independent and not affiliated with Meta or the React team. In a production build the panel from `/panel` renders nothing and these hooks do nothing, so a plain import is enough. If the loop turns out to be a plain extra render and not an infinite one, the sibling guide on how to [find what causes a re-render in React](/use-cases/why-did-this-component-render/) covers that case.
 
 ## A checklist for next time
 
@@ -395,6 +385,6 @@ debugsy is independent and not affiliated with Meta or the React team. It doesn'
 2. Open the error's JavaScript stack and find the `set` call.
 3. Look at the effect. Does it have a dependency array? Does the array hold an object, array or function created during render?
 4. Could the value being set be calculated during render? If so, delete the state and the effect. For an ordinary extra render, see [why a component re-rendered](/use-cases/why-did-this-component-render/).
-5. Log the dependencies between two renders with `Object.is`, or let [debugsy's useWhyDidYouUpdate](/) do it, and fix the one that differs.
+5. Log the dependencies between two renders with `Object.is`, or let [debugsy's useEffectTracker](/) do it, and fix the one that differs.
 6. Setting state in `componentDidUpdate` or a layout effect? Put a comparison in front of it.
 7. Run it again with `console.count` in the effect. The count should stop growing after the first few runs.

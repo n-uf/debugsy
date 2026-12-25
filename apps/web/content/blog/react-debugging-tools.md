@@ -13,7 +13,7 @@ takeaways:
   - "React Developer Tools runs as a browser extension for Chrome, Firefox and Edge, as a standalone app for Safari and other browsers, and as the built-in React Native DevTools in React Native."
   - "React Scan, why-did-you-render, React Render Tracker and debugsy all report re-renders, but they hook in differently: a script or extension, a patch of React, a script plus a UI, or a hook you call per component."
   - "Next.js documents debugging server and client code with VS Code, Chrome DevTools or Firefox DevTools, using a launch.json file or the --inspect flag."
-  - "debugsy is one entry among these. It's a panel inside your app for React 19, it sees only the components where you call its hooks, and it doesn't replace React DevTools."
+  - "debugsy is one entry among these. It's a panel inside your app for React 19, its render lines cover only the components where you call its hooks, and it doesn't replace React DevTools."
 faq:
   - q: "What is the best tool to debug React?"
     a: "There isn't one; it depends on the job. React's own page calls the React Developer Tools browser extension the easiest way to debug websites built with React, and it covers components, props and state. To step through code you set breakpoints in Chrome DevTools or VS Code, and for re-renders you add a render tool."
@@ -92,12 +92,9 @@ sources:
   - title: "reactotron-react-js on npm (registry data: licence)"
     url: "https://registry.npmjs.org/reactotron-react-js/latest"
     checked: 2026-11-03
-  - title: "debugsy 26.12.0: package README"
-    url: "https://github.com/n-uf/debugsy/blob/v26.12.0/packages/debugsy/README.md"
-    checked: 2026-12-12
-  - title: "debugsy 26.12.0: changelog"
-    url: "https://github.com/n-uf/debugsy/blob/v26.12.0/packages/debugsy/CHANGELOG.md"
-    checked: 2026-12-12
+  - title: "debugsy 0.0.0-v2: package README"
+    url: "https://github.com/n-uf/debugsy/blob/v0.0.0-v2/packages/debugsy/README.md"
+    checked: 2026-12-25
 related:
   - /blog/why-did-you-render-alternative
   - /use-cases/react-render-count
@@ -120,7 +117,7 @@ This isn't a ranking. What we say about another tool comes from its own README o
 | VS Code debugger | Breakpoints and stepping in the editor | Editor | `launch.json` | Not stated |
 | Next.js debugging | Server and client code of a Next.js app | VS Code, Chrome or Firefox DevTools | `launch.json` or `--inspect` | Not stated |
 | Reactotron | State, API requests, logs, benchmarks | Desktop app plus a dev dependency | Download the app, `reactotron-react-js` | Open source and free to use (README) |
-| debugsy | Render and dependency logs, debug messages | Panel inside your app | Install from npm, mount, hooks | PolyForm Perimeter 1.0.1; no price published |
+| debugsy | Render and effect logs, errors, debug messages | Panel inside your app | Install from npm, mount, hooks | PolyForm Perimeter 1.0.1; no price published |
 
 "Not stated" means the pages we read don't say. "MIT (npm)" comes from the package's npm registry data; the other licences are in the README.
 
@@ -156,7 +153,7 @@ Sometimes you just want a number. A [React render count](/use-cases/react-render
 
 React Developer Tools has a Profiler panel. Chrome's Performance panel is for finding ways to improve load and runtime performance. The first looks at React's rendering, the second at the whole page.
 
-Measure before you change code. The why-did-you-render README itself says not all re-renders are bad, that cutting them can have a negligible effect, and that you should measure with the React DevTools Profiler. debugsy has no flame charts and isn't a profiler.
+Measure before you change code. The why-did-you-render README itself says not all re-renders are bad, that cutting them can have a negligible effect, and that you should measure with the React DevTools Profiler. debugsy has no flame charts and doesn't replace either one.
 
 ## Step through code
 
@@ -197,42 +194,44 @@ Chrome's Console panel shows messages and runs JavaScript. Reactotron has `React
 
 ## Where debugsy fits, and what it doesn't do
 
-debugsy is an in-process [React debug panel](/) by n-uf: a component you mount in your own app that shows one ordered log of structured debug messages, render counts and dependency changes. The source is on [GitHub](https://github.com/n-uf/debugsy).
+debugsy is an in-process [React debug panel](/) by n-uf: a component you mount in your own app that shows one ordered log of structured debug messages, errors and what changed between renders. The source is on [GitHub](https://github.com/n-uf/debugsy).
 
 ```tsx
-import { dsy, registerModule, useWhyDidYouUpdate } from "@n-uf/debugsy/core";
+import { defineModule } from "@n-uf/debugsy";
+import { useWhyRendered } from "@n-uf/debugsy/react";
 
-// <DebugsyLook /> is loaded once, near the app root, with a dynamic import()
+// <DebugsyPanel /> from "@n-uf/debugsy/panel" is mounted once, near the app root
 
-registerModule("auth", {
+const auth = defineModule("auth", {
   label: "Auth",
-  emoji: "🔐",
   description: "Sign-in and session",
   points: {
-    session: { emoji: "🔑", label: "Session", description: "Session lifecycle" },
+    session: { label: "Session", description: "Session lifecycle" },
   },
 });
 
-dsy.warn("session", "expired", { ttl: 3600 });
+auth.session.warn("expired", { ttl: 3600 });
 
 function CheckoutForm({ values, errors, onSubmit }: Props) {
-  useWhyDidYouUpdate("CheckoutForm", { values, errors, onSubmit });
+  useWhyRendered("CheckoutForm", { values, errors, onSubmit });
   // ...
 }
 ```
 
-A debug point is a named log channel with a bare key like `session`; the module only groups points in the panel. Use `dsy` anywhere, `useDebugsy()` inside components and `window.debugsy` in the browser console. The levels are `.log`, `.warn`, `.error` and `.critical`, plus `.time` and `.timeEnd`. A message sent to a point that's switched off is dropped, so switch points on in the panel or with `window.debugsy.enable(...)`.
+**Still on debugsy 26.12.x or older?** There the panel is `<DebugsyLook />`, the hook is `useWhyDidYouUpdate` from `@n-uf/debugsy/core`, modules come from `registerModule`, and the hook's point is `dependencies`. The new version drops all of these; see the [migration notes](https://github.com/n-uf/debugsy/blob/v0.0.0-v2/packages/debugsy/README.md#migrating-from-v1).
 
-`useWhyDidYouUpdate` compares each key of the object you pass with the previous render, with `Object.is`, and logs the keys that changed, marking a new object or array that equals the old one as `same value`. `useRenderTracker` counts renders (more on [counting renders in React](/use-cases/react-render-count)) and warns when the count reaches a threshold. Neither does anything until the `dependencies` debug point is on: the Deps toggle in the panel. The panel starts hidden. ⌘+D opens it, ⌘+K clears the log, Esc closes it, and its Find field and level control (All, Warnings, Errors) narrow a long log. If a component loops until React throws, the guide to [this React error](/blog/maximum-update-depth-exceeded) shows how the two hooks help find it.
+A debug point is a named log channel, written `module:point`. The levels are `debug`, `info`, `success`, `warn`, `error` and `critical`. Your own points start off, and a message to a point that's off is dropped: switch one on in the panel, with `?debug=auth:session` in the address, or with `dsy.enable("auth:*")`, `dsy` being an export of the package root.
+
+`useWhyRendered` compares the values you pass from one commit to the next and logs the ones that changed: a new object with the same content reads `equal-recreated`, a new function `fn-recreated`. Its lines need the `perf:renders` point, which starts off: click Deps in the panel. `useEffectTracker` logs an effect's runs the same way, with the dependencies that changed. `useRenderTracker` (more on [counting renders in React](/use-cases/react-render-count)) warns when a component commits more than 20 times, or mounts more than 4 times, within a second. The panel starts hidden. Alt+Shift+D (⌥⇧D on a Mac) shows the tray, a second press the full log, with a find field, filters and a view of renders by component. If a component loops until React throws, see the guide to [this React error](/blog/maximum-update-depth-exceeded).
 
 What it doesn't do:
 
 - It isn't a browser extension, a profiler with flame charts, or a replacement for React DevTools.
-- It sees only the components where you call its hooks, and only the values you pass in. It doesn't patch React, read React's internals or trace context changes on its own.
-- It doesn't stop a render loop. `useRenderTracker` warns and calls your callback.
-- It needs React 19. No React Native, no React 18.
-- It doesn't remove itself from production builds, and a check around the mount doesn't help: a static import still leaves the panel in the build, adding 31 to 57 KB (gzip). Load it with a dynamic `import()` behind a development check. Its hooks and `dsy` ship too, so import them from `@n-uf/debugsy/core`: 19 to 20 KB (gzip), against 37 to 52 KB from the root entry, which includes the panel. Those are the package README's figures for debugsy 26.12.0, measured over the same app without debugsy in Vite and in Next.js (Turbopack and webpack).
-- It makes no network requests and sends no telemetry. Settings live in `localStorage`. It isn't a remote logger.
+- Its render lines cover only the components where you call its hooks, and only the values you pass in. To have a state or context change named, pass that value too.
+- It doesn't stop a render loop. `useRenderTracker` warns and calls your `onExcessive`.
+- Its hooks and panel need React 19 and `react-dom`, so not React 18 or React Native.
+- In a production build the panel from `/panel` renders nothing and the hooks do nothing. The core stays, `dsy` and your modules, with logged values shown as type and size, and a build plugin can strip it too. The package README gives about 4.1 KB (minified and gzipped, without React) for `defineModule` and `dsy`, about 7.3 KB for everything `@n-uf/debugsy` exports, about 240 bytes for `useWhyRendered`, `useRenderTracker` and `<DebugsyProfiler>` together and about 132 bytes for `/panel`.
+- It sends no telemetry and has no hosted service. Log lines leave the page only if you set that up, with a collector, a batch sink or `enableAgent()` for a coding agent.
 
 Install debugsy with `npm i @n-uf/debugsy`. The licence is PolyForm Perimeter 1.0.1: the source is public and any use is allowed except providing others a product that competes with debugsy. It isn't MIT, and no price is published. The mount steps are on the [home page](/).
 
@@ -242,7 +241,7 @@ Next.js has its own debugging guide (v16.4.5 on the page we read, last updated A
 
 For VS Code, the guide gives a `.vscode/launch.json` with configurations named "Next.js: debug server-side" (it runs `npm run dev -- --inspect`), "Next.js: debug client-side" and "Next.js: debug full stack". For client code in Chrome, open the Sources tab; when you search, your files have paths starting with `webpack://_N_E/./`. For server code, start the dev server with `--inspect`, open `chrome://inspect` and pick your app under Remote Target. On a server error, the error overlay shows a Node.js icon; clicking it copies a DevTools URL you can open to inspect the server.
 
-For React-specific inspection, the guide points to the React Developer Tools extension. The render tools above work in a Next.js app too: React Scan's README has App Router and Pages Router examples, and debugsy renders from a Client Component. {{live:/blog/debug-next-js-app}}Our walkthrough on how to [debug a Next.js app](/blog/debug-next-js-app) covers the server, browser and VS Code routes from that guide, and where logs show up.{{/live}}
+For React-specific inspection, the guide points to the React Developer Tools extension. The render tools above work in a Next.js app too: React Scan's README has App Router and Pages Router examples, and debugsy's panel can sit in the root layout, with its hooks in Client Components. {{live:/blog/debug-next-js-app}}Our walkthrough on how to [debug a Next.js app](/blog/debug-next-js-app) covers the server, browser and VS Code routes from that guide, and where logs show up.{{/live}}
 
 ## React DevTools alternatives
 
@@ -262,6 +261,6 @@ Match the symptom to the tool:
 - The page freezes, or React reports "Maximum update depth exceeded": read the [fix for that error](/blog/maximum-update-depth-exceeded), then log which value changes on every render.
 - A Next.js error appears on the server: `--inspect`, or the full stack launch configuration from the Next.js guide.
 
-Whatever you pick, watch what reaches production. The why-did-you-render README says never to use it there. React Scan's README marks forcing it to run in production as not recommended, and React Render Tracker's says a production build captures less data. debugsy doesn't remove itself either: load its panel with a dynamic `import()` behind a development check, and expect its hooks to ship.
+Whatever you pick, watch what reaches production. The why-did-you-render README says never to use it there. React Scan's README marks forcing it to run in production as not recommended, and React Render Tracker's says a production build captures less data. debugsy's panel and hooks do nothing there, while its core stays in the bundle.
 
 debugsy is independent. It isn't affiliated with Meta, the React team, Google, Microsoft, Vercel or the authors of React Scan, why-did-you-render, React Render Tracker or Reactotron.

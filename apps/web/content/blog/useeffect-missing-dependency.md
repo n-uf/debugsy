@@ -62,9 +62,9 @@ sources:
   - title: "React Router: useNavigate"
     url: "https://reactrouter.com/api/hooks/useNavigate"
     checked: 2026-11-03
-  - title: "debugsy 26.12.0: package README"
-    url: "https://github.com/n-uf/debugsy/blob/v26.12.0/packages/debugsy/README.md"
-    checked: 2026-12-12
+  - title: "debugsy 0.0.0-v2: package README"
+    url: "https://github.com/n-uf/debugsy/blob/v0.0.0-v2/packages/debugsy/README.md"
+    checked: 2026-12-25
 related:
   - /blog/useeffect-dependency-array
   - /use-cases/useeffect-which-dependency-changed
@@ -308,22 +308,24 @@ react.dev's Pitfall box says that when dependencies don't match the code, there 
 
 ## Find which dependency keeps changing
 
-After you add the value, the effect may fire more often than you expect. To [check which useEffect dependency changed](/use-cases/useeffect-which-dependency-changed), a small hand-written hook works. debugsy is an in-process React debug panel, and its `useWhyDidYouUpdate` hook compares the values you pass with the previous render, key by key with `Object.is`. It doesn't read your dependency array, so you pass the same values:
+After you add the value, the effect may fire more often than you expect. To [check which useEffect dependency changed](/use-cases/useeffect-which-dependency-changed), a small hand-written hook works. debugsy is an in-process React debug panel, and its `useEffectTracker` hook names the dependencies that changed between runs. It doesn't read your dependency array, so you write the same list again:
 
 ```tsx
-import { useWhyDidYouUpdate } from "@n-uf/debugsy/core";
+import { useEffectTracker } from "@n-uf/debugsy/react";
 
-// in Feed, next to the effect that lists [topic, load]
-useWhyDidYouUpdate("FeedEffect", { topic, load });
+// in Feed, next to the effect that now lists [load]
+useEffectTracker("FeedEffect", [load], { depNames: ["load"] });
 ```
 
-Mount `<DebugsyLook />` once near the app root. The hook does nothing until the `dependencies` debug point is on: use the Deps toggle in the panel, or run `window.debugsy.enable("dependencies")` in the console. With `load` declared in the Feed body, the log shows only the key that changed:
+**Still on debugsy 26.12.x or older?** There the closest hook is `useWhyDidYouUpdate` from `@n-uf/debugsy/core`, the panel is `<DebugsyLook />`, and the point is `dependencies`. None of these names work in the new version; the [migration notes](https://github.com/n-uf/debugsy/blob/v0.0.0-v2/packages/debugsy/README.md#migrating-from-v1) list them all.
+
+Mount `<DebugsyPanel />` from `@n-uf/debugsy/panel` once near the app root. The hook's lines are off at the start: press Alt+Shift+D for the panel's tray and click Deps. With `load` declared in the `Feed` body, our log had these two lines among others:
 
 ```text
-🔄 [FeedEffect] Dependencies changed:
-📝 [FeedEffect] load: function changed (#3) (function → function) 🚀 📋 INIT
+FeedEffect: effect ran again, load fn-recreated
+FeedEffect: effect loops, 10 runs within 1000 ms, load fn-recreated
 ```
 
-`topic` isn't listed, so it stayed the same. `🚀` marks a line logged during debugsy's start-up phase and `📋 INIT` a key that keeps changing in it. Start-up ends five seconds after the last tracked change, so a loop that never pauses keeps both marks. debugsy warns and never stops a loop, and it sees only the components where you call its hooks.
+They're from our run with debugsy 0.0.0-v2 (React 19.3.1, 2026-12-25), with a stand-in request that resolved at once and stopped answering after 40 calls. `fn-recreated` says `load` is a new function each time. The second line is a warning at every tenth run inside a second; with a real request the runs are often too far apart for it. debugsy never stops a loop, and it sees only the components where you call its hooks.
 
-Install debugsy with `npm i @n-uf/debugsy`. It doesn't remove itself from production builds, so load the panel with a dynamic `import()` behind a development check; a check around the mount alone still ships it. Delete the hook call once the dependency is sorted, because it ships as well. The mount steps are on [debugsy's home page](/). debugsy is independent and not affiliated with Meta, the React team or the React Router project.
+Install debugsy with `npm i @n-uf/debugsy`. In a production build the panel and the hook do nothing. The mount steps are on [debugsy's home page](/). debugsy is independent and not affiliated with Meta, the React team or the React Router project.

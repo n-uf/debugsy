@@ -65,12 +65,9 @@ sources:
   - title: "Debugging (Next.js docs, last updated August 25, 2026)"
     url: "https://nextjs.org/docs/app/guides/debugging"
     checked: 2026-11-03
-  - title: "debugsy 26.12.0: package README"
-    url: "https://github.com/n-uf/debugsy/blob/v26.12.0/packages/debugsy/README.md"
-    checked: 2026-12-12
-  - title: "debugsy 26.12.0: changelog"
-    url: "https://github.com/n-uf/debugsy/blob/v26.12.0/packages/debugsy/CHANGELOG.md"
-    checked: 2026-12-12
+  - title: "debugsy 0.0.0-v2: package README"
+    url: "https://github.com/n-uf/debugsy/blob/v0.0.0-v2/packages/debugsy/README.md"
+    checked: 2026-12-25
 related:
   - /blog/how-to-debug-react-app
   - /blog/debug-next-js-app
@@ -237,28 +234,28 @@ Everything above is client-side code in a browser. A Next.js app also has server
 
 A breakpoint shows one moment. To find out which prop changed across the last ten renders, you'd press F5 ten times and read VARIABLES each time. A logpoint prints what you wrote into it and doesn't compare with the previous render. The page on how to [see why a component re-rendered](/use-cases/why-did-this-component-render) does that comparison with the tool below.
 
-debugsy is an in-process [React debug panel](/). Mount `<DebugsyLook />` once near the app root, then call `useWhyDidYouUpdate` in the component you were stepping through, with the values you were reading in VARIABLES:
+debugsy is an in-process [React debug panel](/). Mount `<DebugsyPanel />` from `@n-uf/debugsy/panel` once near the app root, then call `useWhyRendered` in the component you were stepping through, with the values you were reading in VARIABLES:
 
 ```tsx
-import { useWhyDidYouUpdate } from "@n-uf/debugsy/core";
+import { useWhyRendered } from "@n-uf/debugsy/react";
 
 function OrderTable({ columns, onSort }: Props) {
-  useWhyDidYouUpdate("OrderTable", { columns, onSort });
+  useWhyRendered("OrderTable", { columns, onSort });
   // ...
 }
 ```
 
-It does nothing until the `dependencies` debug point is on: use the panel's Deps toggle, or run `window.debugsy.enable("dependencies")` in the browser console. After each render it compares each key you passed with the previous render, with `Object.is`, and logs the ones that changed. With an inline `columns` array and an inline `onSort`, a parent render logged this in our jsdom run with 26.12.0 on 2026-12-12:
+**Still on debugsy 26.12.x or older?** There the hook is `useWhyDidYouUpdate` from `@n-uf/debugsy/core`, the panel is `<DebugsyLook />`, and the point is `dependencies`. The new version has none of these names; the [migration notes](https://github.com/n-uf/debugsy/blob/v0.0.0-v2/packages/debugsy/README.md#migrating-from-v1) list the replacements.
+
+Its lines are off until the `perf:renders` point is on: press Alt+Shift+D (⌥⇧D on a Mac) and click Deps, or add `?debug=perf:renders` to the address. From the second commit on, it logs which of the values you passed changed. With an inline `columns` array and an inline `onSort`, a parent render logged this in our run with debugsy 0.0.0-v2 (React 19.3.1, 2026-12-25):
 
 ```text
-🔄 [OrderTable] Dependencies changed:
-📦 [OrderTable] columns: object changed (#1), same value 🚀
-📝 [OrderTable] onSort: function changed (#1) (function → function) 🚀
+OrderTable: columns equal-recreated, onSort fn-recreated
 ```
 
-`same value` means `columns` is a new array with the same contents as the old one; `onSort` is a different function.
+`equal-recreated` means `columns` is a new array with the same content as the old one, and `fn-recreated` that `onSort` is a different function. Strict Mode's second call adds no second line.
 
-It only logs. It doesn't pause, stop a render or watch components you didn't add it to. Install debugsy with `npm i @n-uf/debugsy`. It doesn't remove itself from production builds, so load the panel with a dynamic `import()` behind a development check; guarding only the mount isn't enough. The hook itself still ships, which is why the example imports it from `/core`, the entry without the panel.
+It only logs. It doesn't pause, stop a render or watch components you didn't add it to. Install debugsy with `npm i @n-uf/debugsy`. A production build needs no guard: the panel renders nothing there and the hook does nothing.
 
 For the other options, React DevTools' Components panel among them, see the list of [React JS debugging tools](/blog/react-debugging-tools).
 

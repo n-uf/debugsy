@@ -11,7 +11,7 @@ author: n-uf
 takeaways:
   - "why-did-you-render works by patching React. Its README says the latest version was tested with React 19 only, points React 18 to the v8 readme and React 16 and 17 to v7, and says never to use it in production."
   - "The README's setup is a Babel change. In Vite you set @vitejs/plugin-react's jsxImportSource to the library, and in Next.js you set jsxImportSource in tsconfig.json. We tried both in dev servers with React 19.3.1, and it logged."
-  - "React DevTools, React Scan and React Render Tracker need no code in each component. debugsy's useWhyDidYouUpdate is a hook you call in each component you want to watch, and it patches nothing."
+  - "React DevTools, React Scan and React Render Tracker need no code in each component. debugsy's useWhyRendered is a hook you call in each component you want to watch, and it doesn't patch React."
   - "why-did-you-render is still the better pick when you want every memo component watched automatically, want it to flag a re-render caused by equal props or state without choosing values, or work in React Native. debugsy marks equal values only among the ones you pass in."
 faq:
   - q: "Does why-did-you-render work with React 19?"
@@ -21,7 +21,7 @@ faq:
   - q: "Does why-did-you-render work with Vite?"
     a: "Its README has no Vite section. The @vitejs/plugin-react README documents a jsxImportSource option, and with it set to the library's package name we got why-did-you-render logs in a Vite 8.3.5 dev app with React 19.3.1 on 2026-11-03. Load the library only in development, as the Vite example in this article does, or its code ends up in your production bundle."
   - q: "Can I find re-renders in Storybook?"
-    a: "Yes, with a hook in the component. Mount debugsy's panel in a decorator in .storybook/preview.tsx, call useWhyDidYouUpdate in the component and switch on Deps in the panel. The next render is the baseline; from then on, changing a control logs which args changed and marks an equal one as same value. Tried on Storybook 11.0.5 with React 19.3.1 and Vite."
+    a: "Yes, in the dev server. Mount debugsy's panel in a decorator in .storybook/preview.tsx, call useWhyRendered in the component and switch on Deps in the panel. From then on, changing a control logs which args changed, and marks a new array or object with the same contents equal-recreated. Tried on Storybook 11.0.5 with React 19.3.1 and Vite."
   - q: "What's the difference between why-did-you-render and React DevTools?"
     a: "why-did-you-render patches React inside your app and logs to the console, by default only for re-renders with props or state equal by value. React DevTools is a browser extension (or standalone app) whose Profiler can record why each component rendered, in a session you record. DevTools needs no code change; why-did-you-render needs a build setting and an import."
 sources:
@@ -67,19 +67,16 @@ sources:
   - title: "react-render-tracker on the npm registry (version, last modified)"
     url: "https://registry.npmjs.org/react-render-tracker"
     checked: 2026-11-03
-  - title: "debugsy 26.12.0: package README"
-    url: "https://github.com/n-uf/debugsy/blob/v26.12.0/packages/debugsy/README.md"
-    checked: 2026-12-12
-  - title: "debugsy 26.12.0: changelog"
-    url: "https://github.com/n-uf/debugsy/blob/v26.12.0/packages/debugsy/CHANGELOG.md"
-    checked: 2026-12-12
+  - title: "debugsy 0.0.0-v2: package README"
+    url: "https://github.com/n-uf/debugsy/blob/v0.0.0-v2/packages/debugsy/README.md"
+    checked: 2026-12-25
 related:
   - /use-cases/why-did-this-component-render
   - /blog/react-debugging-tools
   - /
 ---
 
-The right why did you render alternative depends on what's missing for you. If why-did-you-render (WDYR) already works on your React 19 app, keep it. If the Babel setup, the React version or the patching of React is the problem, there are five other ways to see why a component rendered: the React DevTools Profiler (no code change), React Scan (highlights renders across the page), React Render Tracker (a component tree and event log over time), a hook you write yourself, or debugsy's `useWhyDidYouUpdate`, a hook you call in the components you care about. What follows about the other tools comes from their own READMEs and docs, fetched on 2026-11-03.
+The right why did you render alternative depends on what's missing for you. If why-did-you-render (WDYR) already works on your React 19 app, keep it. If the Babel setup, the React version or the patching of React is the problem, there are five other ways to see why a component rendered: the React DevTools Profiler (no code change), React Scan (highlights renders across the page), React Render Tracker (a component tree and event log over time), a hook you write yourself, or debugsy's `useWhyRendered`, a hook you call in the components you care about. What follows about the other tools comes from their own READMEs and docs, fetched on 2026-11-03.
 
 debugsy is independent. It isn't affiliated with Welldone Software (the authors of why-did-you-render), Meta, the React team, or the authors of React Scan or React Render Tracker.
 
@@ -179,35 +176,34 @@ It suits a question about a sequence ("what happened after I clicked?") more tha
 
 A reference-only version of the idea fits in a short hook: keep the previous values in a ref and, after each render, log the keys that differ under `Object.is`. The [guide to what causes a component to re-render](/use-cases/why-did-this-component-render) has one to copy. No install, no build change, and you delete it when you're done. You do add it to each component by hand, and it can't tell a new object with equal contents from a real change.
 
-## debugsy's useWhyDidYouUpdate
+## debugsy's useWhyRendered
 
-The name borrows the idea, but `useWhyDidYouUpdate` is a hook you call inside a component, not a patch of React. debugsy is an in-process [React debug panel](/): a component you mount in your own app that shows one ordered log of debug messages, render counts and dependency changes.
+The idea is close, but `useWhyRendered` is a hook you call inside a component, not a patch of React. debugsy is an in-process [React debug panel](/): a component you mount in your own app that shows one ordered log of debug messages, render counts and dependency changes.
 
 ```tsx
-import { useWhyDidYouUpdate } from "@n-uf/debugsy/core";
+import { useWhyRendered } from "@n-uf/debugsy/react";
 
-// <DebugsyLook /> is loaded once, near the app root, with a dynamic import()
+// <DebugsyPanel /> from "@n-uf/debugsy/panel" is mounted once, near the app root
 
 function CheckoutForm({ values, errors, onSubmit }: Props) {
-  useWhyDidYouUpdate("CheckoutForm", { values, errors, onSubmit });
+  useWhyRendered("CheckoutForm", { values, errors, onSubmit });
   // ...
 }
 ```
 
-After each render it compares every key of the object you pass with the previous render, with `Object.is`, and logs the keys that changed. When a changed value equals the old one by content, the line says `same value`. This is from a jsdom run with debugsy 26.12.0 on 2026-12-12, where the parent passed `values: { name }`, `errors: {}` and an inline `onSubmit`, and the third change to `name` logged:
+**Still on debugsy 26.12.x or older?** There the hook is `useWhyDidYouUpdate` from `@n-uf/debugsy/core`, the panel is `<DebugsyLook />`, and the point is `dependencies`. None of these names work in the new version; the [migration notes](https://github.com/n-uf/debugsy/blob/v0.0.0-v2/packages/debugsy/README.md#migrating-from-v1) list them all.
+
+After each commit it compares every key of the object you pass with the commit before and logs the keys that changed, each with a verdict. This is from a run with debugsy 0.0.0-v2 (React 19.3.1, 2026-12-25), where the parent passed `values: { name }`, `errors: {}` and an inline `onSubmit`, and the third change to `name` logged:
 
 ```text
-🔄 [CheckoutForm] Dependencies changed:
-📦 [CheckoutForm] values: object changed (#3)
-📦 [CheckoutForm] errors: object changed (#3), same value
-📝 [CheckoutForm] onSubmit: function changed (#3) (function → function)
+CheckoutForm: values value-changed, errors equal-recreated, onSubmit fn-recreated
 ```
 
-When every changed value is equal like that, a line follows saying the render was avoidable unless the component's own state or context changed. It's hedged because debugsy sees only what you pass in; pass state and context beside the props to have them named. Equal means arrays, plain objects, `Date`, `Map`, `Set` and React elements compared by content, up to 10 levels and 1,000 values per key; two different functions are always different, and anything it can't fully compare is left unmarked.
+When every changed value is `equal-recreated`, the row you open in the panel adds that the render was avoidable unless own state or context changed. It's hedged because debugsy sees only what you pass in; pass state and context beside the props to have them named. Contents are compared a few levels deep, up to fixed limits, and what can't be compared in full is never called equal.
 
-A key that keeps changing gets a `⚠️ FREQUENT` mark once start-up is over. Nothing runs until you switch on the Deps toggle in the panel (⌘+D opens it) or run `window.debugsy.enable("dependencies")` in the console. `useRenderTracker` adds render counts, as the [render count guide](/use-cases/react-render-count) shows.
+A component gets a churn warning when 8 of its commits within 2 seconds bring a changed value. Lines show only while the `perf:renders` point is on: click Deps in the panel (Alt+Shift+D opens it) or add `?debug=perf:renders` to the address in development. `useRenderTracker` adds render counts, as the [render count guide](/use-cases/react-render-count) shows.
 
-It sees only the components where you call the hook, and only the values you pass in, so unlike why-did-you-render with `trackAllPureComponents`, it doesn't watch components you didn't add it to, and its "equal" verdict covers only the keys you hand it. It doesn't read React's internals, so a context shows up only if you pass its value in. It needs React 19 (the package's peer range starts at 19.2.0), and the sources say nothing about the React Compiler, so test that if you use it. It isn't removed from production builds. As with the `wdyr` file above, a dynamic `import()` behind a development check is what keeps the panel out, and a check around the mount doesn't. The hook isn't covered by that check: it ships until you remove the call.
+It sees only the components where you call the hook, and only the values you pass in, so unlike why-did-you-render with `trackAllPureComponents`, it doesn't watch components you didn't add it to, and its "equal" verdict covers only the keys you hand it. It doesn't read React's internals, so a context shows up only if you pass its value in. It needs React 19 (peer range `>=19.0.0`), and debugsy's README says nothing about the React Compiler, so test that if you use it. In a production build the hook does nothing and `/panel` renders nothing, so it needs no development check like the `wdyr` file above.
 
 Install debugsy with `npm i @n-uf/debugsy`.
 
@@ -217,7 +213,8 @@ debugsy isn't a Storybook addon. The package README has a short guide for it, an
 
 ```tsx
 import type { Preview } from "@storybook/react-vite";
-import { captureReactWarnings, DebugsyLook } from "@n-uf/debugsy";
+import { DebugsyPanel } from "@n-uf/debugsy/panel";
+import { captureReactWarnings } from "@n-uf/debugsy/react";
 
 captureReactWarnings(true); // before the first story renders
 
@@ -226,7 +223,7 @@ const preview: Preview = {
     (Story) => (
       <>
         <Story />
-        <DebugsyLook />
+        <DebugsyPanel />
       </>
     ),
   ],
@@ -235,23 +232,17 @@ const preview: Preview = {
 export default preview;
 ```
 
-`captureReactWarnings(true)` also puts React's own warnings in the panel, such as a state update during another component's render.
+The panel captures React's warnings while it's mounted. `captureReactWarnings(true)` also catches those from the first render, such as a state update during another component's render.
 
-The panel appears inside the story's frame, at the bottom of the preview, not among Storybook's own panels. Click the story so the frame has focus, then press ⌘/Ctrl+D. The panel closes when you switch stories; press the shortcut again to reopen it.
+The panel appears inside the story's frame, at the bottom of the preview, not among Storybook's own panels. Click the story so the frame has focus, then press Alt+Shift+D. The panel closes when you switch stories; press the shortcut again to reopen it.
 
-`useWhyDidYouUpdate` logs nothing until the `dependencies` point is on. Click Deps in the panel, or add `&debug=dependencies` to the address of the story's frame (the `iframe.html` page). If you click Deps, the component's next render is only the baseline, so if your first change in Controls causes that render, it isn't logged; the next one is. With the address, the first change is logged too.
-
-We tried it on Storybook 11.0.5 with React 19.3.1 and Vite, not on a webpack build, with a `Card` story that calls `useWhyDidYouUpdate("Card", props)`. Typing an `items` array with the same contents over the old one in Controls logged:
+We tried it on Storybook 11.0.5 with React 19.3.1 and Vite, not on a webpack build, with a `Card` story that calls `useWhyRendered("Card", props)`. We clicked Deps, then typed an `items` array with the same contents over the old one in Controls. It logged:
 
 ```text
-🔄 [Card] Dependencies changed:
-📦 [Card] items: object changed (#1), same value 🚀
-♻️ [Card] Avoidable unless its own state or context changed: every changed value is equal by value
+Card: items equal-recreated
 ```
 
-The 🚀 is debugsy's start-up mark: it stays on these lines until five seconds pass without a logged change.
-
-The snippet imports debugsy statically, so `storybook build` ships the panel. To keep it out, replace the package with a stub in production builds, as the [README's section on keeping debugsy out of production](https://github.com/n-uf/debugsy/blob/v26.12.0/packages/debugsy/README.md#keeping-it-out-of-production) shows. Add `captureReactWarnings` and `DebugsyLook` to that stub: the preview imports both, and the build fails without them.
+The hook works in Storybook's dev server. `storybook build` is a production build, where the hook does nothing and the `/panel` import leaves the panel out: our built story had none.
 
 ## The options side by side
 
@@ -262,14 +253,14 @@ The snippet imports debugsy statically, so `storybook build` ships the panel. To
 | React Scan | Script tag or package | `init` command or a script tag | Highlights renders that cause performance issues | Peer range 16.8 to 19 on npm | `dangerouslyForceRunInProduction`, default false, "not recommended" |
 | React Render Tracker | Script tag, UI in the page or devtools | One `<script>` | Tree over time, event log with context, state and props changes | 16.9+ per README | README: some data isn't captured in production builds |
 | Hook you write | Your component code | Paste, call per component | Changed keys you pass | Whatever your app runs | Stays until deleted |
-| debugsy `useWhyDidYouUpdate` | Hook in your component, panel in your app | Install from npm, mount, call the hook, Deps on | From and to per key you pass, a "same value" mark, a counter, a frequent mark | 19 | Hook ships; load the panel with a dynamic import |
+| debugsy `useWhyRendered` | Hook in your component, panel in your app | Install from npm, mount, call the hook, Deps on | From and to per key you pass, with a verdict; a churn warning | 19 | Hook and `/panel` do nothing |
 
 ## When why-did-you-render is still the better choice
 
 Stay with it, or go back to it, if:
 
 - You're on React 19 and want every `memo` or pure component watched without a call in each one. `trackAllPureComponents` does that, and debugsy has nothing like it.
-- You want a component flagged when a re-render came from equal props or state, without choosing which values to watch. The WDYR README says that, by default, only re-renders caused by equal values in props or state trigger a notification (re-read on 2026-12-12), and it does that for every component it tracks. debugsy marks a changed value as `same value` only for the keys you pass, and it never calls a render avoidable on its own: its line says "unless its own state or context changed". The Profiler tells you what changed.
+- You want a component flagged when a re-render came from equal props or state, without choosing which values to watch. The WDYR README says that, by default, only re-renders caused by equal values in props or state trigger a notification (re-read on 2026-12-12), and it does that for every component it tracks. debugsy marks a changed value `equal-recreated` only for the keys you pass, and it never calls a render avoidable outright: it says "Avoidable unless own state or context changed". The Profiler tells you what changed.
 - You work in React Native. The README says WDYR works there; debugsy doesn't.
 - You use a hook library such as react-redux and want its hooks tracked through `trackExtraHooks`.
 - You're on React 18 or older. WDYR's older readmes (v8, v7) cover those versions. debugsy needs React 19, so it isn't an option for you.

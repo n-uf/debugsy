@@ -12,7 +12,7 @@ takeaways:
   - "To debug a state change you need three things: when the value changed, what it changed to, and which action caused it."
   - "React DevTools shows a component's current hooks and lets you edit them. A Profiler recording lists which hooks changed, by number, but not their values."
   - "An effect that depends on the value runs after each commit where it changed, so it can log the previous and next value. Log the action in the function that dispatches it, not in a reducer: in Strict Mode React calls reducers twice."
-  - "debugsy keeps your action logs and the changed values in one ordered log: dsy.log for what you write, useWhyDidYouUpdate for the keys that changed between renders. It sees only the components where you call it."
+  - "debugsy keeps your action logs and the changed values in one ordered log: its points for what you write, useWhyRendered for the keys that changed between commits. The hook covers only components where you call it."
 faq:
   - q: "How do I see when a state value changes in React?"
     a: "Log it from an effect that has the value as its dependency. React's useEffect page says an Effect with dependencies runs after the initial commit and after commits with changed dependencies, compared with Object.is. Keep the previous value in a ref and log both. Two updates inside one event handler show up as one change, because React batches them."
@@ -23,7 +23,7 @@ faq:
   - q: "Why does console.log show the old value right after I call the setter?"
     a: "Because setting state only changes it for the next render. React's State as a Snapshot page says a state variable's value never changes within a render. Log the next value in an effect, or compute it first and log that."
   - q: "Does debugsy track my state by itself?"
-    a: "No. debugsy sees only the components where you call useWhyDidYouUpdate or useRenderTracker, and only the values you pass in, compared with Object.is. Your own dsy.log calls go to a debug point you switch on. Those calls ship to production; only the panel stays out, with a dynamic import behind a development check."
+    a: "No. Its hooks log only for the components where you call them, and useWhyRendered only compares the values you pass in. Your own log calls go to a point you switch on. In a production build the panel and hooks do nothing; the log calls stay, with values shown only as type and size."
 sources:
   - title: "React Developer Tools (react.dev)"
     url: "https://react.dev/learn/react-developer-tools"
@@ -67,15 +67,9 @@ sources:
   - title: "React DevTools source: HookChangeSummary.js (changed hooks by number)"
     url: "https://raw.githubusercontent.com/facebook/react/main/packages/react-devtools-shared/src/devtools/views/Profiler/HookChangeSummary.js"
     checked: 2026-11-03
-  - title: "debugsy source and README (GitHub)"
-    url: "https://github.com/n-uf/debugsy"
-    checked: 2026-11-03
-  - title: "debugsy 26.12.0: package README"
-    url: "https://github.com/n-uf/debugsy/blob/v26.12.0/packages/debugsy/README.md"
-    checked: 2026-12-12
-  - title: "debugsy 26.12.0: changelog"
-    url: "https://github.com/n-uf/debugsy/blob/v26.12.0/packages/debugsy/CHANGELOG.md"
-    checked: 2026-12-12
+  - title: "debugsy 0.0.0-v2: package README"
+    url: "https://github.com/n-uf/debugsy/blob/v0.0.0-v2/packages/debugsy/README.md"
+    checked: 2026-12-25
 related:
   - /blog/react-logging-library
   - /use-cases/why-did-this-component-render
@@ -206,41 +200,38 @@ Now it reads as a story: the coupon changed only the total, and the second add r
 
 ## Debug state changes in React with debugsy
 
-debugsy is an in-process [React debug panel](/): a component you mount in your own app that shows one ordered log of debug messages, render counts and dependency changes. Your action logs and the changed values land in one list, in order. The source is on [GitHub](https://github.com/n-uf/debugsy).
+debugsy is an in-process [React debug panel](/): a component you mount in your own app that shows one ordered log of debug messages, render warnings and changed values. Your action logs and the changed values land in one list, in order. The source is on [GitHub](https://github.com/n-uf/debugsy).
 
-Install debugsy with `npm i @n-uf/debugsy`. It needs React 19.
+Install debugsy with `npm i @n-uf/debugsy`. Its hooks and panel need React 19.
+
+**Still on debugsy 26.12.x or older?** There points are declared with `registerModule` from `@n-uf/debugsy/core`, the hook is `useWhyDidYouUpdate`, the panel is `<DebugsyLook />` and the point is `dependencies`. These forms don't work in the new version; the [migration notes](https://github.com/n-uf/debugsy/blob/v0.0.0-v2/packages/debugsy/README.md#migrating-from-v1) list them all.
 
 ### Declare a debug point for the feature
 
-A debug point is a named log channel. Declare it once with `registerModule`, in a file such as `cart-debug.ts`. The module and every point need a `description`.
+A debug point is a named log channel. Declare it once with `defineModule`, in a file such as `cart-debug.ts`.
 
 ```ts
-import { registerModule } from "@n-uf/debugsy/core";
+import { defineModule } from "@n-uf/debugsy";
 
-registerModule("shop", {
+export const shop = defineModule("shop", {
   label: "Shop",
-  emoji: "🛒",
   description: "cart state and the actions behind it",
   points: {
-    basket: {
-      emoji: "🧺",
-      label: "Basket",
-      description: "cart actions and state changes",
-    },
+    basket: { label: "Basket", description: "cart actions and state changes" },
   },
 });
 ```
 
-You log to a point by its bare key, `"basket"`, not `"shop.basket"`. A call to a point that isn't switched on is dropped.
+You get back a handle for each point, so you log with `shop.basket.info(…)`, and the point's full name is `shop:basket`. A call to a point that isn't switched on is dropped.
 
 ### Log the action, and let the hook watch the values
 
-This is the `Cart` from before with two changes: `dsy.log` replaces `console.log` in the dispatch function, and one `useWhyDidYouUpdate` call replaces the two `useLogChange` calls. `dsy` works anywhere; in a component you can also call `useDebugsy()`.
+This is the `Cart` from before with two changes: `shop.basket.info` replaces `console.log` in the dispatch function, and one `useWhyRendered` call replaces the two `useLogChange` calls.
 
 ```tsx
 import { useCallback, useReducer } from "react";
-import { dsy, useWhyDidYouUpdate } from "@n-uf/debugsy/core";
-import "./cart-debug"; // registers the "basket" point
+import { useWhyRendered } from "@n-uf/debugsy/react";
+import { shop } from "./cart-debug"; // defines the "shop:basket" point
 import { cartReducer, type Action } from "./cart";
 
 export function Cart() {
@@ -251,10 +242,10 @@ export function Cart() {
   const subtotal = items.reduce((sum, item) => sum + item.price * item.qty, 0);
   const total = Math.max(0, subtotal - (coupon === "SPRING" ? 2 : 0));
 
-  useWhyDidYouUpdate("Cart", { items, coupon, total });
+  useWhyRendered("Cart", { items, coupon, total });
 
   const act = useCallback((action: Action) => {
-    dsy.log("basket", `action: ${action.type}`, action);
+    shop.basket.info(`action: ${action.type}`, action);
     dispatch(action);
   }, []);
 
@@ -275,52 +266,44 @@ export function Cart() {
 }
 ```
 
-The signature is `dsy.log(point, message, data?, level?, tags?)`. If you'd rather write your own from and to, keep `useLogChange` and swap its `console.log` line for this one:
+Without a handle, import `dsy` from `@n-uf/debugsy` and call `dsy.log("shop:basket", "info", message, data)`. If you'd rather write your own from and to, keep `useLogChange`, import `shop` there and swap its `console.log` line for this one:
 
 ```tsx
-dsy.log("basket", `${name} changed`, { from: previous.current, to: value });
+shop.basket.info(`${name} changed`, { from: previous.current, to: value });
 ```
 
-`dsy` also works outside components, in a store or a request callback. Mount `<DebugsyLook />` once near the app root; in Next.js, load it from the root layout with `await import()` behind a development check. It starts hidden: press ⌘+D to open it, once for the compact controls and again for the full log.
+The handle also works outside components, in a store or a fetch callback. Mount `<DebugsyPanel />` from `@n-uf/debugsy/panel` once near the app root; in Next.js the root layout can import it, even as a Server Component. It starts hidden: press Alt+Shift+D (⌥⇧D on a Mac), once for the tray and again for the full log.
 
 ### Switch the points on
 
-Two points need to be on: your `basket` point, and the built-in `dependencies` point, because `useWhyDidYouUpdate` does nothing until it is. The quickest switch is the page URL, read when the page loads:
+Two points need to be on: your `shop:basket` point, and the built-in `perf:renders` point, because `useWhyRendered` writes no lines until it is. The quickest switch is the page URL, in development and test:
 
 ```text
-http://localhost:3000/?debug=basket,dependencies
+http://localhost:3000/?debug=shop:basket,perf:renders
 ```
 
-The panel's toggles (Basket, and Deps) and `window.debugsy.enable("basket")` work too, and are remembered in `localStorage`.
-
-Name your points in the URL rather than writing `?debug=all`. debugsy expands "all" to the points registered when it loads, which is before your `registerModule` call runs. In our jsdom run of 26.12.0 on 2026-12-12, `?debug=all` logged the dependency entries and none of the `basket` ones.
+The panel's switches (the Shop module, and **Deps**) and `dsy.enable("shop:basket")` work too, and are remembered in `localStorage`.
 
 ### Read the log
 
-With the two points named in the URL, after the first two clicks, `window.debugsy.getLogs()` held these entries, in order, trimmed to point, message and data (without the `tracking` field debugsy adds to each key).
+In our run with debugsy 0.0.0-v2 (React 19.3.1, 2026-12-25), with the two points named in the URL, the panel's **Copy** gave these entries after the first two clicks, trimmed to point, message and data.
 
 ```text
-basket        action: add
+shop:basket   action: add
               {"type":"add","id":"mug","price":12}
-dependencies  🔄 [Cart] Dependencies changed:
-              {"component":"Cart","renders":1,"changes":{"items":{"from":[],"to":[{"id":"mug","price":12,"qty":1}],"verdict":"different"},"total":{"from":0,"to":12,"verdict":"different"}}}
-dependencies  📦 [Cart] items: object changed (#1) 🚀
-basket        action: coupon
+perf:renders  Cart: items value-changed, total value-changed
+              {"component":"Cart","commits":1,"changes":[{"key":"items","verdict":"value-changed","from":[],"to":[{"id":"mug","price":12,"qty":1}]},{"key":"total","verdict":"value-changed","from":0,"to":12}]}
+shop:basket   action: coupon
               {"type":"coupon","code":"SPRING"}
-dependencies  🔄 [Cart] Dependencies changed:
-              {"component":"Cart","renders":1,"changes":{"coupon":{"from":null,"to":"SPRING","verdict":"different"},"total":{"from":12,"to":10,"verdict":"different"}}}
-dependencies  📦 [Cart] coupon: object changed (#1) 🚀
+perf:renders  Cart: coupon type-changed, total value-changed
+              {"component":"Cart","commits":1,"changes":[{"key":"coupon","verdict":"type-changed","from":null,"to":"SPRING"},{"key":"total","verdict":"value-changed","from":12,"to":10}]}
 ```
 
-The "Dependencies changed" entry's data is `{ component, renders, changes }`. Under `changes` it carries the from and to value of every key that changed, each with a `verdict` (`same`, `different` or `unknown`), so code that reads it with `getLogs()` uses `data.changes[key]`. `(#1)` counts how many times that key has changed so far. A primitive like `total` gets its own line only at the verbose or debug level (the panel's Quiet / Normal / Verbose button), but it's in the summary entry's data either way. The 🚀 marker means debugsy still counts the app as starting up, and `📋 INIT` means a key changed again quickly during start-up. [Find what causes a re-render in React](/use-cases/why-did-this-component-render) explains both.
+A `perf:renders` entry lists under `changes` each passed value that changed, with its `verdict`, `from` and `to`. `coupon` went from `null` to a string, so it says `type-changed`. An array rebuilt with the same content would say `equal-recreated`.
 
-Don't trust the label on `coupon`. Going from `null` to a string shows as "object changed", because debugsy picks the label with `typeof` and `typeof null` is `"object"`. The data has the real values.
+Two more things to know. A line is written at most every 100 ms (`throttleMs`), and changes in between are joined into one line, from the value before the first change to the value after the last; the [guide to finding what causes a re-render](/use-cases/why-did-this-component-render) has the detail. And the mount writes nothing: the first commit is the baseline.
 
-Two more things to know. Lines are written at most once per `throttleMs` (100 ms by default), and changes inside that window are joined into one line, from the value before the first change to the value after the last; the [guide to finding what causes a re-render](/use-cases/why-did-this-component-render) has the detail. And the first render after you switch the point on is only the baseline; changes show from the render after that.
-
-In a long log, the panel's Find field keeps the lines whose message, point name or tag contains the text you type (`Cart`, `basket`), and the All, Warnings and Errors control keeps a level and worse. It doesn't search the entries' data.
-
-An entry also keeps a reference to the object you pass, not a copy. State you replace, as the reducer above does, logs fine. If you mutate an array in place after logging it, the entry points at the changed array. Entries are copied to the browser console as well, and nothing is sent anywhere. The [logging library comparison](/blog/react-logging-library) covers that and the rest of debugsy's logger.
+In a long log, the panel's find field keeps the lines where the point, message, tags or a short preview of the logged data contain the text you type (`Cart`, `basket`), and `level:warn,error,critical` keeps warnings and errors. debugsy copies a value when you log it, so an entry doesn't change if the code mutates the object later. Nothing goes to the browser console unless you turn on **Console** in the panel's Settings or call `dsy.setConsole(true)`, and debugsy itself sends no telemetry. The [logging library comparison](/blog/react-logging-library) covers the rest of debugsy's logger.
 
 ## When the log doesn't show the change you expect
 
@@ -332,19 +315,19 @@ One entry for two actions is batching, or the throttle above. Its `from` is the 
 
 If a change follows the wrong action and nothing you dispatched sits right above it, look for an effect or a store that sets the value. And if the value changes over and over with no clicks at all, it's a loop; this guide to [stopping a render loop](/blog/maximum-update-depth-exceeded) covers that. {{live:/blog/useeffect-infinite-loop}}When an effect sets that value each time round, see [why the effect won't stop](/blog/useeffect-infinite-loop).{{/live}}
 
-If the changed value is an effect's dependency, [see which dependency an effect reacted to](/use-cases/useeffect-which-dependency-changed) with the same hook. For what makes a component render at all, read [the rules for a re-render](/blog/when-does-react-re-render). For breakpoints and the rest of the toolbox, see how to [debug a React app](/blog/how-to-debug-react-app).
+If the changed value is an effect's dependency, [see which dependency an effect reacted to](/use-cases/useeffect-which-dependency-changed). For what makes a component render at all, read [the rules for a re-render](/blog/when-does-react-re-render). For breakpoints and the rest of the toolbox, see how to [debug a React app](/blog/how-to-debug-react-app).
 
 ## Which method to use
 
 | | DevTools | Hook with `console.log` | Log at dispatch | debugsy |
 |---|---|---|---|---|
-| Needs a code change | No | Yes, per value | Yes, per action | Yes: a point, a hook, `dsy.log` |
-| Shows the old and new value | The current value; the Profiler names what changed | Yes | Only if you log them | Yes, in the "Dependencies changed" entry |
-| Shows the action | No | No | Yes | Yes, with `dsy.log` |
-| Keeps a history | A Profiler recording | The browser console | The browser console | An ordered log, up to 10,000 entries |
+| Needs a code change | No | Yes, per value | Yes, per action | Yes: a point, a hook, a log call |
+| Shows the old and new value | The current value; the Profiler names what changed | Yes | Only if you log them | Yes, in the `perf:renders` entry |
+| Shows the action | No | No | Yes | Yes, with a log call |
+| Keeps a history | A Profiler recording | The browser console | The browser console | An ordered log, up to 4,096 events or about 8 MB |
 | Edit a value to test a guess | Yes; of hooks, State and Reducer only | No | No | No |
-| In production | Nothing in your code | Stays until deleted | Stays until deleted | Hook ships; load the panel with a dynamic import |
+| In production | Nothing in your code | Stays until deleted | Stays until deleted | Panel and hook do nothing; log calls stay |
 
 Use DevTools first, as your React state debugger, when you don't know where the state lives or you want to change a value and see what happens. A hook with `console.log` is enough for one value on one afternoon. Logging at dispatch answers "which action?" whichever tool you use. debugsy makes more sense when the bug takes several steps and you want them in one list with the changed values, switched on from a URL without a rebuild. The price is a hook call in each component you care about.
 
-It sees only the values you pass in and doesn't read React's internals. It never stops a render or an update, and it doesn't remove itself from production builds. Load the panel with a dynamic `import()` behind a development check, since a static import leaves the panel in the build whatever check surrounds the mount. The `dsy` and hook calls are in your own code and ship with it.
+The hook sees only the values you pass in. debugsy never stops a render or an update. In a production build the panel and the hook do nothing, so a plain import is enough. Your log calls stay, and the values they log show only as type and size.

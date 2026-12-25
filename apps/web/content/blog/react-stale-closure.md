@@ -59,9 +59,9 @@ sources:
   - title: "React: exhaustive-deps (eslint-plugin-react-hooks)"
     url: "https://react.dev/reference/eslint-plugin-react-hooks/lints/exhaustive-deps"
     checked: 2026-11-29
-  - title: "@n-uf/debugsy README, v26.11.6 (GitHub)"
-    url: "https://github.com/n-uf/debugsy/blob/v26.11.6/packages/debugsy/README.md"
-    checked: 2026-11-29
+  - title: "debugsy 0.0.0-v2: package README"
+    url: "https://github.com/n-uf/debugsy/blob/v0.0.0-v2/packages/debugsy/README.md"
+    checked: 2026-12-25
 related:
   - /blog/useeffect-missing-dependency
   - /blog/useeffect-dependency-array
@@ -71,7 +71,7 @@ related:
 
 A React stale closure is a function created during an earlier render that still reads that render's props and state. You run into it when something holds on to the function after React has rendered again: an interval, an event listener, a memoized callback or an async handler that's still waiting. To fix it, stop reading the old value, let the function be replaced when the value changes, or read the latest value on purpose through an Effect Event or a ref.
 
-The examples are React 19 and TypeScript, and the React rules come from react.dev, read on 2026-11-29. Where we say what an example does, we ran its code with React 19.3.1 that day, with shorter timers and stand-ins for your own functions.
+The examples are React 19 and TypeScript, and the React rules come from react.dev, read on 2026-11-29. Unless another date is given, we ran the examples with React 19.3.1 that day, with shorter timers and stand-ins for your own functions.
 
 ## Why does a callback keep the old value?
 
@@ -202,32 +202,31 @@ async function handleUpload(file: File) {
 
 Log the value in two places: in an effect that runs after each render, and inside the suspect callback. If the first moves on and the second doesn't, you've found it. `console.log` can do this. If you'd like named channels you can switch off, we compare the options in our [React logging library](/blog/react-logging-library) article.
 
-debugsy, our in-app [React debug panel](/), puts both lines in one ordered log. You declare a point once, switch it on and call `dsy.log`:
+debugsy, our in-app [React debug panel](/), puts both lines in one ordered log. You declare a point once, switch it on and log through it:
 
 ```tsx
 import { useEffect, useState } from "react";
-import { dsy, registerModule } from "@n-uf/debugsy/core";
+import { defineModule, dsy } from "@n-uf/debugsy";
 
-registerModule("timer", {
+const timer = defineModule("timer", {
   label: "Timer",
-  emoji: "⏱️",
   description: "Interval values",
   points: {
-    ticker: { emoji: "⏱️", label: "Ticker", description: "Render and tick values" },
+    ticker: { label: "Ticker", description: "Render and tick values" },
   },
 });
-dsy.enable("ticker");
+dsy.enable("timer:ticker");
 
 function Ticker() {
   const [count, setCount] = useState(0);
 
   useEffect(() => {
-    dsy.log("ticker", "after render", { count });
+    timer.ticker.info("after render", { count });
   });
 
   useEffect(() => {
     const id = setInterval(() => {
-      dsy.log("ticker", "inside interval", { count });
+      timer.ticker.info("inside interval", { count });
       setCount(count + 1);
     }, 1000);
     return () => clearInterval(id);
@@ -237,7 +236,9 @@ function Ticker() {
 }
 ```
 
-In our run with React 19.3.1 and debugsy 26.11.6 on 2026-11-29, without Strict Mode, the first entries were these, shown as message and data:
+**Still on debugsy 26.12.x or older?** There it's `registerModule` and `dsy.log("ticker", …)` from `@n-uf/debugsy/core`, `<DebugsyLook />`, and `useWhyDidYouUpdate` with the `dependencies` point. None of that works in the new version; see the [migration notes](https://github.com/n-uf/debugsy/blob/v0.0.0-v2/packages/debugsy/README.md#migrating-from-v1).
+
+In our run with React 19.3.1 and debugsy 0.0.0-v2 on 2026-12-25, without Strict Mode, the first entries were these, shown as message and data:
 
 ```text
 after render     {"count":0}
@@ -249,9 +250,9 @@ inside interval  {"count":0}
 
 The third line has the new state. The lines after it come from a callback that still holds 0.
 
-debugsy can't detect a React stale closure by itself. It records what you pass to it. We also called `useWhyDidYouUpdate("Ticker", { count })` with the `dependencies` point on: it logged one change, from 0 to 1, and nothing on later ticks. That tells you about the values you passed in at render, not about what an old callback holds.
+debugsy can't detect a React stale closure by itself. It records what you pass to it. We also called `useWhyRendered("Ticker", { count })` from `@n-uf/debugsy/react` with the `perf:renders` point on: it logged one change, from 0 to 1, and nothing on later ticks. That tells you about the values you passed in at render, not about what an old callback holds.
 
-Install debugsy with `npm i @n-uf/debugsy`. Mount `<DebugsyLook />` once from a client component to see the log, and keep debugsy out of production builds by loading the panel with a dynamic `import()` behind a development check. The `dsy` calls stay in the build until you take them out. debugsy is independent and not affiliated with Meta or the React team.
+Install debugsy with `npm i @n-uf/debugsy`. Mount `<DebugsyPanel />` from `@n-uf/debugsy/panel` once to see the log. In a production build it renders nothing. The `timer.ticker` calls stay, with values shown only as type and size. debugsy is independent and not affiliated with Meta or the React team.
 
 ## How to fix a React stale closure
 
