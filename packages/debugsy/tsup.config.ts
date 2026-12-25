@@ -1,35 +1,71 @@
+import { readFile, writeFile } from "node:fs/promises";
 import { defineConfig } from "tsup";
 
 /**
- * The published build: ES modules for the package root (`index`, with the
- * panel) and `core` (logging without the panel), with type definitions. The
- * panel's CSS is TypeScript strings in the source, so it travels inside the
- * JavaScript; there is no CSS output.
+ * The published build, ES modules with type definitions.
  *
- * - Code splitting: what both entries use (the debug point registry, the
- *   settings, the log queue) lands in a shared chunk that both import, so an
- *   app that loads both still has one copy of the state.
+ * 1. What an app bundles. Entries share chunks, so an app that loads several still has one copy of the core.
+ *    Platform "neutral": esbuild leaves `process.env.NODE_ENV` alone (on "browser" it would bake in "development"),
+ *    and the app's bundler decides.
+ * 2. What runs in Node: the bundler plugins and the request scope. Each is one file on its own.
  *
- * - ES module only. The library keeps module-level state (the debug point
- *   registry, settings, the display queue), and an app that loaded both an
- *   ES and a CommonJS copy would get two of each. Node 22.12+ can require()
- *   it; bundlers import it.
- * - Bundling drops the per-file "use client" directives, so the output gets
- *   one at the top (the banner): Next.js App Router treats the whole package
- *   as client code, which is where a debug panel and its hooks run.
- * - platform "neutral": esbuild leaves `process.env.NODE_ENV` alone (on
- *   "browser" it would bake in "development"), so the app's bundler decides
- *   whether development-only warnings run.
- * - Dependencies and peer dependencies stay external (tsup's default).
+ * "use client" goes on the entries for React's client side only. On the core, or a chunk it loads, it would make a
+ * Server Component's import of `@n-uf/debugsy` a client module. esbuild drops directives when it bundles, so the
+ * lines are put back afterwards. Dependencies and peer dependencies stay external (tsup's default).
  */
-export default defineConfig({
-  entry: { index: "index.ts", core: "core.ts" },
-  format: ["esm"],
-  splitting: true,
-  dts: true,
-  sourcemap: true,
-  clean: true,
-  target: "es2022",
-  platform: "neutral",
-  banner: { js: '"use client";' },
-});
+
+/** `DebugSpan` has a `Symbol.dispose` method, which TypeScript's default libraries don't know */
+const DTS = { banner: '/// <reference lib="esnext.disposable" />' };
+
+const CLIENT_ENTRIES = ["react", "panel", "panel-live", "agent"];
+
+async function markClientEntries(): Promise<void> {
+  for (const entry of CLIENT_ENTRIES) {
+    const file = `dist/${entry}.js`;
+    const code = await readFile(file, "utf8");
+    if (code.startsWith('"use client"')) continue;
+    await writeFile(file, `"use client";\n${code}`);
+    // One line further down for everything the source map names
+    const map = JSON.parse(await readFile(`${file}.map`, "utf8")) as { mappings: string };
+    await writeFile(`${file}.map`, JSON.stringify({ ...map, mappings: `;${map.mappings}` }));
+  }
+}
+
+export default defineConfig([
+  {
+    entry: [
+      "index.ts",
+      "react.ts",
+      "collectors.ts",
+      "panel.ts",
+      "panel-live.ts",
+      "panel-server.ts",
+      "agent.ts",
+      "noop.ts",
+      "noop-react.ts",
+      "noop-panel.ts",
+      "noop-agent.ts",
+      "noop-collectors.ts",
+    ],
+    format: ["esm"],
+    splitting: true,
+    dts: DTS,
+    sourcemap: true,
+    clean: true,
+    target: "es2022",
+    platform: "neutral",
+    onSuccess: markClientEntries,
+  },
+  {
+    entry: ["vite.ts", "next.ts", "webpack.ts", "node.ts"],
+    format: ["esm"],
+    splitting: false,
+    dts: DTS,
+    sourcemap: true,
+    clean: false,
+    target: "node22",
+    platform: "node",
+    // tsup's default writes "async_hooks", which not every bundler knows for a Node module
+    removeNodeProtocol: false,
+  },
+]);

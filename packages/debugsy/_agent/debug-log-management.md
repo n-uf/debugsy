@@ -1,96 +1,42 @@
-# Debug Log Management System
+# debugsy v2: how the log is kept
 
-## Overview
+One ring per page holds every event, oldest first. The panel, `getSnapshot()`,
+collectors and agents all read that one.
 
-The debug system implements a two-tier log management strategy to balance comprehensive logging with optimal performance:
+## Limits
 
-1. **Storage Limit**: Maximum 10,000 logs kept in memory
-2. **Rendering Limit**: Maximum 1,000 logs displayed in UI
+| What | Default | Change it with |
+| --- | --- | --- |
+| Events kept | 4,096 | `configureDebugsy({ maxEvents })` |
+| Estimated bytes kept | 8 MB (2²³) | `configureDebugsy({ maxBytes })` |
+| Open spans | 256, for five minutes each | fixed |
+| One value | depth 6, 50 keys, 50 items, 400 nodes, 2,048 bytes per string | the options of `snapshotValue`, for that call |
+| One message | 2,048 characters | fixed |
 
-## Architecture
+When either ring limit is passed, the oldest events go. The panel says how many in
+its status line, and `getSnapshot().evictedCount` has the number.
 
-### Storage Layer (`debugsy-space.ts`)
+The panel draws only the rows in view, so it shows every event that is kept.
 
-- **Constant**: `MAX_STORED_LOGS = 10000`
-- **Behavior**: When adding a new log entry, if the total count would exceed 10,000, the oldest logs are automatically removed
-- **Implementation**: Oldest logs are automatically removed to maintain the limit
+## Numbers that never go back
 
-```typescript
-// Add to logs array (keep last MAX_STORED_LOGS)
-globalDebugState.logs = [
-  ...globalDebugState.logs.slice(-(MAX_STORED_LOGS - 1)),
-  logEntry,
-];
-```
+Each event has a `seq` that only grows within a page load, across `clear()` too.
 
-### Rendering Layer (UI Components)
+- `dsy.getSnapshot(sinceSeq)` gives the events after that one. Its `droppedCount`
+  says how many after it are gone, evicted or cleared.
+- Every agent tool that returns `nextSeq` takes it back as `sinceSeq`.
+- A reload starts over with a new `bootEpoch`. An agent that sends the old
+  `bootEpoch` with its cursor gets everything, and `cursorReset: true`.
+- A mark's id names its place (`mark-131`), and still works once the mark itself is
+  evicted.
 
-- **Constant**: Rendering limits implemented in V1/V2 UI
-- **Behavior**: Only renders recent logs to maintain UI performance
-- **Implementation**: Logs are sliced and virtualized for optimal rendering
+## Keep what matters
 
-```typescript
-// Limit to most recent MAX_RENDERED_LOGS for rendering
-const reversedLogs = [...logs].slice(-MAX_RENDERED_LOGS).reverse();
-```
+- Turn on the points you need, and not `*`.
+- Events in the console as well: `dsy.setConsole(true)`.
+- Everything, for longer than the ring holds it: `addCollector`.
+- A copy to look at later: Trace in the panel, or `exportTrace()`.
+- An empty log: `dsy.clear()`. Nothing recorded at all: `dsy.emergencyStop(true)`.
 
-## User Experience Features
-
-### Truncation Indicators
-
-When more than 1,000 logs exist, the system provides two visual indicators:
-
-**1. Warning Banner (Top)**
-
-```
-⚠️ Showing latest 1,000 of 15,342 logs (performance limit)
-```
-
-**2. Hidden Logs Record (Bottom)**
-
-```
-📁 ... and 14,342 more logs hidden for performance
-```
-
-The hidden logs record appears as the last entry in the logs list, clearly indicating how many additional logs exist but aren't displayed.
-
-### Stats Tooltip
-
-Hover over the "Logs" statistic to see the configured limits:
-
-```
-Storage limit: 10,000 | Rendering limit: 1,000
-```
-
-## Performance Benefits
-
-1. **Memory Management**: Prevents unlimited memory growth by capping stored logs
-2. **DOM Performance**: Limits rendered elements to maintain smooth scrolling
-3. **Rendering Speed**: Reduces initial render time for the debug panel
-4. **React Performance**: Fewer DOM nodes mean faster reconciliation
-
-## Configuration
-
-To adjust the limits, modify the constants:
-
-```typescript
-// In debugsy-space/debugsy-constants.ts
-export const MAX_STORED_LOGS = 10000; // Adjust for more storage
-
-// Rendering limits are configured in UI components
-// See debugsy-look-v1/ui-logs/ for rendering configurations
-```
-
-## Best Practices
-
-1. **Monitor Memory**: Check browser DevTools memory usage with high log volumes
-2. **Adjust Limits**: Increase limits on powerful devices if needed
-3. **Log Strategically**: Use specific debug points rather than "all" for better performance
-4. **Clear Regularly**: Use the "Clear" button to reset logs when debugging specific issues
-
-## Technical Notes
-
-- Logs are stored in reverse chronological order (newest first in UI)
-- The storage limit is enforced at write time (when logs are added)
-- The rendering limit is enforced at read time (when displaying logs)
-- Both limits work together to provide optimal performance at scale
+Nothing of the log is saved across reloads. Only which points are on, and the
+console setting, are kept in localStorage.

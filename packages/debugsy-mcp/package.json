@@ -1,0 +1,105 @@
+{
+  "name": "@n-uf/debugsy-mcp",
+  "version": "27.1.0-next.0",
+  "description": "Lets coding agents read the debug log of a React page that uses @n-uf/debugsy: an MCP server, a command line, a Playwright fixture and the local broker between them.",
+  "keywords": [
+    "react",
+    "debug",
+    "mcp",
+    "model-context-protocol",
+    "coding-agent",
+    "devtools",
+    "playwright",
+    "re-render"
+  ],
+  "license": "LicenseRef-PolyForm-Perimeter-1.0.1",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/n-uf/debugsy.git",
+    "directory": "packages/debugsy-mcp"
+  },
+  "homepage": "https://debugsy.n-uf.com",
+  "bugs": {
+    "url": "https://github.com/n-uf/debugsy/issues"
+  },
+  "type": "module",
+  "sideEffects": false,
+  "engines": {
+    "node": ">=22"
+  },
+  "bin": {
+    "debugsy": "./bin/debugsy.mjs",
+    "debugsy-mcp": "./bin/debugsy-mcp.mjs"
+  },
+  "publishConfig": {
+    "access": "public",
+    "main": "./dist/index.js",
+    "types": "./dist/index.d.ts",
+    "exports": {
+      ".": {
+        "types": "./dist/index.d.ts",
+        "default": "./dist/index.js"
+      },
+      "./playwright": {
+        "types": "./dist/playwright.d.ts",
+        "default": "./dist/playwright.js"
+      },
+      "./next-route": {
+        "types": "./dist/next-route.d.ts",
+        "default": "./dist/next-route.js"
+      },
+      "./package.json": "./package.json"
+    }
+  },
+  "files": [
+    "dist",
+    "bin",
+    "README.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "build": "tsup && node ./scripts/check-dist.mjs",
+    "prepack": "pnpm run build",
+    "lint": "eslint . --max-warnings 0",
+    "check-types": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "ws": "^8.18.0"
+  },
+  "peerDependencies": {
+    "@playwright/test": ">=1.40.0"
+  },
+  "peerDependenciesMeta": {
+    "@playwright/test": {
+      "optional": true
+    }
+  },
+  "devDependencies": {
+    "@n-uf/debugsy": "workspace:*",
+    "@types/node": "^25.5.0",
+    "@types/ws": "^8.18.0",
+    "@workspace/eslint-config": "workspace:*",
+    "@workspace/typescript-config": "workspace:*",
+    "fast-check": "^4.11.0",
+    "happy-dom": "^20.14.6",
+    "tsup": "^8.5.1",
+    "typescript": "^5.9.3",
+    "vitest": "^4.1.12"
+  },
+  "exports": {
+    ".": {
+      "types": "./index.ts",
+      "default": "./index.ts"
+    },
+    "./playwright": {
+      "types": "./playwright.ts",
+      "default": "./playwright.ts"
+    },
+    "./next-route": {
+      "types": "./next-route.ts",
+      "default": "./next-route.ts"
+    },
+    "./package.json": "./package.json"
+  }
+}

@@ -1,34 +1,45 @@
 name: Release
 
-# Calendar versions (YY.M.R, the same scheme as @n-uf/hypr-tiling). A PR bumps
-# packages/debugsy/package.json with `pnpm version:bump` and adds a CHANGELOG
-# entry; merging it to main publishes that version to npmjs (public, with
-# provenance) and to GitHub Packages, tags it v<version> and notifies
-# finfactory/pdf-n-uf. Each registry is checked on its own: a run publishes
-# only where the version is missing, so re-runs are safe, and a push whose
-# version is everywhere already only deploys the site.
+# Releases @n-uf/debugsy and @n-uf/debugsy-mcp together, under one calendar
+# version (YY.M.R, the same scheme as @n-uf/hypr-tiling). A PR bumps both
+# package.json files with `pnpm version:bump` and adds an entry to
+# packages/debugsy/CHANGELOG.md; merging it to main publishes that version of
+# both to npmjs (public, with provenance) and to GitHub Packages, tags it
+# v<version> and notifies finfactory/pdf-n-uf. Each package is checked on each
+# registry on its own: a run publishes only what is missing, so re-runs are
+# safe, and a push whose version is everywhere already only deploys the site.
+#
+# A prerelease (YY.M.R-next.N, `pnpm version:bump --prerelease`) goes the same
+# way, but under the dist-tag `next`: `latest` stays on the last stable version
+# on both registries, and finfactory/pdf-n-uf is not notified.
 #
 # Two jobs, both on the commit that started the run (github.sha), so what is
 # published and tagged is what was checked. `verify` is read-only: it checks
-# the package, packs one tarball with pnpm (which applies publishConfig: the
-# published exports point at dist/) and hands it over with its checksum.
-# `publish` has write access, runs only after `verify` passed and installs
-# and builds nothing: it checks the tarball against that checksum and
-# publishes that same file to both registries: npmjs first, so a refusal
-# there (the trusted publisher missing, an OIDC hiccup) leaves nothing
-# published and a re-run is clean; then GitHub Packages, the tag and the
-# pdf-n-uf notice.
+# the packages, packs a tarball of each with pnpm (which applies publishConfig:
+# the published exports point at dist/) and hands the two over with one
+# checksum. `publish` has write access, runs only after `verify` passed and
+# installs and builds nothing: it checks the tarballs against that checksum and
+# publishes those same files: to npmjs first, where a refusal is likeliest (a
+# trusted publisher missing, an OIDC hiccup), then to GitHub Packages; then the
+# tag and the pdf-n-uf notice. A step that fails stops the rest, and a re-run
+# goes on with what is still missing.
 #
-# A new version must carry the current UTC year and month and have a
-# CHANGELOG heading. A push that publishes nothing never tags; if only the
+# On each registry @n-uf/debugsy-mcp goes first, so a release that stopped
+# halfway never leaves @n-uf/debugsy there alone. Where it is alone, that
+# version came out before the two were released together: the run refuses it,
+# since the pair would be two different releases under one number.
+#
+# A new version must carry the current UTC year and month (a prerelease: that
+# or the next month) and have a CHANGELOG heading. A push that publishes nothing never tags; if only the
 # tag step failed, push the tag by hand.
 #
 # Credentials:
 # - npmjs: trusted publishing, no stored token. npm swaps this job's GitHub
 #   OIDC token (id-token: write) for a one-time publish token, as set up on
-#   npmjs.com for @n-uf/debugsy (Trusted Publisher: GitHub Actions, n-uf/debugsy,
-#   release.yml; `npm trust github`). It needs npm 11.5.1+ (Node 22 ships npm
-#   10, so the job installs npm 11) and adds provenance by itself.
+#   npmjs.com for each of the two packages (Trusted Publisher: GitHub Actions,
+#   n-uf/debugsy, release.yml; `npm trust github`). A package must exist on
+#   npmjs before it can have one. It needs npm 11.5.1+ (Node 22 ships npm 10,
+#   so the job installs npm 11) and adds provenance by itself.
 # - GITHUB_TOKEN: publishes to GitHub Packages. Installing needs no token:
 #   every dependency comes from npmjs.
 
@@ -66,6 +77,19 @@ jobs:
         with:
           ref: ${{ github.sha }}
 
+      - name: Check both packages have one calendar version
+        run: |
+          version=$(jq -r .version packages/debugsy/package.json)
+          mcp=$(jq -r .version packages/debugsy-mcp/package.json)
+          if [ "$version" != "$mcp" ]; then
+            echo "::error::@n-uf/debugsy is $version but @n-uf/debugsy-mcp is $mcp; they are released together"
+            exit 1
+          fi
+          if ! grep -qE '^[0-9]{2}\.([1-9]|1[0-2])\.[0-9]+(-next\.(0|[1-9][0-9]*))?$' <<< "$version"; then
+            echo "::error::$version is not a calendar version (YY.M.R or YY.M.R-next.N)"
+            exit 1
+          fi
+
       - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
 
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
@@ -80,27 +104,32 @@ jobs:
         env:
           NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Lint, check types, test, build the package
+      - name: Lint, check types, test, build the packages
         run: |
           pnpm turbo lint check-types test
           pnpm --filter @n-uf/debugsy build
+          pnpm --filter @n-uf/debugsy-mcp build
 
       - name: Pack
         id: pack
         run: |
           dest="$RUNNER_TEMP/package"
           mkdir -p "$dest"
-          # prepack builds dist/ and checks it (scripts/check-dist.mjs)
+          # prepack builds dist/ and checks it (each package's scripts/check-dist.mjs)
           pnpm --filter @n-uf/debugsy pack --pack-destination "$dest"
+          pnpm --filter @n-uf/debugsy-mcp pack --pack-destination "$dest"
           shopt -s nullglob
           tarballs=("$dest"/*.tgz)
-          if [ "${#tarballs[@]}" -ne 1 ]; then
-            echo "::error::Expected one tarball in $dest, found ${#tarballs[@]}"
+          if [ "${#tarballs[@]}" -ne 2 ]; then
+            echo "::error::Expected two tarballs in $dest, found ${#tarballs[@]}"
             exit 1
           fi
-          tar -tzf "${tarballs[0]}"
-          # Over the "<sha256>  ./<name>" line: covers the content and the name
-          sum=$(cd "$dest" && sha256sum ./*.tgz | sha256sum | cut -d' ' -f1)
+          for tarball in "${tarballs[@]}"; do
+            echo "${tarball##*/}:"
+            tar -tzf "$tarball"
+          done
+          # Over the sorted "<sha256>  ./<name>" lines: covers the contents and the names
+          sum=$(cd "$dest" && sha256sum ./*.tgz | LC_ALL=C sort | sha256sum | cut -d' ' -f1)
           echo "sum=$sum" >> "$GITHUB_OUTPUT"
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
@@ -113,6 +142,9 @@ jobs:
   publish:
     name: Publish the version where it's new
     needs: verify
+    # `verify` is skipped elsewhere, and this job with it; said again here
+    # because this is the one that can write
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -127,7 +159,7 @@ jobs:
         with:
           ref: ${{ github.sha }}
 
-      # No pnpm and no install: this job publishes the tarball `verify` packed
+      # No pnpm and no install: this job publishes the tarballs `verify` packed
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version-file: .nvmrc
@@ -140,48 +172,92 @@ jobs:
           NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           version=$(jq -r .version packages/debugsy/package.json)
-          if ! grep -qE '^[0-9]{2}\.([1-9]|1[0-2])\.[0-9]+$' <<< "$version"; then
-            echo "::error::$version is not a calendar version (YY.M.R)"
+          mcp=$(jq -r .version packages/debugsy-mcp/package.json)
+          if [ "$version" != "$mcp" ]; then
+            echo "::error::@n-uf/debugsy is $version but @n-uf/debugsy-mcp is $mcp; they are released together"
             exit 1
           fi
-          echo "version=$version" >> "$GITHUB_OUTPUT"
+          if ! grep -qE '^[0-9]{2}\.([1-9]|1[0-2])\.[0-9]+(-next\.(0|[1-9][0-9]*))?$' <<< "$version"; then
+            echo "::error::$version is not a calendar version (YY.M.R or YY.M.R-next.N)"
+            exit 1
+          fi
+          is_prerelease=false
+          dist_tag=latest
+          if [[ "$version" == *-next.* ]]; then
+            is_prerelease=true
+            dist_tag=next
+          fi
+          {
+            echo "version=$version"
+            echo "is_prerelease=$is_prerelease"
+            echo "dist_tag=$dist_tag"
+          } >> "$GITHUB_OUTPUT"
 
-          # is_new <registry>: sets new=true when the version isn't there yet
+          # is_new <package> <registry>: sets new=true when the version isn't there yet
           is_new() {
             local out
-            if out=$(npm view "@n-uf/debugsy@$version" version --registry "$1" --@n-uf:registry="$1" 2>&1); then
+            if out=$(npm view "$1@$version" version --registry "$2" --@n-uf:registry="$2" 2>&1); then
               new=false
-              echo "::notice::@n-uf/debugsy@$version is already on $1."
+              echo "::notice::$1@$version is already on $2."
             elif grep -qE 'E404|No match found|is not in this registry' <<< "$out"; then
               new=true
             else
-              echo "::error::Could not check $1: $out"
+              echo "::error::Could not check $1 on $2: $out"
               exit 1
             fi
           }
-          is_new "$NPMJS"; npm=$new
-          is_new "$GHPKG"; github=$new
+          is_new @n-uf/debugsy "$NPMJS"; debugsy_npm=$new
+          is_new @n-uf/debugsy "$GHPKG"; debugsy_gh=$new
+          is_new @n-uf/debugsy-mcp "$NPMJS"; mcp_npm=$new
+          is_new @n-uf/debugsy-mcp "$GHPKG"; mcp_gh=$new
 
-          # New everywhere: the version must be this month's. Not checked when
-          # one registry has it (finishing a release begun last month) or both
-          # do (a push that releases nothing).
-          month=$(date -u '+%y.%-m')
-          if [ "$npm" = true ] && [ "$github" = true ] && [ "${version%.*}" != "$month" ]; then
-            echo "::error::$version is not a version of this month ($month, UTC); run pnpm version:bump"
+          # debugsy-mcp is published first (below), so debugsy alone on a
+          # registry is no half-done release: it's an older one, without it
+          if { [ "$debugsy_npm" = false ] && [ "$mcp_npm" = true ]; } || { [ "$debugsy_gh" = false ] && [ "$mcp_gh" = true ]; }; then
+            echo "::error::@n-uf/debugsy@$version is already published without @n-uf/debugsy-mcp@$version; they are released together, so run pnpm version:bump"
             exit 1
           fi
 
+          any_npm=false
+          if [ "$debugsy_npm" = true ] || [ "$mcp_npm" = true ]; then
+            any_npm=true
+          fi
           release=false
-          if [ "$npm" = true ] || [ "$github" = true ]; then
+          if [ "$any_npm" = true ] || [ "$debugsy_gh" = true ] || [ "$mcp_gh" = true ]; then
             release=true
-            if ! grep -qE "^## ${version//./[.]}([[:space:]]|\$)" packages/debugsy/CHANGELOG.md; then
-              echo "::error::packages/debugsy/CHANGELOG.md has no \"## $version\" heading"
+          fi
+
+          # New everywhere: the version must be this month's, or for a prerelease
+          # this or the next month's (as in ci.yml). Not checked when some of it
+          # is out (finishing a release begun last month) or all of it is (a
+          # push that releases nothing). 10#: 08 and 09 aren't octal.
+          y=$((10#$(date -u '+%y')))
+          m=$((10#$(date -u '+%m')))
+          month="${y}.${m}"
+          if [ "$m" -eq 12 ]; then next_month="$((y + 1)).1"; else next_month="${y}.$((m + 1))"; fi
+          base_ver="${version%%-*}"
+          ver_ym="${base_ver%.*}"
+          if [ "$debugsy_npm$debugsy_gh$mcp_npm$mcp_gh" = truetruetruetrue ]; then
+            if [[ "$version" != *-next.* ]]; then
+              if [ "$ver_ym" != "$month" ]; then
+                echo "::error::$version is not a version of this month ($month, UTC); run pnpm version:bump"
+                exit 1
+              fi
+            elif [ "$ver_ym" != "$month" ] && [ "$ver_ym" != "$next_month" ]; then
+              echo "::error::$version is not a prerelease of this month or the next ($month or $next_month, UTC); run pnpm version:bump --prerelease"
               exit 1
             fi
           fi
+          if [ "$release" = true ] && ! grep -qE "^## ${version//./[.]}([[:space:]]|\$)" packages/debugsy/CHANGELOG.md; then
+            echo "::error::packages/debugsy/CHANGELOG.md has no \"## $version\" heading"
+            exit 1
+          fi
           {
-            echo "npm=$npm"
-            echo "github=$github"
+            echo "debugsy_npm=$debugsy_npm"
+            echo "debugsy_gh=$debugsy_gh"
+            echo "mcp_npm=$mcp_npm"
+            echo "mcp_gh=$mcp_gh"
+            echo "any_npm=$any_npm"
             echo "release=$release"
           } >> "$GITHUB_OUTPUT"
 
@@ -193,7 +269,7 @@ jobs:
 
       # Trusted publishing needs npm 11.5.1 or later; Node 22 ships npm 10
       - name: npm 11
-        if: steps.version.outputs.npm == 'true'
+        if: steps.version.outputs.any_npm == 'true'
         run: |
           npm install -g npm@11.20.0
           npm --version
@@ -204,7 +280,7 @@ jobs:
           name: package
           path: ${{ runner.temp }}/package
 
-      - name: Check the tarball is the one verify packed
+      - name: Check the tarballs are the ones verify packed
         id: package
         if: steps.version.outputs.release == 'true'
         env:
@@ -214,46 +290,82 @@ jobs:
           dir="$RUNNER_TEMP/package"
           shopt -s nullglob
           tarballs=("$dir"/*.tgz)
-          if [ "${#tarballs[@]}" -ne 1 ]; then
-            echo "::error::Expected one tarball in $dir, found ${#tarballs[@]}"
+          if [ "${#tarballs[@]}" -ne 2 ]; then
+            echo "::error::Expected two tarballs in $dir, found ${#tarballs[@]}"
             exit 1
           fi
-          tarball="${tarballs[0]}"
-          sum=$(cd "$dir" && sha256sum ./*.tgz | sha256sum | cut -d' ' -f1)
+          sum=$(cd "$dir" && sha256sum ./*.tgz | LC_ALL=C sort | sha256sum | cut -d' ' -f1)
           if [ "$sum" != "$EXPECTED_SUM" ]; then
-            echo "::error::The tarball's checksum is $sum, verify packed $EXPECTED_SUM"
+            echo "::error::The tarballs' checksum is $sum, verify packed $EXPECTED_SUM"
             exit 1
           fi
-          packed=$(tar -xOzf "$tarball" package/package.json | jq -r '.name + "@" + .version')
-          if [ "$packed" != "@n-uf/debugsy@$VERSION" ]; then
-            echo "::error::The tarball holds $packed, not @n-uf/debugsy@$VERSION"
+          debugsy=""
+          mcp=""
+          for tarball in "${tarballs[@]}"; do
+            packed=$(tar -xOzf "$tarball" package/package.json | jq -r '.name + "@" + .version')
+            case "$packed" in
+              "@n-uf/debugsy@$VERSION") debugsy=$tarball ;;
+              "@n-uf/debugsy-mcp@$VERSION") mcp=$tarball ;;
+              *)
+                echo "::error::${tarball##*/} holds $packed, not one of the two packages at $VERSION"
+                exit 1
+                ;;
+            esac
+          done
+          if [ -z "$debugsy" ] || [ -z "$mcp" ]; then
+            echo "::error::Both tarballs hold the same package"
             exit 1
           fi
-          echo "tarball=$tarball" >> "$GITHUB_OUTPUT"
+          {
+            echo "debugsy=$debugsy"
+            echo "mcp=$mcp"
+          } >> "$GITHUB_OUTPUT"
 
-      # First, so a refusal here leaves nothing published (see the header).
-      # No token: npm uses this job's OIDC identity; --userconfig /dev/null
-      # keeps setup-node's GitHub Packages config (and its token variable) out.
+      # npmjs first (see the header). debugsy-mcp goes first on both registries;
+      # the Version step relies on it. No token: npm uses this job's OIDC
+      # identity; --userconfig /dev/null keeps setup-node's GitHub Packages
+      # config (and its token variable) out. On both registries a prerelease
+      # goes to `next` only; a stable version, without --tag, moves `latest`.
       - name: Publish to npmjs (trusted publishing)
-        if: steps.version.outputs.npm == 'true'
+        if: steps.version.outputs.any_npm == 'true'
         env:
-          TARBALL: ${{ steps.package.outputs.tarball }}
+          DIST_TAG: ${{ steps.version.outputs.dist_tag }}
+          DEBUGSY_NEW: ${{ steps.version.outputs.debugsy_npm }}
+          DEBUGSY_TARBALL: ${{ steps.package.outputs.debugsy }}
+          MCP_NEW: ${{ steps.version.outputs.mcp_npm }}
+          MCP_TARBALL: ${{ steps.package.outputs.mcp }}
           # npm logs a failed OIDC exchange only at verbose level; without it a
           # refused trusted publish shows a bare ENEEDAUTH
           NPM_CONFIG_LOGLEVEL: verbose
         run: |
-          npm publish "$TARBALL" --userconfig /dev/null --access public \
-            --registry "$NPMJS" --@n-uf:registry="$NPMJS"
+          tag=()
+          if [ "$DIST_TAG" = next ]; then tag=(--tag "$DIST_TAG"); fi
+          publish() {
+            npm publish "$1" "${tag[@]}" --userconfig /dev/null --access public \
+              --registry "$NPMJS" --@n-uf:registry="$NPMJS"
+          }
+          if [ "$MCP_NEW" = true ]; then publish "$MCP_TARBALL"; fi
+          if [ "$DEBUGSY_NEW" = true ]; then publish "$DEBUGSY_TARBALL"; fi
 
       - name: Publish to GitHub Packages
-        if: steps.version.outputs.github == 'true'
+        if: steps.version.outputs.debugsy_gh == 'true' || steps.version.outputs.mcp_gh == 'true'
         env:
           NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          TARBALL: ${{ steps.package.outputs.tarball }}
+          DIST_TAG: ${{ steps.version.outputs.dist_tag }}
+          DEBUGSY_NEW: ${{ steps.version.outputs.debugsy_gh }}
+          DEBUGSY_TARBALL: ${{ steps.package.outputs.debugsy }}
+          MCP_NEW: ${{ steps.version.outputs.mcp_gh }}
+          MCP_TARBALL: ${{ steps.package.outputs.mcp }}
           # npm 11 tries OIDC on every publish; GitHub Packages uses the token
           ACTIONS_ID_TOKEN_REQUEST_URL: ""
         run: |
-          npm publish "$TARBALL" --registry "$GHPKG" --@n-uf:registry="$GHPKG"
+          tag=()
+          if [ "$DIST_TAG" = next ]; then tag=(--tag "$DIST_TAG"); fi
+          publish() {
+            npm publish "$1" "${tag[@]}" --registry "$GHPKG" --@n-uf:registry="$GHPKG"
+          }
+          if [ "$MCP_NEW" = true ]; then publish "$MCP_TARBALL"; fi
+          if [ "$DEBUGSY_NEW" = true ]; then publish "$DEBUGSY_TARBALL"; fi
 
       - name: Tag
         if: steps.version.outputs.release == 'true' && steps.version.outputs.tagged == 'false'
@@ -263,10 +375,11 @@ jobs:
           git tag "v$VERSION"
           git push origin "v$VERSION"
 
-      # Once per version: when this run creates its tag. A failed notice
-      # doesn't fail the release (send it by hand if it fails).
+      # Once per stable version, never for a prerelease: when this run creates
+      # its tag. A failed notice doesn't fail the release (send it by hand if
+      # it fails).
       - name: Notify pdf-n-uf (lib-released)
-        if: steps.version.outputs.release == 'true' && steps.version.outputs.tagged == 'false'
+        if: steps.version.outputs.release == 'true' && steps.version.outputs.tagged == 'false' && steps.version.outputs.is_prerelease == 'false'
         continue-on-error: true
         env:
           VERSION: ${{ steps.version.outputs.version }}
@@ -277,5 +390,5 @@ jobs:
             exit 0
           fi
           jq -n -c --arg v "$VERSION" --arg sha "$(git rev-parse HEAD)" \
-            '{event_type: "lib-released", client_payload: {source: "n-uf/debugsy", sha: $sha, packages: [{name: "@n-uf/debugsy", version: $v}]}}' \
+            '{event_type: "lib-released", client_payload: {source: "n-uf/debugsy", sha: $sha, packages: [{name: "@n-uf/debugsy", version: $v}, {name: "@n-uf/debugsy-mcp", version: $v}]}}' \
             | gh api repos/finfactory/pdf-n-uf/dispatches --method POST --input -

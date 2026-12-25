@@ -3,6 +3,81 @@
 Versions are calendar versions, `YY.M.R` (year, month of the release, counter
 within the month), the same scheme as `@n-uf/hypr-tiling`.
 
+## 27.1.0-next.0
+
+A **prerelease of v2, published under the `next` dist-tag**:
+`npm i @n-uf/debugsy@next`. `latest` stays on `26.12.1` until the stable
+`27.1.0` and the switch of debugsy.n-uf.com, which still describes 26.12.1.
+
+v2 is a rewrite with no v1 aliases, and no v1 log, setting or point name
+carries over. The README lists every replacement under
+[Migrating from v1](README.md#migrating-from-v1). The licence is the same:
+source-available under PolyForm Perimeter 1.0.1.
+
+### Added
+
+- A new SDK: `defineModule` declares typed debug points and returns their
+  handles, `dsy` logs and controls, `createDebugsy` makes a separate log (for a
+  test), and `exposeConsole()` puts `dsy` on the page as `window.debugsy`.
+- Entries by purpose, with no dependencies, no import cycles between them and
+  `"sideEffects": false`: `/react`, `/panel`, `/panel/live`, `/collectors`,
+  `/agent`, `/noop` and `/noop/*`, `/vite`, `/next`, `/webpack` and `/node`.
+- `<DebugsyPanel />` from `/panel`, in a shadow root and a React root of its
+  own, so it stays up when the app's tree crashes. It sits along the bottom
+  edge in one of three modes, `none`, `tray` or `full`, and **Alt+Shift+D** steps
+  through them. Opening or folding the full log counts no layout shift. In a
+  production build `/panel` renders nothing; `/panel/live` is the panel in every
+  build.
+- In the panel:
+  - Stream (a list or a timeline, newest line first), Renders and Errors views,
+    with a filter (`point:auth:* level:warn,error -tag:noise`) and tags. Scroll
+    away from the newest line and the view holds still while logging goes on.
+  - In the tray, a click on a module switches all its points; holding it, or ↑
+    or ↓, opens them as a capsule, a popover or a strip.
+  - Two layouts: `Top` (the default), a bar above the log, and `Side`, a sidebar.
+  - A Help view that explains the control you last used.
+  - An action column beside the log, with Depth, Copy, Brief, Trace, Pause, Mark
+    and Health and, in development, Pick and Highlight. Groups have *Copy for
+    Agent*.
+  - An `AGENT` light while a coding agent may look; **Kill** cuts it off.
+- `useWhyRendered` from `/react` tells a changed value from one that was only
+  made anew. It does nothing in a production build.
+- Render analysis: `configureDeps` sets how much is logged, and `explainRender`,
+  `diffDebugValues` and `analyzeChangeDelta` read a change.
+- `/collectors` has breadcrumbs, long tasks, resource timing, `fetch` and store
+  adapters, `captureHealthSnapshot` and, with `installDebugsyCli`, console
+  commands.
+- A companion package, `@n-uf/debugsy-mcp`, released with this one under the
+  same version: a broker that listens on this machine only, an MCP server over
+  stdio (nine tools that ask the page, and `debugsy_tabs`), a `debugsy` command
+  line, a route for Next.js development servers, and a Playwright fixture that
+  attaches the log of a failed test as `trace.debugsy.json`. Until the stable
+  `27.1.0`, install or run it as `@n-uf/debugsy-mcp@next`: `latest` there is
+  only a placeholder.
+
+### Changed
+
+- What looks like a secret, by its key or by a pattern, is redacted in every
+  environment. Outside `development` and `test`, every other value you log
+  becomes a label of its type and size, such as `‹object(3)›` or
+  `‹string(12)›`: the data passed to `dsy.log` and the handles, and the changes
+  `useWhyRendered` finds where it runs. Message text stays readable, with what
+  looks like a secret scrubbed, so put data in the second argument.
+- `/styles` is an empty file, kept for one more release so an old `@import`
+  doesn't fail.
+
+### Removed
+
+- `<DebugsyLook />`, `useWhyDidYouUpdate`, `@n-uf/debugsy/core` and the rest of
+  the v1 API, and the `superjson` and `react18-json-view` dependencies.
+
+### Deprecated versions
+
+- Versions of `@n-uf/debugsy` before 26.12.1 are deprecated on npm: there
+  `useWhyDidYouUpdate` showed prop values in the console of a production page
+  opened with `?debug=dependencies`. 26.12.1 fixed it, and v2 doesn't have that
+  hook.
+
 ## 26.12.1
 
 ### Fixed

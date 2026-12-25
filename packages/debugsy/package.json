@@ -1,7 +1,7 @@
 {
   "name": "@n-uf/debugsy",
-  "version": "26.12.1",
-  "description": "In-process React debugging panel: structured logs, render and dependency tracking, module LEDs, and a virtualised log view.",
+  "version": "27.1.0-next.0",
+  "description": "In-process React debugging: typed debug points, spans, render tracking and error capture in one bounded, redacted log. No dependencies.",
   "keywords": [
     "react",
     "debug",
@@ -25,7 +25,7 @@
     "url": "https://github.com/n-uf/debugsy/issues"
   },
   "type": "module",
-  "sideEffects": true,
+  "sideEffects": false,
   "publishConfig": {
     "access": "public",
     "main": "./dist/index.js",
@@ -35,9 +35,65 @@
         "types": "./dist/index.d.ts",
         "default": "./dist/index.js"
       },
-      "./core": {
-        "types": "./dist/core.d.ts",
-        "default": "./dist/core.js"
+      "./react": {
+        "types": "./dist/react.d.ts",
+        "default": "./dist/react.js"
+      },
+      "./collectors": {
+        "types": "./dist/collectors.d.ts",
+        "default": "./dist/collectors.js"
+      },
+      "./panel": {
+        "react-server": {
+          "types": "./dist/panel-server.d.ts",
+          "default": "./dist/panel-server.js"
+        },
+        "types": "./dist/panel.d.ts",
+        "default": "./dist/panel.js"
+      },
+      "./panel/live": {
+        "types": "./dist/panel-live.d.ts",
+        "default": "./dist/panel-live.js"
+      },
+      "./agent": {
+        "types": "./dist/agent.d.ts",
+        "default": "./dist/agent.js"
+      },
+      "./noop": {
+        "types": "./dist/noop.d.ts",
+        "default": "./dist/noop.js"
+      },
+      "./noop/react": {
+        "types": "./dist/noop-react.d.ts",
+        "default": "./dist/noop-react.js"
+      },
+      "./noop/panel": {
+        "types": "./dist/noop-panel.d.ts",
+        "default": "./dist/noop-panel.js"
+      },
+      "./noop/agent": {
+        "types": "./dist/noop-agent.d.ts",
+        "default": "./dist/noop-agent.js"
+      },
+      "./noop/collectors": {
+        "types": "./dist/noop-collectors.d.ts",
+        "default": "./dist/noop-collectors.js"
+      },
+      "./vite": {
+        "types": "./dist/vite.d.ts",
+        "default": "./dist/vite.js"
+      },
+      "./next": {
+        "types": "./dist/next.d.ts",
+        "default": "./dist/next.js"
+      },
+      "./webpack": {
+        "types": "./dist/webpack.d.ts",
+        "default": "./dist/webpack.js"
+      },
+      "./node": {
+        "types": "./dist/node.d.ts",
+        "default": "./dist/node.js"
       },
       "./styles": "./styles.css",
       "./package.json": "./package.json"
@@ -60,13 +116,17 @@
     "release:next-version": "node ./scripts/calendar-version-bump.mjs --dry-run",
     "version:bump": "node ./scripts/calendar-version-bump.mjs --apply"
   },
-  "dependencies": {
-    "react18-json-view": "^0.2.9",
-    "superjson": "^2.2.6"
-  },
   "peerDependencies": {
-    "react": "^19.2.0",
-    "react-dom": "^19.2.0"
+    "react": ">=19.0.0",
+    "react-dom": ">=19.0.0"
+  },
+  "peerDependenciesMeta": {
+    "react": {
+      "optional": true
+    },
+    "react-dom": {
+      "optional": true
+    }
   },
   "devDependencies": {
     "@types/node": "^25.5.0",
@@ -87,10 +147,67 @@
       "types": "./index.ts",
       "default": "./index.ts"
     },
-    "./core": {
-      "types": "./core.ts",
-      "default": "./core.ts"
+    "./react": {
+      "types": "./react.ts",
+      "default": "./react.ts"
     },
-    "./styles": "./styles.css"
+    "./collectors": {
+      "types": "./collectors.ts",
+      "default": "./collectors.ts"
+    },
+    "./panel": {
+      "react-server": {
+        "types": "./panel-server.ts",
+        "default": "./panel-server.ts"
+      },
+      "types": "./panel.ts",
+      "default": "./panel.ts"
+    },
+    "./panel/live": {
+      "types": "./panel-live.ts",
+      "default": "./panel-live.ts"
+    },
+    "./agent": {
+      "types": "./agent.ts",
+      "default": "./agent.ts"
+    },
+    "./noop": {
+      "types": "./noop.ts",
+      "default": "./noop.ts"
+    },
+    "./noop/react": {
+      "types": "./noop-react.ts",
+      "default": "./noop-react.ts"
+    },
+    "./noop/panel": {
+      "types": "./noop-panel.ts",
+      "default": "./noop-panel.ts"
+    },
+    "./noop/agent": {
+      "types": "./noop-agent.ts",
+      "default": "./noop-agent.ts"
+    },
+    "./noop/collectors": {
+      "types": "./noop-collectors.ts",
+      "default": "./noop-collectors.ts"
+    },
+    "./vite": {
+      "types": "./vite.ts",
+      "default": "./vite.ts"
+    },
+    "./next": {
+      "types": "./next.ts",
+      "default": "./next.ts"
+    },
+    "./webpack": {
+      "types": "./webpack.ts",
+      "default": "./webpack.ts"
+    },
+    "./node": {
+      "types": "./node.ts",
+      "default": "./node.ts"
+    },
+    "./styles": "./styles.css",
+    "./package.json": "./package.json"
   }
 }
