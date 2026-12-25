@@ -7,7 +7,7 @@
 //    agent tools; the entries import each other downward only;
 // 5. all source layers L0–L4, dynamic imports and type imports included: L0 (src/kernel, core.ts, src/ui-dom, ui-dom.ts),
 //    L1 (src/core-ext, index.ts, src/inspect, inspect.ts, src/bridge, bridge.ts, src/ui-react, ui.ts), L2 (src/react,
-//    react.ts, src/collectors, collectors.ts, node.ts), L3 (src/agent, agent.ts, src/panel, panel.ts, panel-live.ts),
+//    react.ts, src/collectors, collectors.ts, node.ts), L3 (src/agent, agent.ts, src/panel, panel.ts, panel-live.ts, panel-server.ts),
 //    and L4 (src/bundler, vite.ts, next.ts, webpack.ts, noop*.ts) import strictly downward only; retired folders in GONE
 //    may not return;
 // 6. production bundles (made here with tsup's own esbuild, React left out, gzip -9): the budgets in LIMITS, in
@@ -62,44 +62,45 @@ const NODE = ["vite.js", "next.js", "webpack.js", "node.js"];
 const ENTRIES = ["index.js", "core.js", "inspect.js", "collectors.js", "panel-server.js", "bridge.js", "ui-dom.js", ...CLIENT, ...NOOP, ...NODE];
 /** What the files of a layer may import, by where they are: folders of the source, and packages (L0–L4) */
 const LAYERS = [
-  ["src/kernel/", ["src/kernel/"]],
-  ["core.ts", ["src/kernel/"]],
-  ["src/ui-dom/", ["src/ui-dom/"]],
-  ["ui-dom.ts", ["src/ui-dom/"]],
-  ["src/core-ext/", ["src/kernel/", "src/core-ext/"]],
-  ["index.ts", ["src/kernel/", "src/core-ext/"]],
-  ["src/inspect/", ["src/kernel/", "src/inspect/"]],
-  ["inspect.ts", ["src/inspect/"]],
-  ["src/bridge/", ["src/kernel/", "src/ui-dom/", "src/bridge/"]],
-  ["bridge.ts", ["src/bridge/"]],
-  ["src/ui-react/", ["src/ui-react/", "src/ui-dom/", "react/", "react-dom/"]],
-  ["ui.ts", ["src/ui-react/"]],
-  ["src/react/", ["src/react/", "src/kernel/", "src/core-ext/", "src/inspect/", "react/", "react-dom/"]],
-  ["react.ts", ["src/react/", "src/inspect/"]],
-  ["src/collectors/", ["src/collectors/", "src/kernel/", "src/core-ext/", "src/inspect/"]],
-  ["collectors.ts", ["src/collectors/"]],
-  ["node.ts", ["src/kernel/", "src/core-ext/", "node:async_hooks/"]],
-  ["src/agent/", ["src/agent/", "src/kernel/", "src/core-ext/", "src/inspect/", "src/bridge/", "src/react/"]],
-  ["agent.ts", ["src/agent/"]],
+  ["src/kernel/", ["./src/kernel/"]],
+  ["core.ts", ["./src/kernel/"]],
+  ["src/ui-dom/", ["./src/ui-dom/"]],
+  ["ui-dom.ts", ["./src/ui-dom/"]],
+  ["src/core-ext/", ["./src/kernel/", "./src/core-ext/"]],
+  ["index.ts", ["./src/kernel/", "./src/core-ext/"]],
+  ["src/inspect/", ["./src/kernel/", "./src/inspect/"]],
+  ["inspect.ts", ["./src/inspect/"]],
+  ["src/bridge/", ["./src/kernel/", "./src/ui-dom/", "./src/bridge/"]],
+  ["bridge.ts", ["./src/bridge/"]],
+  ["src/ui-react/", ["./src/ui-react/", "./src/ui-dom/", "react/", "react-dom/"]],
+  ["ui.ts", ["./src/ui-react/"]],
+  ["src/react/", ["./src/react/", "./src/kernel/", "./src/core-ext/", "./src/inspect/", "react/", "react-dom/"]],
+  ["react.ts", ["./src/react/", "./src/inspect/"]],
+  ["src/collectors/", ["./src/collectors/", "./src/kernel/", "./src/core-ext/", "./src/inspect/"]],
+  ["collectors.ts", ["./src/collectors/"]],
+  ["node.ts", ["./src/kernel/", "./src/core-ext/", "node:async_hooks/"]],
+  ["src/agent/", ["./src/agent/", "./src/kernel/", "./src/core-ext/", "./src/inspect/", "./src/bridge/", "./src/react/"]],
+  ["agent.ts", ["./src/agent/"]],
   [
     "src/panel/",
-    ["src/panel/", "src/kernel/", "src/core-ext/", "src/inspect/", "src/ui-dom/", "src/ui-react/", "src/bridge/", "src/react/", "react/", "react-dom/"],
+    ["./src/panel/", "./src/kernel/", "./src/core-ext/", "./src/inspect/", "./src/ui-dom/", "./src/ui-react/", "./src/bridge/", "./src/react/", "react/", "react-dom/"],
   ],
-  ["panel.ts", ["src/panel/", "react/"]],
-  ["panel-live.ts", ["src/panel/"]],
-  ["src/bundler/", ["src/bundler/", "node:"]],
-  ["vite.ts", ["src/bundler/", "node:"]],
-  ["next.ts", ["src/bundler/"]],
-  ["webpack.ts", ["src/bundler/"]],
-  ["noop.ts", ["index/", "src/kernel/types/"]],
-  ["noop-core.ts", ["core/", "src/kernel/types/"]],
-  ["noop-react.ts", ["react/", "src/kernel/types/"]],
-  ["noop-inspect.ts", ["inspect/"]],
-  ["noop-panel.ts", ["panel/"]],
-  ["noop-bridge.ts", ["bridge/"]],
-  ["noop-agent.ts", ["agent/"]],
-  ["noop-collectors.ts", ["collectors/"]],
-  ["noop-ui.ts", ["ui/"]],
+  ["panel.ts", ["./src/panel/", "react/"]],
+  ["panel-live.ts", ["./src/panel/"]],
+  ["panel-server.ts", ["./src/panel/", "./panel/", "react/"]],
+  ["src/bundler/", ["./src/bundler/", "node:"]],
+  ["vite.ts", ["./src/bundler/", "node:"]],
+  ["next.ts", ["./src/bundler/"]],
+  ["webpack.ts", ["./src/bundler/"]],
+  ["noop.ts", ["./index/", "./src/kernel/types/"]],
+  ["noop-core.ts", ["./core/", "./src/kernel/types/"]],
+  ["noop-react.ts", ["./react/", "./src/kernel/types/"]],
+  ["noop-inspect.ts", ["./inspect/"]],
+  ["noop-panel.ts", ["./panel/"]],
+  ["noop-bridge.ts", ["./bridge/"]],
+  ["noop-agent.ts", ["./agent/"]],
+  ["noop-collectors.ts", ["./collectors/"]],
+  ["noop-ui.ts", ["./ui/"]],
 ];
 /** Folders whose files have moved to a layer of their own, and may not come back */
 const GONE = ["src/core", "src/panel-ux"];
@@ -138,7 +139,7 @@ for (const [layer, allowed] of LAYERS) {
   for (const path of sources) {
     for (const name of importsOf(path)) {
       seen++;
-      const to = name.startsWith(".") ? posix(resolve(dirname(path), name)) : name;
+      const to = name.startsWith(".") ? `./${posix(resolve(dirname(path), name))}` : name;
       // `../ui-dom` is the folder's own index
       check(allowed.some((folder) => `${to}/`.startsWith(folder)), `layers: ${posix(path)} imports ${name}`);
     }

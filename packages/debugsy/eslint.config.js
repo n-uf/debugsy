@@ -9,6 +9,27 @@ const layer = (files, allowed, message) => ({
   rules: { "no-restricted-imports": ["error", { patterns: [{ regex: `^(?!(?:${allowed})(?!.*\\.\\.))`, message }] }] },
 });
 
+/**
+ * Type-only layer rule for noop*.ts (L4): restricts allowed targets (including type imports/exports) and forbids all
+ * runtime imports/exports. Uses ESLint 9's core `no-restricted-imports` because it evaluates `allowTypeImports` per
+ * pattern (unlike deprecated `@typescript-eslint/no-restricted-imports`, where a wildcard `allowTypeImports: true`
+ * pattern short-circuits the path-restriction pattern for all type imports).
+ */
+const noop = (file, allowed, message) => ({
+  files: [file],
+  rules: {
+    "no-restricted-imports": [
+      "error",
+      {
+        patterns: [
+          { regex: `^(?!(?:${allowed})(?!.*\\.\\.))`, message },
+          { regex: "^", allowTypeImports: true, message: "noop*.ts (L4) may use type-only imports/exports only; no runtime imports." },
+        ],
+      },
+    ],
+  },
+});
+
 /** The layers under the panel (L3). Not among them: the collectors and the agent's tools, which stand beside it */
 const PANEL_MAY = "kernel|core-ext|inspect|ui-dom|ui-react|bridge|react";
 const PANEL_SAYS = "src/panel (L3) imports react, react-dom, its own files and the layers below only: no collectors, no agent tools.";
@@ -73,16 +94,24 @@ export default [
     "src/agent (L3) imports its own files, kernel, core-ext, inspect, bridge and react only: no ui-dom, ui-react, collectors, panel or React package.",
   ),
   layer(["agent.ts"], "\\./src/agent/", "agent.ts (L3) exports src/agent only."),
+  // Fail-closed catch-all for any future subfolder under src/panel/; known depths override it below
+  layer(["src/panel/**/*.{ts,tsx}"], "\\./", PANEL_SAYS),
   // Of the panel's own folders each: what leads out of src/panel is one step up here, and two from its plugins
   layer(["src/panel/*.{ts,tsx}"], `\\./|\\.\\./(?:${PANEL_MAY})/|react(?:-dom)?(?:/|$)`, PANEL_SAYS),
-  layer(["src/panel/plugins/**/*.{ts,tsx}"], `\\./|\\.\\./[\\w-]+$|\\.\\./\\.\\./(?:${PANEL_MAY})/|react(?:-dom)?(?:/|$)`, PANEL_SAYS),
-  layer(["panel.ts", "panel-live.ts", "panel-server.ts"], "\\./src/panel/|\\./panel$|react$", "The panel's entries export src/panel and nothing else."),
+  layer(["src/panel/plugins/*.{ts,tsx}"], `\\./|\\.\\./[\\w-]+$|\\.\\./\\.\\./(?:${PANEL_MAY})/|react(?:-dom)?(?:/|$)`, PANEL_SAYS),
+  layer(["panel-live.ts"], "\\./src/panel/", "panel-live.ts (L3) exports src/panel only."),
+  layer(["panel.ts"], "\\./src/panel/|react$", "panel.ts (L3) imports src/panel and react only."),
+  layer(["panel-server.ts"], "\\./src/panel/|\\./panel$|react$", "panel-server.ts (L3) imports src/panel, ./panel and react only."),
   layer(["src/bundler/**/*.{ts,tsx}"], "\\./|node:", "src/bundler (L4) imports its own files and node:* built-ins only."),
   layer(["vite.ts"], "\\./src/bundler/|node:", "vite.ts (L4) imports src/bundler and node:* built-ins only."),
   layer(["next.ts", "webpack.ts"], "\\./src/bundler/", "next.ts and webpack.ts (L4) import src/bundler only."),
-  layer(
-    ["noop*.ts"],
-    "\\./(?:index|core|react|inspect|panel|bridge|agent|collectors|ui)$|\\./src/kernel/types$",
-    "noop*.ts (L4) imports type references from top-level entries or src/kernel/types only.",
-  ),
+  noop("noop.ts", "\\./index$|\\./src/kernel/types$", "noop.ts (L4) imports types from ./index and ./src/kernel/types only."),
+  noop("noop-core.ts", "\\./core$|\\./src/kernel/types$", "noop-core.ts (L4) imports types from ./core and ./src/kernel/types only."),
+  noop("noop-react.ts", "\\./react$|\\./src/kernel/types$", "noop-react.ts (L4) imports types from ./react and ./src/kernel/types only."),
+  noop("noop-inspect.ts", "\\./inspect$", "noop-inspect.ts (L4) imports types from ./inspect only."),
+  noop("noop-panel.ts", "\\./panel$", "noop-panel.ts (L4) imports types from ./panel only."),
+  noop("noop-bridge.ts", "\\./bridge$", "noop-bridge.ts (L4) imports types from ./bridge only."),
+  noop("noop-agent.ts", "\\./agent$", "noop-agent.ts (L4) imports types from ./agent only."),
+  noop("noop-collectors.ts", "\\./collectors$", "noop-collectors.ts (L4) imports types from ./collectors only."),
+  noop("noop-ui.ts", "\\./ui$", "noop-ui.ts (L4) imports types from ./ui only."),
 ];

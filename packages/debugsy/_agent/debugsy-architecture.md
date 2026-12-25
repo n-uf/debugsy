@@ -99,7 +99,7 @@ broker server into their closure.
 5. **Dual-copy canonicality + SSR isolation.** Sharing state via `Symbol.for("@n-uf/debugsy.store.v2")` (with `v2 <-> v3` compat flush) unifies multiple copies on a page, while `node.ts` gives each `AsyncLocalStorage` request scope its own store with shallow-snapshot-copied startup redactors.
 6. **Fail-closed `Layer B` + `Layer A` egress defense.** Unset or unknown `NODE_ENV` always hides values, every `ext:*` event's top-level fields are scrubbed, and `bridge/egress.ts` redacts third-party namespace answers whole before they cross to an agent.
 7. **`KILL` latches before teardown.** Writing `sessionStorage["debugsy:agent-killed"]` first guarantees that a crash, reload, or repeated `enableAgent()` cannot re-open agent access until `reconnect()` is called explicitly.
-8. **Synchronized ReDoS bounds across L1 and L5.** Bounded regex validation is enforced identically across `src/inspect/query.ts`, `src/bridge/schema.ts`, and `packages/debugsy-mcp/src/manifest.ts` (verified together by `test/r21`).
+8. **Bounded ReDoS validation across L1 and L5.** `src/inspect/query.ts` enforces 256-char / 256-combination regex bounds (tested in `test/r20`), while `src/bridge/schema.ts` and `packages/debugsy-mcp/src/manifest.ts` share the identical 200-char / 1,024-way / no-lookaround validator (kept in lockstep by `test/r21`).
 
 ## The store
 
