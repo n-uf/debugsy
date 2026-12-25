@@ -1,6 +1,6 @@
 {
   "name": "@n-uf/debugsy",
-  "version": "27.1.0-next.0",
+  "version": "27.1.0-next.1",
   "description": "In-process React debugging: typed debug points, spans, render tracking and error capture in one bounded, redacted log. No dependencies.",
   "keywords": [
     "react",

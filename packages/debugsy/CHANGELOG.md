@@ -3,6 +3,57 @@
 Versions are calendar versions, `YY.M.R` (year, month of the release, counter
 within the month), the same scheme as `@n-uf/hypr-tiling`.
 
+## 27.1.0-next.1
+
+A **prerelease published under the `next` dist-tag**:
+`npm i @n-uf/debugsy@next` and `@n-uf/debugsy-mcp@next`. `latest` stays on
+`26.12.1` and `debugsy.n-uf.com` stays on `26.12.1` until the stable `27.1.0`
+release. The licence is unchanged: source-available under PolyForm Perimeter
+1.0.1.
+
+### Added
+
+- **6-tier strictly downward acyclic architecture (`L0`–`L5`)** with zero
+  runtime dependencies on `@n-uf/debugsy`, `ws` only on `@n-uf/debugsy-mcp`, and
+  `"sideEffects": false`:
+  - New additive subpaths: `./core`, `./inspect`, `./bridge`, `./ui`,
+    `./ui/dom`, and `./noop/{core,inspect,bridge,ui}` with bundler strip
+    support.
+- **Core extensibility (`./core`)**: `defineSlice`, `addRedactor`,
+  `registerEventKind`, `emitCustomEvent` (with fail-closed `parseTrace`
+  validation), `kernel.use()`, SSR startup redactor inheritance, and `v2 ↔ v3`
+  dual-copy collector interop.
+- **Framework-free inspection (`@n-uf/debugsy/inspect`)**: always-live
+  `diffDebugValues`, `groupEvents`, `queryEvents`, `readHealthMetrics`,
+  eviction-honest `diffTraces` / `diffMarks`, and storm-free
+  `evaluateBudgets` / `assertBudget`.
+- **Leaf-split `/collectors` & diagnostics**: `useEffectTracker`, `fanoutsIn`,
+  `hydrationCollector`, and `createBatchSink`.
+- **Zero-dep Shadow-DOM UI kit (`./ui/dom` and `./ui`)**: 8-seed `color-mix()`
+  6-theme CSS (`2,600 B` gz), 4-edge docking, and headless `AGENT · PAIR · KILL`
+  pill.
+- **Plugin-based lazy panel shell (`DebugsyPanelPlugin`)**: lazy tabs with
+  0-FOUC, shadow-scoped `⌘K` Command Palette, and `.debugsy.json` trace replay.
+- **Neutral multi-namespace bridge (`@n-uf/debugsy/bridge`)**:
+  `Symbol.for("n-uf.page-agent.v1")`, capability-locked prefixes, single-source
+  Draft-2020-12 JSON Schemas, `read|write|control` grants, Layer-A egress
+  redaction, and atomic cross-namespace `KILL`.
+- **`@n-uf/debugsy-mcp` companion upgrades**: dynamic
+  `notifications/tools/list_changed`, legacy `next.0` `hello` fallback, CLI
+  `tools`, `inspect-trace --diff`, and `budgets` commands, and Playwright
+  `diffMarks` / `assertBudgets` helpers.
+
+### Changed
+
+- **Bundle size reductions**: prod-slimmed `/react` (`4,636 B` gz all / `235 B`
+  dev hooks) and lazy `DebugsyPanelPlugin` static `--splitting` entry
+  (`14,990 B` gz, −73% vs `27.1.0-next.0`, `CLS 0`).
+
+### Fixed
+
+- `27.1.0-next.0` follow-ups: real DevTools MCP JSON Schemas, `debugsy_react`
+  empty hint, and the `system:react` README row.
+
 ## 27.1.0-next.0
 
 A **prerelease of v2, published under the `next` dist-tag**:
