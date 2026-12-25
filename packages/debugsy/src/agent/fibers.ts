@@ -1,8 +1,8 @@
 /** Outlines of the component tree, and which components a commit rendered. Reads descriptors only. */
-import { now } from "../core/env";
-import { own, typeName } from "../core/read";
-import { cleanText, hidesValues } from "../core/snapshot";
-import type { DebugsyConfig } from "../core/types";
+import { now } from "../kernel/env";
+import { own, typeName } from "../kernel/read";
+import { cleanText, hidesValues } from "../kernel/snapshot";
+import type { DebugsyConfig } from "../kernel/types";
 import { discoverReactRoots, isInternal } from "../react/fiber";
 
 /** An outline is made on demand; a commit's walk runs inside the commit */

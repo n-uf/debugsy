@@ -3,16 +3,24 @@
  * so the browser is sent none of the panel; in development it loads the client one.
  */
 import type { FC } from "react";
-import type { DebugsyPanelProps } from "./src/panel/types";
+import type { DebugsyPanelPlugin, DebugsyPanelPluginMeta, DebugsyPanelProps, LoadedPanelPlugin } from "./src/panel/types";
 
 export type {
   DebugsyDock,
   DebugsyExtraAction,
   DebugsyModuleNavStyle,
-  DebugsyPanelLayout,
+  DebugsyPanelEdge,
   DebugsyPanelMode,
+  DebugsyPanelPlugin,
+  DebugsyPanelPluginMeta,
   DebugsyPanelProps,
   DebugsyTheme,
+  LoadedPanelPlugin,
+  PanelCommand,
+  PanelCopyFormatter,
+  PanelPluginContext,
+  PanelTabSpec,
+  PanelTrayAction,
   ShortcutSpec,
 } from "./src/panel/types";
 
@@ -30,3 +38,7 @@ export const DebugsyPanel: FC<DebugsyPanelProps> =
 
 /** There is no page to mount in on a server */
 export const mountDebugsyPanel = (_props?: DebugsyPanelProps): (() => void) => () => {};
+
+/** A plugin is functions, which can't be sent to the browser: make and register it in a client module */
+export const lazyPanelPlugin = (meta: DebugsyPanelPluginMeta, load: () => Promise<LoadedPanelPlugin>): DebugsyPanelPlugin => ({ ...meta, load });
+export const registerPanelPlugin = (_plugin: DebugsyPanelPlugin): (() => void) => () => {};

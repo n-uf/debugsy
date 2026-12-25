@@ -1,12 +1,17 @@
-/** The modules' three ways to open, the two layouts, the Help view, the rail's actions and the page's room. */
+/** The modules' three ways to open, the views' bar and the drawer, the Help view, the rail's actions and the page's room. */
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { configureDebugsy, defineModule, dsy } from "../index";
 import { DebugsyPanel, type DebugsyPanelProps } from "../panel-live";
-import type { DebugsyStore } from "../src/core/types";
-import { PANEL_CSS } from "../src/panel/styles";
+import type { DebugsyStore } from "../src/kernel/types";
+import { BUILT_INS } from "../src/panel/built-ins";
+import { fetchPlugin } from "../src/panel/registry";
+import { UI_CSS } from "../src/ui-dom";
 import { freshPage, STORE_KEY } from "./helpers";
+
+// The panel's parts are here already: how they come is R22's to test
+beforeAll(async () => void (await Promise.all(BUILT_INS.map(fetchPlugin))));
 
 const store = (): DebugsyStore => (globalThis as unknown as Record<symbol, DebugsyStore>)[STORE_KEY]!;
 const host = (): HTMLElement => document.querySelector<HTMLElement>("debugsy-host")!;
@@ -194,7 +199,7 @@ describe("R16: the three ways a module opens", () => {
     await press({ key: "ArrowUp" }, chip());
     expect(text(`${PANES.capsule} .dbg-module-count`)).toBe("2/2 ON");
     expect(words(/points on|points off/, ".dbg-nav").length).toBeGreaterThan(2);
-    expect(find(".dbg-tray-row")!.dataset.capsule).toBe("true");
+    expect(find(".dbg-nav")!.dataset.capsule).toBe("true");
     // Its word is inside, and toggles all
     await click(word(/^Auth, /, PANES.capsule));
     expect([enabled(), text(`${PANES.capsule} .dbg-module-count`)]).toEqual([[false, false], "0/2 ON"]);
@@ -220,8 +225,8 @@ describe("R16: the three ways a module opens", () => {
   it("a popover says what each point is for, stands outside the tray's row and closes by a press elsewhere", async () => {
     await show({ defaultMode: "tray", defaultModuleNav: "popover" });
     await press({ key: "ArrowUp" }, chip());
-    expect(find(".dbg-popover")!.parentElement!.className).toBe("dbg-control");
-    expect(text(".dbg-popover-head")).toContain("Auth2/2 ONAll");
+    expect(find("[data-portal-root] > .dbg-popover")).not.toBeNull();
+    expect(text(".dbg-popover .dbg-pane-head")).toContain("Auth2/2 ONAll");
     expect(text(".dbg-popover .dbg-module-desc")).toBe("Who is signed in");
     await click(word("All Auth points, all points on", ".dbg-popover"));
     expect(enabled()).toEqual([false, false]);
@@ -239,8 +244,8 @@ describe("R16: the three ways a module opens", () => {
     await press({ key: "ArrowUp" }, chip());
     const strip = find(".dbg-module-strip")!;
     expect(strip.nextElementSibling).toBe(find(".dbg-tray"));
-    expect(text(".dbg-module-strip-row")).toContain("Auth2/2 ONAll");
-    expect(texts(".dbg-module-strip-points button")).toEqual(["Session", "Refresh"]);
+    expect(text(".dbg-module-strip .dbg-pane-head")).toContain("Auth2/2 ONAll");
+    expect(texts(".dbg-module-strip .dbg-points button")).toEqual(["Session", "Refresh"]);
     await click(word("All Auth points, all points on", ".dbg-module-strip"));
     expect(enabled()).toEqual([false, false]);
   });
@@ -265,56 +270,38 @@ describe("R16: the three ways a module opens", () => {
 });
 
 // =============================================================================
-// The layouts
+// The views' bar and the settings' drawer
 // =============================================================================
 
-describe("R16: the two layouts", () => {
+describe("R16: the views' bar", () => {
   const VIEW_NAMES = ["Stream", "Renders", "Errors", "Expand all", "Help"];
   // `Errors` names a level too, which is no view
   const once = (): number[] => VIEW_NAMES.map((name) => words(name).filter((b) => !b.closest("[aria-label='Log level']")).length);
 
-  it("are Top by default, and switch with no view control twice", async () => {
+  it("has each view control once, and no sidebar", async () => {
     await show({ defaultMode: "full" });
     expect([find(".dbg-views") !== null, find(".dbg-sidebar")]).toEqual([true, null]);
     expect(once()).toEqual([1, 1, 1, 1, 1]);
-    expect(texts(".dbg-views-end button")).toEqual([".*", "Filters", "Settings", "Side", "Help"]);
-    await click(word("Switch to Side layout"));
-    expect([find(".dbg-views"), find(".dbg-sidebar") !== null]).toEqual([null, true]);
-    expect(once()).toEqual([1, 1, 1, 1, 1]);
-    expect(texts(".dbg-sidebar [aria-label='View'] button")).toEqual(["Expand all", "Top", "Stream", "Timeline", "Renders", "Errors", "Help"]);
-    expect(texts(".dbg-section-title")).toEqual(["View", "Find", "Info", "Height", "Theme", "Shortcuts", "Settings"]);
-    await click(word("Switch to Top layout"));
-    expect([find(".dbg-views") !== null, find(".dbg-sidebar")]).toEqual([true, null]);
+    expect(texts(".dbg-views-end button")).toEqual([".*", "Filters", "Settings", "Help"]);
   });
 
-  it.each(["top", "side"] as const)("has one find field in %s, which `/` goes to", async (defaultLayout) => {
-    await show({ defaultMode: "full", defaultLayout });
+  it("has one find field, which `/` goes to", async () => {
+    await show({ defaultMode: "full" });
     await click(word("Renders"));
     await press({ key: "/" }, find(".dbg-chassis")!);
     expect(all("[data-dbg-query]")).toHaveLength(1);
     expect(shadow().activeElement).toBe(find("[data-dbg-query]"));
   });
 
-  it("keep the settings behind Settings in Top, and close that drawer in Side", async () => {
+  it("keeps the settings behind Settings", async () => {
     await show({ defaultMode: "full" });
     expect(words("paper")).toHaveLength(0);
     await click(word("Settings"));
-    expect(text(".dbg-drawer-head")).toBe("Settings");
+    expect(text(".dbg-drawer-head h2")).toBe("Settings");
     expect(texts(".dbg-drawer .dbg-section-title")).toEqual(["Info", "Height", "Theme", "Shortcuts", "Settings"]);
-    await click(word("Side", ".dbg-drawer [aria-label='Panel layout']"));
-    expect([find(".dbg-drawer"), find(".dbg-sidebar") !== null]).toEqual([null, true]);
   });
 
-  it("are kept for the next visit, over the app's default", async () => {
-    configureDebugsy({ persistKey: "app" });
-    await show({ defaultMode: "full" });
-    await click(word("Switch to Side layout"));
-    await again({ defaultMode: "full", defaultLayout: "top" });
-    expect(find(".dbg-sidebar")).not.toBeNull();
-    expect(localStorage.getItem("app:panel")).toBe('{"layout":"side"}');
-  });
-
-  it("open the levels and tags under the bar, by Filters or while one narrows the log", async () => {
+  it("opens the levels and tags under it, by Filters or while one narrows the log", async () => {
     await log("one", "info", ["net"]);
     await log("two", "error");
     await show({ defaultMode: "full" });
@@ -347,23 +334,23 @@ describe("R16: the Help view", () => {
   const state = (): string => text(".dbg-help-state");
   const help = (): Promise<void> => click(word("Help", ".dbg-chassis"));
 
-  it("is at the far right of the bar, and in the sidebar's View", async () => {
+  it("is at the far right of the bar, and follows a move to another edge", async () => {
     await show({ defaultMode: "full" });
     expect(texts(".dbg-views-end button").at(-1)).toBe("Help");
     await help();
     expect([card(), find("[role=treegrid]")]).toEqual(["Overview", null]);
     expect(words("Expand all")[0]!.disabled).toBe(true);
-    await click(word("Switch to Side layout"));
-    expect(word("Help", ".dbg-sidebar [aria-label='View']").getAttribute("aria-pressed")).toBe("true");
-    // The switch was the last control used, and the view stayed
-    expect([card(), state()]).toEqual(["Layout", "LAYOUT: Side"]);
+    await click(word("Settings"));
+    await click(word("Right", ".dbg-drawer [aria-label='Panel dock']"));
+    // The move was the last control used, and the view stayed
+    expect([card(), state()]).toEqual(["Dock", "DOCK: Right"]);
   });
 
   it("follows the rail, the tray and the settings, and stays", async () => {
     await show({ defaultMode: "full" });
     await help();
     await click(word(/^Depth of a copy/));
-    expect([card(), state(), text(".dbg-help-head .dbg-chip")]).toEqual(["Depth", "DEPTH: str — 1,000-char string", "Action Rail"]);
+    expect([card(), state(), text(".dbg-help-head .dbg-tag")]).toEqual(["Depth", "DEPTH: str — String format (1000 chars)", "Action Rail"]);
     expect(word("Copy", ".dbg-rail").disabled).toBe(true);
     await click(word("Highlight", ".dbg-rail"));
     expect(state()).toBe("HIGHLIGHT: off · dev only");
@@ -462,7 +449,8 @@ describe("R16: the rail's actions", () => {
     await log("broken", "error");
     await show({ defaultMode: "full" });
     await click(word("Errors"));
-    await click(word("Health"));
+    // The view of that name measures the same and logs nothing
+    await click(word("Health", ".dbg-rail"));
     expect(messages()[0]).toMatch(/^Health snapshot · 1 events, 1 errors, 0 renders, \d+ points/);
     expect([text(".dbg-log-banners"), words("Stream")[0]!.getAttribute("aria-pressed")]).toEqual(["", "true"]);
     await log("after");
@@ -524,7 +512,7 @@ describe("R16: the rail's actions", () => {
     const light = (): HTMLButtonElement => word("Show agent details");
     expect(find(".dbg-agent")!.getAttribute("role")).toBe("status");
     await click(light());
-    expect([dock(), text(".dbg-drawer-head"), light().getAttribute("aria-expanded")]).toEqual(["bottom", "Agent", "true"]);
+    expect([dock(), text(".dbg-drawer-head h2"), light().getAttribute("aria-expanded")]).toEqual(["bottom", "Agent", "true"]);
     await click(light());
     expect(find(".dbg-drawer")).toBeNull();
   });
@@ -539,7 +527,7 @@ describe("R16: opening every row", () => {
     await log("apple");
     await log("pear");
     await show({ defaultMode: "full" });
-    const pear = all(".dbg-row-head").find((row) => row.textContent?.includes("pear"))!;
+    const pear = all("[data-row-head]").find((row) => row.textContent?.includes("pear"))!;
     await click(pear);
     await type("apple");
     await click(word("Expand all"));
@@ -561,8 +549,9 @@ describe("R16: the page's room", () => {
     expect(panelHeight()).toBe("470px");
     // Never past the window's top
     expect(find(".dbg-edge")!.getAttribute("aria-valuemax")).toBe(String(window.innerHeight - 61 - 9));
-    expect(PANEL_CSS).toContain(".dbg-extended{position:absolute;left:0;right:0;bottom:100%;z-index:0;");
-    expect(PANEL_CSS).toContain(".dbg-control{position:relative;z-index:1;");
-    expect(PANEL_CSS).toContain('.dbg-chassis[data-leaving="true"]>.dbg-extended{animation:dbg-k-sink');
+    // Beyond the tray and out of its flow, and gone with it
+    expect(UI_CSS).toContain(".dbg-extended{position:absolute;");
+    expect(UI_CSS).toContain(".dbg-control{position:relative;");
+    expect(UI_CSS).toContain("[data-leaving]>.dbg-extended,.dbg-extended[data-leaving]{animation:dbg-out");
   });
 });

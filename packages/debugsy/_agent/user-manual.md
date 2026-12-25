@@ -1,4 +1,4 @@
-# debugsy v2: user manual
+# debugsy: user manual
 
 1. [Set it up](#set-it-up)
 2. [Log what your app does](#log-what-your-app-does)
@@ -7,11 +7,14 @@
 5. [Catch errors](#catch-errors)
 6. [Follow stores, requests and slow tasks](#follow-stores-requests-and-slow-tasks)
 7. [Use the panel](#use-the-panel)
-8. [Let an agent in](#let-an-agent-in)
-9. [Secrets and values](#secrets-and-values)
-10. [Production, staging and servers](#production-staging-and-servers)
-11. [Tests and traces](#tests-and-traces)
-12. [Troubleshooting](#troubleshooting)
+8. [Add a tab of your own](#add-a-tab-of-your-own)
+9. [Let an agent in](#let-an-agent-in)
+10. [Give your library tools of its own](#give-your-library-tools-of-its-own)
+11. [Secrets and values](#secrets-and-values)
+12. [Production, staging and servers](#production-staging-and-servers)
+13. [Tests and traces](#tests-and-traces)
+14. [Compare runs and keep within budgets](#compare-runs-and-keep-within-budgets)
+15. [Troubleshooting](#troubleshooting)
 
 Every option and default is in [quick-reference.md](./quick-reference.md) and
 [the README](../README.md).
@@ -110,9 +113,11 @@ To look at a component without editing it, use the element picker in the panel,
 
 ## Stop a render loop
 
-React stops a loop itself with "Maximum update depth exceeded". The panel records
-that in `system:react` or `system:errors`, and stays on the page if the app
-crashes. To find the cause:
+React stops a loop itself with "Maximum update depth exceeded". With
+`captureReactWarnings` (on by default while mounted) or
+`createReactErrorHandlers()`, debugsy records that in `system:react` or
+`system:errors`, and once mounted the panel stays on the page if the app crashes.
+To find the cause:
 
 1. Put `useWhyRendered` in the component the stack names, with its props, state
    and context, and turn `perf:renders` on.
@@ -166,7 +171,9 @@ a body. Any other store works with an object that has `name`, `subscribe` and
 ## Use the panel
 
 Alt+Shift+D (⌥⇧D on a Mac) opens its tray along the bottom edge, then the full log
-above it, then goes between the two. The keys go by their place on the keyboard, and
+beyond it, then goes between the two. *Dock* under *Theme* moves the panel to the
+right, the left or the top; on a side the tray is a vertical rail and the log opens
+beside it. The keys go by their place on the keyboard, and
 don't fire while you type in a field. For another combination pass
 `shortcut={{ code: "KeyB", ctrl: true, shift: true }}`, or `false` for none. To start
 in a mode, pass `defaultMode="tray"` or `"full"`.
@@ -193,10 +200,34 @@ in a mode, pass `defaultMode="tray"` or `"full"`.
   the filter, what was logged, and the same as console commands.
 - **Pick** shows the component behind the element you click, with its props, hooks
   and contexts. *Mark* puts a line in the log, *Health* a snapshot of the page.
-- **Settings** has the height, the theme, the layout, the copy format, and whether
-  the log is repeated in the console. *Side* moves them, with the views and the
-  filter, from the bar above the log into a sidebar, and *Top* moves them back.
+- **Settings** has the height (the width on a side), the theme, the edge the panel is
+  docked to, the copy format, and whether the log is repeated in the console.
 - **Help** explains the control you last used, and says what it is doing now.
+- **⌘K** (Ctrl+K), with the focus in the panel, opens a palette of everything the
+  panel and its plugins can do. Your app's own ⌘K is left alone.
+
+## Add a tab of your own
+
+A panel plugin says at once what it has, and fetches the rest when it's first
+shown:
+
+```tsx
+import { lazyPanelPlugin } from "@n-uf/debugsy/panel";
+
+const cartPanel = lazyPanelPlugin(
+  { id: "cart", tabs: [{ id: "cart", label: "Cart" }] },
+  () => import("./cart-views").then((module) => module.cartViews),
+);
+
+<DebugsyPanel plugins={[cartPanel]} />;
+```
+
+`cart-views.tsx` exports `{ views: { cart: ({ ctx }) => … } }`, where
+`ctx.snapshot` is the log on screen. [The README](../README.md#panel-plugins) lists
+the rest: tray words, commands, row renderers, copy formats, settings and styles.
+
+To have the panel warn when the app goes over a limit, pass
+`budgets={{ maxErrors: 0 }}`.
 
 ## Let an agent in
 
@@ -221,6 +252,37 @@ badge without one. **KILL** cuts it off in that tab, undoes its changes to point
 watches and the flash, and holds across reloads. **Reconnect** in the Agent drawer
 lets it in again; nothing else does. `disableAgent()` turns access off from code.
 
+## Give your library tools of its own
+
+A library on the page can answer the same agent, with or without debugsy's log:
+
+```ts
+import { getPageAgentBridge, registerAgentNamespace } from "@n-uf/debugsy/bridge";
+
+registerAgentNamespace({
+  namespace: "doodl",
+  version: "1.0.0",
+  label: "Doodl notes",
+  tools: [
+    {
+      name: "list_notes",
+      tier: "read",
+      description: "The notes on this page.",
+      inputSchema: { type: "object", properties: {} },
+      handler: () => ({ notes: store.all() }),
+    },
+  ],
+});
+```
+
+An agent sees `doodl_list_notes` while a tab has it. The app says how much of the
+library agents may use: `enableAgent({ namespacePermissions: { doodl: "write" } })`,
+or, without debugsy's agent tools, `getPageAgentBridge()?.enable({ … })`. While
+agents may look and no panel is on the page, a small `AGENT · PAIR · KILL` pill
+says so, and its KILL cuts off every library at once. The
+[README](../README.md#tools-of-your-own-library) has the tiers, limits and what is
+redacted.
+
 ## Secrets and values
 
 Two separate things happen to what you log:
@@ -242,9 +304,9 @@ An agent gets the same redacted log, and what it reads goes to its model.
 ## Production, staging and servers
 
 In a production build `<DebugsyPanel />`, the hooks and `enableAgent` do nothing
-and their code is dropped. The core stays, about 5.1 KB gzipped, with values
-hidden and `?debug=` ignored. `prodMode: "strip"` in a bundler plugin takes the
-core out too.
+and their code is dropped. The core stays, about 4.1 KB gzipped for `dsy` and
+`defineModule`, with values hidden and `?debug=` ignored. `prodMode: "strip"` in a
+bundler plugin takes the core out too.
 
 A staging build with `NODE_ENV=production` behaves like production. For the panel
 there, import it from `@n-uf/debugsy/panel/live`.
@@ -279,6 +341,22 @@ In Playwright, the fixture from `@n-uf/debugsy-mcp/playwright` gives each test a
 A trace is what Trace, `exportTrace()` and the fixture write. Read it with
 `debugsy inspect-trace <file>` in a shell, or with `parseTrace(json)`.
 
+## Compare runs and keep within budgets
+
+To see what a change did, export a trace before and after it, and compare:
+
+```sh
+debugsy inspect-trace before.debugsy.json --diff after.debugsy.json
+debugsy budgets after.debugsy.json --max-errors 0 --max-renders-by-component InvoiceTable=3
+```
+
+`budgets` exits 1 over a limit, and also when the log has lost events, since what
+is gone might have broken it (`--allow-incomplete` lets that pass). In a
+Playwright test, `debugsy.assertBudgets` does the same between two marks, and
+`debugsy.diffMarks` says what happened between them. In code,
+`@n-uf/debugsy/inspect` has `diffMarks`, `diffTraces`, `evaluateBudgets` and
+`assertBudget`.
+
 ## Troubleshooting
 
 | What you see | What to check |
@@ -295,6 +373,8 @@ A trace is what Trace, `exportTrace()` and the fixture write. Read it with
 | Early events are gone | The log keeps the newest 4,096. Raise `maxEvents`, or send events out with `addCollector` |
 | The page's CSP blocks the panel's styles | Only in browsers without constructable stylesheets: pass `cspNonce` |
 | `debugsy_tabs` lists nothing | Did the page call `enableAgent()`? Is it on `localhost`? Does it know the broker, by `agentBridge` or `bridgeUrl`? |
-| The agent gets -32001 | It asked for control, and the app allows reading only |
+| The agent gets -32001 | It asked for more than the app grants: `mode` for debugsy, `namespacePermissions` for another library |
 | The agent gets -32003 | Someone clicked KILL. A person has to click Reconnect in the panel |
+| A library's tools aren't listed | Did the page register them, and is its tab connected? `debugsy_tabs` says what was wrong with a namespace it left out |
+| `ERR_NAMESPACE_TAKEN` | Two registrations of one name. Change a namespace by the handle of the first, as after a hot reload |
 | Watches hear no commits | `enableAgent({ mode: "control" })` ran after `react-dom` loaded. `debugsy_react` with `mode: "inspect"` works regardless |

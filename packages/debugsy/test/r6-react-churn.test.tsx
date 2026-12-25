@@ -4,7 +4,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { dsy } from "../index";
 import { type ChurnReport, highlightRenders, type RenderAlertReport, useDebugsy, useRenderTracker, useWhyRendered } from "../react";
-import type { DebugsyStore, RenderEvent } from "../src/core/types";
+import type { DebugsyStore, RenderEvent } from "../src/kernel/types";
 import { freshPage, STORE_KEY } from "./helpers";
 
 let root: Root;

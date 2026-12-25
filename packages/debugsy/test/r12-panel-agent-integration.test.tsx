@@ -1,14 +1,20 @@
 /** The panel, the agent tools and the React layer together, each the real one, on a page React rendered. */
 import { act, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { type AgentKernel, type AgentOptions, disableAgent, enableAgent, getAgentKernel } from "../agent";
+import { getPageAgentBridge } from "../bridge";
 import { dsy } from "../index";
 import { DebugsyPanel } from "../panel";
 import { DebugsyProfiler } from "../react";
-import type { AgentStateSlice, DebugsyStore } from "../src/core/types";
+import type { AgentStateSlice, DebugsyStore } from "../src/kernel/types";
 import { agentStatus, handToAgent } from "../src/panel/agent-view";
+import { BUILT_INS } from "../src/panel/built-ins";
+import { fetchPlugin } from "../src/panel/registry";
 import { freshPage, settled, STORE_KEY } from "./helpers";
+
+// The panel's parts are here already: how they come is R22's to test
+beforeAll(async () => void (await Promise.all(BUILT_INS.map(fetchPlugin))));
 
 const KILLED_KEY = "debugsy:agent-killed";
 
@@ -17,6 +23,8 @@ const slice = (): AgentStateSlice => (globals[STORE_KEY] as DebugsyStore).agent!
 const shadow = (): ShadowRoot => document.querySelector("debugsy-host")!.shadowRoot!;
 const drawer = (): string => shadow().querySelector(".dbg-drawer")?.textContent ?? "";
 const light = (): string | undefined => shadow().querySelector<HTMLElement>(".dbg-agent")?.dataset.agent;
+/** What the light says to a screen reader */
+const says = (): string => shadow().querySelector(".dbg-agent")?.getAttribute("aria-label") ?? "";
 const button = (name: string): HTMLButtonElement => {
   const found = [...shadow().querySelectorAll("button")].find((b) => (b.getAttribute("aria-label") ?? b.textContent?.trim()) === name);
   if (!found) throw new Error(`No button "${name}"`);
@@ -183,6 +191,50 @@ describe("R12: the panel's KILL and Reconnect", () => {
   });
 });
 
+describe("R12: the page's one bridge", () => {
+  const register = (namespace: string, label: string, onKill = vi.fn()): { onKill: typeof onKill; unregister(): void } => {
+    const handle = getPageAgentBridge()!.register({
+      namespace, label, version: "1", onKill,
+      tools: [{ name: "list", description: "Lists", inputSchema: { type: "object" }, tier: "read", handler: () => [] }],
+    });
+    return { onKill, unregister: handle.unregister };
+  };
+
+  it("says what agents may do in each library, and KILL cuts them all off at once", async () => {
+    const doodl = register("doodl", "Doodl");
+    await start({ mode: "read", namespacePermissions: { debugsy: "read", doodl: "write" } });
+    // The most that any of them allows
+    expect(light()).toBe("write");
+    await click(button("Show agent details"));
+    expect(drawer()).toContain("Doodl 1write");
+    expect(drawer()).toMatch(/Debugsy \dread/);
+    await click(button("Kill"));
+    expect(doodl.onKill).toHaveBeenCalledOnce();
+    expect(getPageAgentBridge()!.getState()).toMatchObject({ killed: true, active: false });
+    expect([light(), slice().killed]).toEqual(["killed", true]);
+    await click(button("Reconnect"));
+    expect(getPageAgentBridge()!.getState()).toMatchObject({ killed: false, active: true });
+    expect(light()).toBe("write");
+    doodl.unregister();
+  });
+
+  it("shows and cuts off agents that only another library has let in, and lets them back in", async () => {
+    const doodl = register("doodl", "Doodl");
+    const stop = getPageAgentBridge()!.enable({ mode: "read" });
+    await act(async () => root.render(<App />));
+    await frame();
+    expect(light()).toBe("read");
+    await click(button("Kill"));
+    expect(doodl.onKill).toHaveBeenCalledOnce();
+    expect([light(), sessionStorage.getItem(KILLED_KEY)]).toEqual(["killed", "1"]);
+    await click(button("Show agent details"));
+    await click(button("Reconnect"));
+    expect([light(), sessionStorage.getItem(KILLED_KEY)]).toEqual(["read", null]);
+    stop();
+    doodl.unregister();
+  });
+});
+
 describe("R12: what the agent changes, the human sees", () => {
   it("watches with the time they have left, until it's over", async () => {
     await start({ mode: "control" });
@@ -204,7 +256,7 @@ describe("R12: what the agent changes, the human sees", () => {
         { name: "App", endsAt },
       ],
     });
-    expect(shadow().querySelector(".dbg-agent")!.textContent).toContain("overrides active");
+    expect(says()).toBe("Agent: control, overrides active");
     expect(drawer()).toMatch(/Card 30 s left/);
     await pass(10_000);
     expect(drawer()).toMatch(/Card 20 s left/);
@@ -216,7 +268,7 @@ describe("R12: what the agent changes, the human sees", () => {
 
     await pass(20_000);
     expect(agentStatus()).toMatchObject({ state: "control", overriding: false, watches: [] });
-    expect(shadow().querySelector(".dbg-agent")!.textContent).not.toContain("overrides active");
+    expect(says()).toBe("Agent: control");
     expect(drawer()).toContain("None");
   });
 });

@@ -2,29 +2,26 @@ import { act, type ReactElement, type ReactNode, StrictMode, useRef } from "reac
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { configureDebugsy, dsy, snapshotValue } from "../index";
-import type { DebugEvent, DebugValue, RuntimeSnapshot } from "../src/core/types";
+import { pruneDebugValue } from "../src/inspect/depth-prune";
+import type { DebugEvent, DebugValue, RuntimeSnapshot } from "../src/kernel/types";
+import { DEPTH_SETTINGS, formatEventForCopy, getDepthDescription, getDepthSegments } from "../src/panel/depth";
+import { type DiscoveredTags, useDiscoveredTags } from "../src/panel/use-discovered-tags";
+import { matchesTags } from "../src/panel/use-log";
 import {
   type ClearStep,
   type CopyProgression,
-  DEPTH_SETTINGS,
-  type DiscoveredTags,
-  formatEventForCopy,
-  getDepthDescription,
-  getDepthSegments,
-  pruneDebugValue,
   type ReadoutControls,
   type ScrollFollowing,
   type SmartClear,
   type SmartClearOptions,
   useClickOutside,
   useCopyProgression,
-  useDiscoveredTags,
   useLogsSelection,
   useLongPress,
   useReadout,
   useScrollFollowing,
   useSmartClear,
-} from "../src/panel-ux";
+} from "../src/ui-react";
 import { freshPage } from "./helpers";
 
 let container: HTMLElement;
@@ -235,39 +232,41 @@ describe("formatEventForCopy", () => {
 });
 
 describe("useCopyProgression", () => {
-  const start = (options?: Parameters<typeof useCopyProgression>[0]) => hook<typeof options, CopyProgression>(useCopyProgression, options);
+  const start = (options?: Parameters<typeof useCopyProgression>[0]) => hook<typeof options, CopyProgression<DebugEvent>>((given) => useCopyProgression<DebugEvent>(given), options);
   const all = events(120);
 
   it("goes from the 50 newest to all and back to the start", () => {
     const copy = start();
     expect(copy.now).toMatchObject({ state: 0, progress: 0, nextLabel: "Copy 50" });
-    expect(seqs(copy.now.selectLogs(all))).toEqual(seqs(all.slice(-50)));
+    expect(seqs(copy.now.selectItems(all))).toEqual(seqs(all.slice(-50)));
     act(() => copy.now.advance());
     expect(copy.now).toMatchObject({ state: 1, progress: 50, nextLabel: "Copy all" });
-    expect(copy.now.selectLogs(all)).toBe(all);
+    expect(copy.now.selectItems(all)).toBe(all);
     act(() => copy.now.advance());
     expect(copy.now).toMatchObject({ state: 2, progress: 100, nextLabel: "Copied" });
-    expect(copy.now.selectLogs(all)).toEqual([]);
+    expect(copy.now.selectItems(all)).toEqual([]);
     act(() => copy.now.advance());
     expect(copy.now.state).toBe(0);
   });
 
   it("takes the newest from a list that runs the other way, and copes with short ones", () => {
-    const copy = start({ partialCount: 2 });
-    expect(seqs(copy.now.selectLogs([...all].reverse()))).toEqual([120, 119]);
-    expect(seqs(copy.now.selectLogs(events(1)))).toEqual([1]);
-    expect(copy.now.selectLogs([])).toEqual([]);
+    const copy = start({ partialCount: 2, newestFirst: true });
+    expect(seqs(copy.now.selectItems([...all].reverse()))).toEqual([120, 119]);
+    copy.rerender({ partialCount: 2 });
+    expect(seqs(copy.now.selectItems(all))).toEqual([119, 120]);
+    expect(seqs(copy.now.selectItems(events(1)))).toEqual([1]);
+    expect(copy.now.selectItems([])).toEqual([]);
   });
 
   it("says what the next press does", () => {
     const copy = start();
-    expect(copy.now.hoverText(120, "3")).toBe("Copy the 50 newest of 120 (depth: 3)");
-    expect(copy.now.hoverText(7, "str")).toBe("Copy the 7 newest of 7 (depth: str)");
-    expect(copy.now.hoverText(0, "3")).toBe("Nothing to copy");
+    expect(copy.now.hoverText(120, "depth: 3")).toBe("Copy the 50 newest of 120 (depth: 3)");
+    expect(copy.now.hoverText(7, "depth: str")).toBe("Copy the 7 newest of 7 (depth: str)");
+    expect(copy.now.hoverText(0, "depth: 3")).toBe("Nothing to copy");
     act(() => copy.now.advance());
-    expect(copy.now.hoverText(120, "all")).toBe("Click again to copy all 120 (depth: all)");
+    expect(copy.now.hoverText(120, "depth: all")).toBe("Click again to copy all 120 (depth: all)");
     act(() => copy.now.advance());
-    expect(copy.now.hoverText(120, "all")).toBe("Copied everything. Click to start over");
+    expect(copy.now.hoverText(120, "depth: all")).toBe("Copied everything. Click to start over");
   });
 
   it("starts over 3 seconds after the last press", () => {
@@ -499,10 +498,10 @@ describe("useScrollFollowing", () => {
     readonly isPaused?: boolean;
     readonly thresholdPx?: number;
   }
-  let following: ScrollFollowing;
+  let following: ScrollFollowing<RuntimeSnapshot>;
   let height: number;
   const list = (): HTMLElement => document.getElementById("list")!;
-  const seen: { value?: ScrollFollowing; smart?: SmartClear } = {};
+  const seen: { value?: ScrollFollowing<RuntimeSnapshot>; smart?: SmartClear } = {};
   function List(props: Props): ReactElement {
     const containerRef = useRef<HTMLDivElement>(null);
     const value = useScrollFollowing({ ...props, containerRef, itemHeight: 20 });
@@ -687,7 +686,10 @@ describe("useDiscoveredTags", () => {
 
   it("matches everything, then all the chosen tags, or any", () => {
     const tags = start([tagged(1, "a", "b")]);
-    const matching = (): number[] => seqs([event(0), tagged(1, "a"), tagged(2, "b"), tagged(3, "a", "b", "c")].filter(tags.now.matchesTags));
+    const matching = (): number[] => {
+      const { activeTags: active, mode } = tags.now;
+      return seqs([event(0), tagged(1, "a"), tagged(2, "b"), tagged(3, "a", "b", "c")].filter((each) => matchesTags(each, { active, mode })));
+    };
     expect(matching()).toEqual([0, 1, 2, 3]);
     act(() => tags.now.toggleTag("a"));
     expect(matching()).toEqual([1, 3]);
@@ -898,18 +900,23 @@ describe("useClickOutside", () => {
 });
 
 describe("useReadout", () => {
-  const start = (list: readonly DebugEvent[] = events(5)) => hook<readonly DebugEvent[], ReadoutControls>((shown) => useReadout(shown), list);
+  /** Whether the list it is given runs newest first */
+  let newestFirst = false;
+  beforeEach(() => void (newestFirst = false));
+  const start = (list: readonly DebugEvent[] = events(5)) =>
+    hook<readonly DebugEvent[], ReadoutControls<DebugEvent>>((shown) => useReadout(shown, { newestFirst }), list);
 
   it("shows the two newest events, the newest first, whichever way the list runs", () => {
     const tray = start();
-    const shown = (): number[] => (tray.now.readout.kind === "live" ? seqs(tray.now.readout.events) : []);
+    const shown = (): number[] => (tray.now.readout.kind === "live" ? seqs(tray.now.readout.items) : []);
     expect(shown()).toEqual([5, 4]);
+    newestFirst = true;
     tray.rerender(events(7).reverse());
     expect(shown()).toEqual([7, 6]);
     tray.rerender(events(1));
     expect(shown()).toEqual([1]);
     tray.rerender([]);
-    expect(tray.now.readout).toEqual({ kind: "live", events: [] });
+    expect(tray.now.readout).toEqual({ kind: "live", items: [] });
   });
 
   it("puts a hover before a notice and a notice before the log", () => {

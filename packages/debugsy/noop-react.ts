@@ -1,6 +1,6 @@
 /** `@n-uf/debugsy/noop/react`: the names of `@n-uf/debugsy/react` with nothing behind them. */
 import type * as real from "./react";
-import type { DebugsyGlobal } from "./src/core/types";
+import type { DebugsyGlobal } from "./src/kernel/types";
 
 const nothing = (): void => {};
 const nil = (): null => null;
@@ -34,6 +34,7 @@ const silent: DebugsyGlobal = {
 
 export const useWhyRendered: typeof real.useWhyRendered = nothing;
 export const useRenderTracker: typeof real.useRenderTracker = () => tracker;
+export const useEffectTracker: typeof real.useEffectTracker = nothing;
 export const useDebugsy: typeof real.useDebugsy = () => silent;
 /** Its children, which is all a component without an element of its own has to return */
 export const DebugsyProfiler = (({ children }) => children) as typeof real.DebugsyProfiler;
@@ -67,9 +68,18 @@ const deps: real.DepsControlState = {
   phase: "runtime",
 };
 export const getDepsControl: typeof real.getDepsControl = () => deps;
-export const diffDebugValues: typeof real.diffDebugValues = () => ({ entries: [], summary: "no changes", truncated: 0, unknown: 0 });
+export const diffDebugValues: typeof real.diffDebugValues = () => ({
+  entries: [],
+  summary: "hidden",
+  truncated: 0,
+  unknown: 0,
+  hidden: "hidden",
+});
 export const analyzeChangeDelta: typeof real.analyzeChangeDelta = () => ({ kind: "hidden", delta: "hidden", impact: "low" });
 export const explainRender: typeof real.explainRender = () => "";
+export const fanoutsIn: typeof real.fanoutsIn = () => [];
+export const FANOUT_WINDOW_MS: typeof real.FANOUT_WINDOW_MS = 2;
+export const FANOUT_MIN_COMPONENTS: typeof real.FANOUT_MIN_COMPONENTS = 3;
 export const installEarlyReactHook: typeof real.installEarlyReactHook = () => false;
 export const inspectFiberComponent: typeof real.inspectFiberComponent = nil;
 export const discoverReactRoots: typeof real.discoverReactRoots = () => [];

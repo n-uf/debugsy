@@ -1,4 +1,4 @@
-# debugsy v2: quick reference
+# debugsy: quick reference
 
 ## Imports
 
@@ -9,15 +9,25 @@ import {
 } from "@n-uf/debugsy";
 import {
   analyzeChangeDelta, captureBoundaryError, captureReactWarnings, configureDeps, createReactErrorHandlers,
-  DebugsyProfiler, diffDebugValues, discoverReactRoots, explainRender, getDepsControl, highlightRenders,
+  DebugsyProfiler, diffDebugValues, discoverReactRoots, explainRender, fanoutsIn, getDepsControl, highlightRenders,
   inspectFiberComponent, installEarlyReactHook, isHighlightOn, resetDepsControl, subscribeDepsControl,
-  subscribeHighlight, useDebugsy, useRenderTracker, useWhyRendered,
+  subscribeHighlight, useDebugsy, useEffectTracker, useRenderTracker, useWhyRendered,
 } from "@n-uf/debugsy/react";
 import {
-  breadcrumbsCollector, captureHealthSnapshot, createDebugsyCli, installDebugsyCli, longTasksCollector,
-  resourceTimingCollector, tanStackQueryAdapter, wrapFetch, zustandAdapter,
+  breadcrumbsCollector, captureHealthSnapshot, createBatchSink, createDebugsyCli, hydrationCollector,
+  installDebugsyCli, longTasksCollector, resourceTimingCollector, tanStackQueryAdapter, wrapFetch, zustandAdapter,
 } from "@n-uf/debugsy/collectors";
-import { DebugsyPanel, mountDebugsyPanel } from "@n-uf/debugsy/panel"; // or /panel/live, in every build
+import { DebugsyPanel, lazyPanelPlugin, mountDebugsyPanel, registerPanelPlugin } from "@n-uf/debugsy/panel"; // or /panel/live, in every build
+import {
+  addRedactor, defineSlice, emitCustomEvent, getKernel, registerEventKind, usePlugin, // also in the root entry
+} from "@n-uf/debugsy/core";
+import {
+  assertBudget, dedupErrors, diffEventWindows, diffMarks, diffTraces, evaluateBudgets, groupEvents, parseQuery,
+  queryEvents, readHealthMetrics, summarizeOverview,
+} from "@n-uf/debugsy/inspect";
+import { getPageAgentBridge, registerAgentNamespace } from "@n-uf/debugsy/bridge";
+import { CommandPalette, DevtoolsShell, TabStrip, TrayBar, VirtualList } from "@n-uf/debugsy/ui";
+import { mountHeadlessAgentPill, mountShadowHost } from "@n-uf/debugsy/ui/dom"; // no React
 import { disableAgent, enableAgent, getAgentKernel } from "@n-uf/debugsy/agent";
 import { runWithDebugsyScope } from "@n-uf/debugsy/node";
 import { debugsyVite } from "@n-uf/debugsy/vite";
@@ -25,8 +35,9 @@ import { withDebugsyNext } from "@n-uf/debugsy/next";
 import { debugsyWebpack } from "@n-uf/debugsy/webpack";
 ```
 
-`/noop`, `/noop/react`, `/noop/panel`, `/noop/agent` and `/noop/collectors` have
-the same names with nothing behind them. `/styles` is deprecated and empty.
+`/noop`, `/noop/core`, `/noop/inspect`, `/noop/react`, `/noop/panel`, `/noop/ui`,
+`/noop/bridge`, `/noop/agent` and `/noop/collectors` have the same names with
+nothing behind them. `/styles` is deprecated and empty.
 
 ## Log
 
@@ -105,16 +116,78 @@ out has the tag `filtered`: don't call such a render avoidable.
 
 The numbers are the defaults. `useWhyRendered` returns `void`.
 
+```tsx
+useEffectTracker("Card", [filters, onDone], { depNames: ["filters", "onDone"], burstLimit: 10, burstWindowMs: 1000 });
+```
+
+Give it the effect's own list. Lines: `perf:renders`, kind `log`, tag `effect` (and
+`recreated` where a dependency was only made anew); `warn` on a loop. Not commits.
+
+Fan-out: 3 or more components within 2 ms. The *Renders* view says so;
+`fanoutsIn(events)` from `/react` is the same grouping.
+
+## Collectors that are asked for
+
+```ts
+const stop = hydrationCollector({ level: "error", onMismatch }); // before hydrateRoot; system:errors, tag hydration
+const sink = createBatchSink({ url: "/api/logs" }); // or send(batch); neither: does nothing
+// maxBatchSize 50, flushIntervalMs 5000, maxQueueSize 500 (oldest dropped), maxRetries 3,
+// retryDelayMs 1000 doubling to maxRetryDelayMs 30000; flushes on pagehide and hidden
+await sink.flush();
+sink.dispose();
+```
+
 Verdicts: `value-changed`, `fn-recreated`, `equal-recreated`, `type-changed`,
 `added`, `removed`.
+
+## Extensions
+
+```ts
+const totals = defineSlice({ id: "cart", init: () => ({ added: 0 }), onClear: (s) => void (s.added = 0) });
+totals.get().added++; // one per log, shared by every copy of the extension
+addRedactor({ id: "cart", keys: ["iban"], patterns: [/CARD-\d+/] }); // returns the call that removes it
+registerEventKind({ kind: "ext:cart", validate: (raw) => ({ sku: String(raw.sku) }) }); // for parseTrace
+emitCustomEvent("ext:cart", { point: "cart:total", sku: "A1" }); // while cart:total is on
+const remove = getKernel().use({ id: "cart", setup: (kernel) => {} }); // or usePlugin
+```
+
+## Analysis
+
+```ts
+const { markId: from } = dsy.mark("before");
+const { markId: to } = dsy.mark("after");
+diffMarks(dsy.getSnapshot(), from, to); // { incompleteWindow, reasons, recorded, changes }
+diffTraces(parseTrace(oldFile), parseTrace(newFile)); // { totals, points, errors, renders, churn, spans, … }
+evaluateBudgets(dsy.getSnapshot(), { maxErrors: 0 }); // { pass, incompleteWindow, reasons, verdicts }
+assertBudget(dsy.getSnapshot(), { maxRenders: 50 }, { fromMarkId: from }); // throws BudgetError
+queryEvents(dsy.getSnapshot().events, "level:error point:auth:*"); // { events, error }
+readHealthMetrics({ page: window }); // memory, viewport, DOM size, the log; without `page` the log alone
+```
+
+Budgets: `maxErrors`, `maxRenders`, `maxRendersByComponent`,
+`maxAvoidableRenderRatio`, `maxProfilerActualMs`, `maxSpanDurationMs`,
+`maxLongTaskMs`, `maxFanouts`, `maxStoreChanges`.
+
+## Tools of a library (`/bridge`)
+
+```ts
+const handle = registerAgentNamespace({
+  namespace: "doodl", version: "1.0.0", label: "Doodl notes",
+  tools: [{ name: "list_notes", tier: "read", description: "The notes.", inputSchema: { type: "object", properties: {} }, handler: () => notes }],
+});
+enableAgent({ namespacePermissions: { doodl: "write" } }); // or getPageAgentBridge()?.enable({ … }) without debugsy
+getPageAgentBridge()?.kill(); // every namespace at once
+```
 
 ## Panel
 
 | Key | Does |
 | --- | --- |
 | Alt+Shift+D | steps through none, tray, full, tray |
+| ⌘K, Ctrl+K | opens the command palette, with the focus in the panel |
 | `/` | goes to the find field, with the focus in the panel |
-| Esc | clears the find field, then closes the innermost open thing, with the focus in the panel |
+| Esc | clears the find field, then closes the innermost open thing (palette, module points, dependency settings, drawer, panel), with the focus in the panel |
+| Drop a `.debugsy.json` on the panel | replay mode: Stream, Timeline, Renders and Errors show the file until *Exit replay* (also *Settings* → *Import trace*; 10 MB, 20,000 events). Events that can't be read are left out and counted; a file with none that can is refused |
 | Cmd/Ctrl+A | selects the rows |
 | `c` on a row, or holding it down | copies it |
 | Alt+click on a module or a point | leaves only that on; again puts the others back |
@@ -126,14 +199,26 @@ Filter: `point:auth:*  level:warn,error  kind:render  tag:sso  trace:1a2b  -tag:
 ```tsx
 <DebugsyPanel
   defaultMode="tray" // "none" (default), "tray" or "full"; or hold it with mode and onModeChange
-  defaultHeight={400}
+  defaultEdge="bottom" // or "right", "left", "top"
+  defaultHeight={400} // on the bottom and the top; defaultWidth={440} on the sides
   closeOnClickOutside={false}
   extraActions={[{ id: "query", label: "Query", title: "Toggle the query devtools", active: open, tone: "led", onClick: toggle }]}
 />
 ```
 
+Plugins and budgets:
+
+```tsx
+const cartPanel = lazyPanelPlugin(
+  { id: "cart", tabs: [{ id: "cart", label: "Cart" }] }, // also trayActions, commands
+  () => import("./cart-views").then((m) => m.cartViews), // views, rowRenderers, SettingsSection, copyFormatters, css
+);
+<DebugsyPanel plugins={[cartPanel]} budgets={{ maxErrors: 0 }} />
+const remove = registerPanelPlugin(cartPanel); // for every panel; the same id with another load replaces it
+```
+
 More props: `theme`, `onThemeChange`, `defaultModuleNav` (`capsule`, `popover`,
-`strip`), `defaultLayout` (`top`, `side`), `shortcut`, `cspNonce`,
+`strip`), `shortcut`, `cspNonce`,
 `stayInteractiveOverModals`, `captureReactWarnings`, `enableAgent`. `defaultVisible`
 is short for `defaultMode="full"`, or `"tray"` with `defaultDock="pill"`.
 
@@ -145,7 +230,7 @@ is short for `defaultMode="full"`, or `"tray"` with `defaultDock="pill"`.
 | Pause, Resume | holds the view still, as scrolling away from the newest line does |
 | Mark, Health | a line to find your place by; a snapshot of the page, its counts in the line |
 | Help | what the last used control does, and what it is doing now |
-| Pick, Highlight | the component behind an element; a flash at each render. In development and test |
+| Pick, Highlight | the component behind an element; render-flash outlines on components wired with `useRenderTracker(..., { highlight: true })` + `highlightRef`. In development and test |
 | Clear | the log; with a held view, a second press drops that too |
 | Tags | `Clr`/`All`, `AND`/`OR`, `Rst`, and a tag on a row |
 | Deps, Adv | `perf:renders`, its level, its filter, what it logged and the console commands |
@@ -170,10 +255,11 @@ answers, and a `tabId` parameter. Every tool takes `maxBytes` (32,768; at most
 
 | Error | Means |
 | --- | --- |
-| -32001 | control was asked for, and the app allows reading only |
-| -32002 | no tab is connected |
+| -32001 | the app grants less than the tool needs, such as reading only for `debugsy_control` |
+| -32002 | no tab is connected, or it went away |
 | -32003 | a person has cut the agent off |
 | -32004 | no answer in time |
+| -32005 | the tab asked doesn't have that library (the broker says it) |
 | -32601, -32602 | no such tool, or bad parameters |
 
 ## Shell
@@ -186,7 +272,11 @@ debugsy why Card
 debugsy mark "before saving"
 debugsy diff --since mark-131
 debugsy control --watch Card --ttl 60000
+debugsy tools                                    # every library's
+debugsy call doodl_list_notes '{}'
 debugsy inspect-trace trace.debugsy.json
+debugsy inspect-trace before.debugsy.json --diff after.debugsy.json
+debugsy budgets trace.debugsy.json --spec budgets.json   # exit 1 over a limit, or with events lost
 debugsy serve
 ```
 

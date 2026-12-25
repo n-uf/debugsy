@@ -8,8 +8,8 @@ const HEALTH_MS = 1000;
 export interface BrokerLink {
   /** Finds or starts a broker now, so that pages can connect before the first question */
   ready(): Promise<void>;
-  /** Never rejects */
-  call(method: string, params?: unknown): Promise<Reply>;
+  /** Never rejects. `signal` lets go of a question that waits. */
+  call(method: string, params?: unknown, signal?: AbortSignal): Promise<Reply>;
   /** Stops the broker if this link started it */
   close(): Promise<void>;
 }
@@ -53,9 +53,9 @@ export function linkToBroker({ start = true, ...options }: BrokerOptions & { rea
     return found;
   };
 
-  const ask = async (session: BrokerSession, method: string, params: unknown): Promise<Reply> => {
+  const ask = async (session: BrokerSession, method: string, params: unknown, signal?: AbortSignal): Promise<Reply> => {
     const body = JSON.stringify({ jsonrpc: "2.0", id: 1, method, params });
-    const response = await request(session, "/rpc", { method: "POST", headers: { "content-type": "application/json" }, body });
+    const response = await request(session, "/rpc", { method: "POST", headers: { "content-type": "application/json" }, body, signal });
     const answer: unknown = await response.json();
     if (!response.ok || !isRecord(answer) || !("result" in answer || "error" in answer)) throw new Error("Not a broker's answer");
     return answer as unknown as Reply;
@@ -63,9 +63,9 @@ export function linkToBroker({ start = true, ...options }: BrokerOptions & { rea
 
   return {
     ready: async () => void (await look()),
-    async call(method, params) {
+    async call(method, params, signal) {
       try {
-        for (let attempt = 0; attempt < 2; attempt++) {
+        for (let attempt = 0; attempt < 2 && !signal?.aborted; attempt++) {
           const found = await look();
           if (!found) {
             way = undefined;
@@ -73,9 +73,10 @@ export function linkToBroker({ start = true, ...options }: BrokerOptions & { rea
           }
           if ("own" in found) return await found.own.call(method, params);
           try {
-            return await ask(found.session, method, params);
+            return await ask(found.session, method, params, signal);
           } catch {
-            way = undefined; // it has stopped: look again
+            // It has stopped: look again. Or it was let go of, and is there for the next question.
+            if (!signal?.aborted) way = undefined;
           }
         }
         return failure(ERRORS.internal, "The broker went away");

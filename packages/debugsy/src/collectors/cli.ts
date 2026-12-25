@@ -2,22 +2,26 @@
  * Commands for the browser's console, such as `debugsy.status.summary()`. They print a line or a table and return
  * what they printed, for a script. All of it comes out of the log, so it is redacted already.
  *
- * `/collectors` can't import `/react`, so what sets the level and filter of `useWhyRendered` is handed in.
+ * What sets the level and filter of `useWhyRendered` is handed in, so that a page without it doesn't carry it. The
+ * commands work on the store itself and not on `dsy`, which would bring logging and spans that none of them uses.
  */
-import { revealsValues } from "../core/env";
-import { api } from "../core/global";
-import type { DebugEvent, DebugsyGlobal } from "../core/types";
+import type { DepsControlState } from "../inspect/deps-control";
+import { dsy } from "../kernel/api";
+import { revealsValues } from "../kernel/env";
+import { currentStore, saveSettings } from "../kernel/page";
+import { isEnabled, setEnabled, stop } from "../kernel/store";
+import type { DebugEvent, DebugsyGlobal } from "../kernel/types";
 import { captureHealthSnapshot, type HealthSnapshot } from "./health";
 
 const RENDERS = "perf:renders";
 
-interface DepsSettings {
-  readonly level: "silent" | "quiet" | "normal" | "verbose";
-  readonly filter: "all" | "functions-only" | "objects-only" | "unstable-only" | "loop-risks";
-}
+type DepsSettings = Pick<DepsControlState, "level" | "filter">;
 
 export interface DebugsyCliOptions {
-  /** `{ configureDeps, getDepsControl }` from `@n-uf/debugsy/react`: without them `deps` only turns tracking on and off */
+  /**
+   * `{ configureDeps, getDepsControl }` from `@n-uf/debugsy/react`, or from `@n-uf/debugsy/inspect`, which has them on
+   * a live site too. Without them `deps` only turns tracking on and off
+   */
   readonly deps?: {
     configureDeps(settings: Partial<DepsSettings>): void;
     getDepsControl(): DepsSettings;
@@ -79,6 +83,18 @@ debugsy.help()                this list
 debugsy.enable("auth:*")      turn points on; disable() turns them off
 debugsy.getSnapshot()         the whole log; clear() empties it`;
 
+/** All of it in development. A live site's bundle has the names only, and the site has to have put them on a page. */
+function helpFor(cli: DebugsyCli): string {
+  try {
+    if (process.env.NODE_ENV !== "production") return HELP;
+  } catch {
+    // no `process`: a live site
+  }
+  return Object.entries(cli)
+    .map(([name, command]) => (typeof command === "function" ? name : `${name}: ${Object.keys(command as object).join(" ")}`))
+    .join("\n");
+}
+
 const defaultPrint = (...line: unknown[]): void => console.log(...line);
 
 /** The commands by themselves, for a page that puts them somewhere of its own */
@@ -87,19 +103,18 @@ export function createDebugsyCli({ deps, print = defaultPrint }: DebugsyCliOptio
 
   const pointsOn = (): string[] => {
     // `isEnabled` says no to all of them during a stop; they are on again after it
-    const { modules, activation, stopped } = api.getSnapshot();
-    const ids = Object.entries(modules).flatMap(([id, { points }]) => Object.keys(points).map((name) => `${id}:${name}` as const));
-    if (!stopped) return ids.filter((id) => api.isEnabled(id));
-    return activation.mode === "all" ? ["*"] : [...activation.patterns];
+    const s = currentStore();
+    if (s.stopped) return s.activation.mode === "all" ? ["*"] : [...s.activation.patterns];
+    return [...s.modules].flatMap(([id, { points }]) => Object.keys(points).map((name) => `${id}:${name}`)).filter((id) => isEnabled(s, id));
   };
 
   const sayDeps = (): void => {
     const settings = deps?.getDepsControl();
     const how = settings ? ` · level ${settings.level} · filter ${settings.filter}` : "";
-    const { stopped } = api.getSnapshot();
-    say(`Render tracking ${stopped ? "stopped: resume() starts it again" : api.isEnabled(RENDERS) ? "on" : "off"}${how}`);
+    const s = currentStore();
+    say(`Render tracking ${s.stopped ? "stopped: resume() starts it again" : isEnabled(s, RENDERS) ? "on" : "off"}${how}`);
   };
-  const track = (on: boolean): void => (on ? api.enable(RENDERS) : api.disable(RENDERS));
+  const track = (on: boolean): void => saveSettings(setEnabled(currentStore(), RENDERS, on));
   const set = (settings: Partial<DepsSettings>) => (): void => {
     if (!deps) {
       say("No level or filter here: pass { deps: { configureDeps, getDepsControl } } from @n-uf/debugsy/react to installDebugsyCli");
@@ -114,16 +129,17 @@ export function createDebugsyCli({ deps, print = defaultPrint }: DebugsyCliOptio
     sayDeps();
   };
   const halt = (on: boolean) => (): void => {
-    api.emergencyStop(on);
+    stop(currentStore(), on);
     say(on ? "Stopped: nothing is logged until debugsy.resume()" : "Logging again");
   };
 
-  return {
-    help: () => print(HELP),
+  const cli: DebugsyCli = {
+    help: () => print(helpFor(cli)),
     status: {
       summary() {
-        const { stopped = false, console = false, events, evictedCount: evicted } = api.getSnapshot();
-        const summary: StatusSummary = { stopped, console, points: pointsOn(), events: events.length, evicted };
+        const { stopped = false, config, events, evictedCount: evicted } = currentStore();
+        const { console = false } = config;
+        const summary: StatusSummary = { stopped, console, points: pointsOn(), events: events.size, evicted };
         say(
           `${stopped ? "Stopped" : "Running"} · ${summary.points.length} points on · ${summary.events} events, ${evicted} evicted · console echo ${console ? "on" : "off"}`,
         );
@@ -135,7 +151,7 @@ export function createDebugsyCli({ deps, print = defaultPrint }: DebugsyCliOptio
         return points;
       },
       logs(count = 10) {
-        const { events } = api.getSnapshot();
+        const events = [...currentStore().events.values()];
         const last = count > 0 ? events.slice(-count) : [];
         say(`${last.length} of ${events.length} events`);
         for (const { ts, level, point, message, data } of last) {
@@ -168,6 +184,7 @@ export function createDebugsyCli({ deps, print = defaultPrint }: DebugsyCliOptio
     stop: halt(true),
     resume: halt(false),
   };
+  return cli;
 }
 
 type Target = { debugsy?: object };
@@ -179,7 +196,7 @@ type Target = { debugsy?: object };
  */
 export function installDebugsyCli(target?: object, options?: DebugsyCliOptions): DebugsyCli & DebugsyGlobal {
   const at = (target ?? (typeof window !== "undefined" && revealsValues() ? window : undefined)) as Target | undefined;
-  const installed = { ...api, ...at?.debugsy, ...createDebugsyCli(options) };
+  const installed = { ...dsy, ...at?.debugsy, ...createDebugsyCli(options) };
   if (at) at.debugsy = installed;
   return installed;
 }

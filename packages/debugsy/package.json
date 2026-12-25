@@ -35,9 +35,17 @@
         "types": "./dist/index.d.ts",
         "default": "./dist/index.js"
       },
+      "./core": {
+        "types": "./dist/core.d.ts",
+        "default": "./dist/core.js"
+      },
       "./react": {
         "types": "./dist/react.d.ts",
         "default": "./dist/react.js"
+      },
+      "./inspect": {
+        "types": "./dist/inspect.d.ts",
+        "default": "./dist/inspect.js"
       },
       "./collectors": {
         "types": "./dist/collectors.d.ts",
@@ -55,21 +63,45 @@
         "types": "./dist/panel-live.d.ts",
         "default": "./dist/panel-live.js"
       },
+      "./bridge": {
+        "types": "./dist/bridge.d.ts",
+        "default": "./dist/bridge.js"
+      },
       "./agent": {
         "types": "./dist/agent.d.ts",
         "default": "./dist/agent.js"
+      },
+      "./ui": {
+        "types": "./dist/ui.d.ts",
+        "default": "./dist/ui.js"
+      },
+      "./ui/dom": {
+        "types": "./dist/ui-dom.d.ts",
+        "default": "./dist/ui-dom.js"
       },
       "./noop": {
         "types": "./dist/noop.d.ts",
         "default": "./dist/noop.js"
       },
+      "./noop/core": {
+        "types": "./dist/noop-core.d.ts",
+        "default": "./dist/noop-core.js"
+      },
       "./noop/react": {
         "types": "./dist/noop-react.d.ts",
         "default": "./dist/noop-react.js"
       },
+      "./noop/inspect": {
+        "types": "./dist/noop-inspect.d.ts",
+        "default": "./dist/noop-inspect.js"
+      },
       "./noop/panel": {
         "types": "./dist/noop-panel.d.ts",
         "default": "./dist/noop-panel.js"
+      },
+      "./noop/bridge": {
+        "types": "./dist/noop-bridge.d.ts",
+        "default": "./dist/noop-bridge.js"
       },
       "./noop/agent": {
         "types": "./dist/noop-agent.d.ts",
@@ -78,6 +110,10 @@
       "./noop/collectors": {
         "types": "./dist/noop-collectors.d.ts",
         "default": "./dist/noop-collectors.js"
+      },
+      "./noop/ui": {
+        "types": "./dist/noop-ui.d.ts",
+        "default": "./dist/noop-ui.js"
       },
       "./vite": {
         "types": "./dist/vite.d.ts",
@@ -147,9 +183,17 @@
       "types": "./index.ts",
       "default": "./index.ts"
     },
+    "./core": {
+      "types": "./core.ts",
+      "default": "./core.ts"
+    },
     "./react": {
       "types": "./react.ts",
       "default": "./react.ts"
+    },
+    "./inspect": {
+      "types": "./inspect.ts",
+      "default": "./inspect.ts"
     },
     "./collectors": {
       "types": "./collectors.ts",
@@ -167,21 +211,45 @@
       "types": "./panel-live.ts",
       "default": "./panel-live.ts"
     },
+    "./bridge": {
+      "types": "./bridge.ts",
+      "default": "./bridge.ts"
+    },
     "./agent": {
       "types": "./agent.ts",
       "default": "./agent.ts"
+    },
+    "./ui": {
+      "types": "./ui.ts",
+      "default": "./ui.ts"
+    },
+    "./ui/dom": {
+      "types": "./ui-dom.ts",
+      "default": "./ui-dom.ts"
     },
     "./noop": {
       "types": "./noop.ts",
       "default": "./noop.ts"
     },
+    "./noop/core": {
+      "types": "./noop-core.ts",
+      "default": "./noop-core.ts"
+    },
     "./noop/react": {
       "types": "./noop-react.ts",
       "default": "./noop-react.ts"
     },
+    "./noop/inspect": {
+      "types": "./noop-inspect.ts",
+      "default": "./noop-inspect.ts"
+    },
     "./noop/panel": {
       "types": "./noop-panel.ts",
       "default": "./noop-panel.ts"
+    },
+    "./noop/bridge": {
+      "types": "./noop-bridge.ts",
+      "default": "./noop-bridge.ts"
     },
     "./noop/agent": {
       "types": "./noop-agent.ts",
@@ -190,6 +258,10 @@
     "./noop/collectors": {
       "types": "./noop-collectors.ts",
       "default": "./noop-collectors.ts"
+    },
+    "./noop/ui": {
+      "types": "./noop-ui.ts",
+      "default": "./noop-ui.ts"
     },
     "./vite": {
       "types": "./vite.ts",

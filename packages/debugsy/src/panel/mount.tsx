@@ -4,23 +4,19 @@
  */
 import { Component, type FC } from "react";
 import { createRoot } from "react-dom/client";
-import { own } from "../core/read";
+import { own } from "../kernel/read";
 import { reactStore } from "../react/state";
 import { captureReactWarnings } from "../react/warnings";
+import { mountShadowHost, type ShadowHost } from "../ui-dom/host";
+import { DEFAULT_TOGGLE } from "../ui-dom/shortcuts";
 import { agentIsIn, agentStatus, reconnectAgent } from "./agent-view";
-import { Chassis } from "./chassis";
 import { ModelContext } from "./hooks";
-import { createHost } from "./host";
 import { createModel } from "./model";
-import { startPicker } from "./picker";
-import { listenForKeys } from "./shortcuts";
-import type { DebugsyPanelMode, DebugsyPanelProps } from "./types";
+import { Shell } from "./shell";
+import type { DebugsyPanelProps } from "./types";
 
 /** On the document, so another copy of debugsy finds the panel, even one whose element the app has just thrown out */
 const PANEL = Symbol.for("@n-uf/debugsy.panel.v2");
-
-/** `data-dock` on the host, for the page to see */
-const DOCKS: Readonly<Record<DebugsyPanelMode, string>> = { full: "bottom", tray: "tray", none: "hidden" };
 
 interface MountedPanel {
   /** The latest to ask decides how it looks */
@@ -38,76 +34,83 @@ const objectAt = (object: object | null, key: string): object | null => {
   return typeof value === "object" ? (value as object | null) : null;
 };
 
-/** So that debugsy's inspection and commit observers skip its own tree */
+/** So that debugsy's inspection and commit observers skip its own tree. In production there are none. */
 function markAsOwn(container: Element): void {
   const key = Object.keys(container).find((name) => name.startsWith("__reactContainer$"));
   const root = key ? objectAt(objectAt(container, key), "stateNode") : null;
   if (root) reactStore().internalRoots.add(root);
 }
 
+/** Only what the panel turned on is the panel's to turn off */
+function followWarnings(): (on: boolean) => void {
+  let isOurs = false;
+  return (on) => {
+    if (on ? isOurs || reactStore().restoreConsole : !isOurs) return;
+    isOurs = on;
+    captureReactWarnings(on);
+  };
+}
+
 function createPanel(first: DebugsyPanelProps): MountedPanel {
   let props = first;
   const owners = new Set<object>();
   const abandoned = new Set<object>();
-  const model = createModel(props);
-  const host = createHost(props.cspNonce);
-  const { element, shadow, container } = host;
+  const kit = mountShadowHost({ tagName: "debugsy-host", cspNonce: props.cspNonce });
+  const { element, shadowRoot, container } = kit;
+
+  let cameFrom: Element | null = null;
+  let raising = false;
+  const host: ShadowHost = {
+    ...kit,
+    /**
+     * The panel leaves the top layer for a moment, which may cost it the focus: the browser then hands it to an element
+     * of the app's, and that one is not where the reader came from
+     */
+    raise() {
+      raising = true;
+      kit.raise();
+      raising = false;
+    },
+  };
+  const model = createModel(props, host);
 
   const root = createRoot(container, {
     identifierPrefix: "dbg-",
     // Not to `reportError`: the panel's own failure is no error of the app's
     onUncaughtError: (error) => console.error("debugsy: the panel failed.", error),
   });
-  markAsOwn(container);
-  host.raise();
+  if (process.env.NODE_ENV !== "production") markAsOwn(container);
+  const setWarnings = process.env.NODE_ENV === "production" ? () => {} : followWarnings();
 
-  let restoreWarnings: (() => void) | null = null;
+  const toggle = (): void => {
+    // none, tray, full, tray, …
+    model.setMode(model.get().mode === "tray" ? "full" : "tray");
+    const { activeElement } = document;
+    // Into the panel only when nothing in the app has the focus: debugging an app must not change its state
+    if (activeElement && activeElement !== document.body) return;
+    requestAnimationFrame(() => shadowRoot.querySelector<HTMLElement>(".dbg-shell")?.focus({ preventScroll: true }));
+  };
   const apply = (): void => {
     host.setStayInteractive(props.stayInteractiveOverModals !== false);
-    const capture = props.captureReactWarnings !== false;
-    // Only what the panel turned on is the panel's to turn off
-    if (capture && !restoreWarnings && !reactStore().restoreConsole) {
-      captureReactWarnings(true);
-      restoreWarnings = () => captureReactWarnings(false);
-    } else if (!capture) {
-      restoreWarnings?.();
-      restoreWarnings = null;
-    }
+    host.shortcuts.setToggle(props.shortcut ?? DEFAULT_TOGGLE, toggle);
+    setWarnings(props.captureReactWarnings !== false);
   };
 
-  let stopPicker: (() => void) | null = null;
   let prevMode = model.get().mode;
-  let wasAgentIn = agentIsIn(model.get().agent);
-  let cameFrom: Element | null = null;
-  let raising = false;
-  /**
-   * Above whatever the app has opened since. The panel leaves the top layer for a moment, which may cost it the focus:
-   * the browser then hands it to an element of the app's, and that one is not where the reader came from.
-   */
-  const raise = (): void => {
-    const focused = shadow.activeElement instanceof HTMLElement ? shadow.activeElement : null;
-    raising = true;
-    try {
-      host.raise();
-      if (focused?.isConnected && shadow.activeElement !== focused) focused.focus({ preventScroll: true });
-    } finally {
-      raising = false;
-    }
-  };
+  let wasAgentIn = false;
   const onChange = (): void => {
-    const { mode, picking, agent } = model.get();
+    const { mode, edge, theme, agent } = model.get();
     const shown = mode !== "none";
     const agentIn = agentIsIn(agent);
-    if (element.dataset.dock !== DOCKS[mode]) element.dataset.dock = DOCKS[mode];
+    // For the page to see: the edge of a full panel
+    const dock = mode === "full" ? edge : shown ? mode : "hidden";
+    if (element.dataset.dock !== dock) element.dataset.dock = dock;
+    if (element.dataset.theme !== theme) host.setTheme(theme);
     // A crash of an app that renders the whole document takes every element with it. A dialog the app has opened is
     // above the panel until the reader asks for another mode, or an agent's light and KILL come on beside a closed one
-    if (!element.isConnected || (shown && mode !== prevMode) || (!shown && agentIn && !wasAgentIn)) raise();
-    if (picking !== (stopPicker !== null)) {
-      stopPicker?.();
-      stopPicker = picking ? startPicker({ host: element, shadow, onPick: model.pick }) : null;
-    }
-    if (!shown && prevMode !== "none" && shadow.activeElement) {
-      (shadow.activeElement as HTMLElement).blur();
+    if (!element.isConnected || (!shown && agentIn && !wasAgentIn)) host.raise();
+    if (!shown && prevMode !== "none" && shadowRoot.activeElement) {
+      (shadowRoot.activeElement as HTMLElement).blur();
       if (cameFrom instanceof HTMLElement) cameFrom.focus({ preventScroll: true });
     }
     prevMode = mode;
@@ -116,37 +119,21 @@ function createPanel(first: DebugsyPanelProps): MountedPanel {
   onChange();
   const unsubscribe = model.subscribe(onChange);
 
-  const onFocusIn = (event: FocusEvent): void => {
+  element.addEventListener("focusin", (event) => {
     if (!raising && event.relatedTarget instanceof Element) cameFrom = event.relatedTarget;
-  };
-  element.addEventListener("focusin", onFocusIn);
-  const stopKeys = listenForKeys({
-    shadow,
-    shortcut: () => model.get().shortcut,
-    toggle() {
-      model.cycle();
-      const { activeElement } = document;
-      // Into the panel only when nothing in the app has the focus: debugging an app must not change its state
-      if (activeElement && activeElement !== document.body) return;
-      requestAnimationFrame(() => shadow.querySelector<HTMLElement>(".dbg-chassis")?.focus({ preventScroll: true }));
-    },
-    isPicking: () => model.get().picking,
-    escape: () => model.escape(shadow.activeElement?.matches("[data-dbg-query]") ?? false),
   });
 
   root.render(
     <ModelContext value={model}>
-      <Chassis hostRef={{ current: element }} publishHeight={host.publishHeight} />
+      <Shell />
     </ModelContext>,
   );
 
   const takeDown = (): void => {
     delete page()[PANEL];
-    stopPicker?.();
-    stopKeys();
     unsubscribe();
     model.dispose();
-    restoreWarnings?.();
+    setWarnings(false);
     host.remove();
     // React won't unmount a root while it renders another, which is when an effect's cleanup calls this
     queueMicrotask(() => root.unmount());
@@ -164,7 +151,7 @@ function createPanel(first: DebugsyPanelProps): MountedPanel {
       props = next;
       model.follow(next, isNew && taken);
       apply();
-      if (connects) {
+      if (process.env.NODE_ENV !== "production" && connects) {
         const { state, connected, canReconnect } = agentStatus();
         if (state !== "killed" && !connected && canReconnect) reconnectAgent();
       }
