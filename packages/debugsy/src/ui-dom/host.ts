@@ -2,6 +2,7 @@
  * One element on the page and an open shadow root in it, for a devtools UI: its styles, its place above dialogs, and
  * the room it takes from the page.
  */
+import { putOnTop, undoHiding } from "./bare-host";
 import { axisOf, type Side } from "./rect";
 import { createShortcutController, type ShortcutController } from "./shortcuts";
 import { HOST_CSS, UI_CSS } from "./styles";
@@ -59,30 +60,33 @@ interface Sheets {
 /** In the order they first came in. All constructed sheets, or all `<style>`s ahead of `before`. */
 function createSheets(shadowRoot: ShadowRoot, before: Element, nonce: string | undefined): Sheets {
   const sheets = new Map<string, CSSStyleSheet | HTMLStyleElement>();
-  const makeSheet = (): CSSStyleSheet | null => {
+  /** Null in an older browser. One with the constructor and no way to fill the sheet has nothing adopted either. */
+  const adoptSheet = (css: string): CSSStyleSheet | null => {
     try {
       const sheet = new CSSStyleSheet();
+      if (typeof sheet.replaceSync !== "function") return null;
+      sheet.replaceSync(css);
       shadowRoot.adoptedStyleSheets = [...shadowRoot.adoptedStyleSheets, sheet];
       return shadowRoot.adoptedStyleSheets.includes(sheet) ? sheet : null;
     } catch {
-      // an older browser
       return null;
     }
   };
-  const makeStyle = (): HTMLStyleElement => {
+  const addStyle = (css: string): HTMLStyleElement => {
     const style = document.createElement("style");
     if (nonce) {
       style.setAttribute("nonce", nonce);
       style.nonce = nonce;
     }
+    style.textContent = css;
     before.before(style);
     return style;
   };
   return {
     set(id, css) {
-      const sheet = sheets.get(id) ?? makeSheet() ?? makeStyle();
-      sheets.set(id, sheet);
-      if ("replaceSync" in sheet) sheet.replaceSync(css);
+      const sheet = sheets.get(id);
+      if (!sheet) sheets.set(id, adoptSheet(css) ?? addStyle(css));
+      else if ("replaceSync" in sheet) sheet.replaceSync(css);
       else sheet.textContent = css;
     },
     delete(id) {
@@ -95,7 +99,6 @@ function createSheets(shadowRoot: ShadowRoot, before: Element, nonce: string | u
   };
 }
 
-const HIDERS = ["inert", "aria-hidden"];
 const CONTAINED = ["focusin", "focusout", "pointerdown", "mousedown", "touchstart", "keydown", "keyup", "keypress"];
 
 /** On the page on return, in front of everything. In a browser only. */
@@ -112,23 +115,17 @@ export function mountShadowHost(options: ShadowHostOptions = {}): ShadowHost {
   sheets.set("base", UI_CSS);
   element.dataset.theme = options.theme ?? "system";
 
-  const strip = (): void => {
-    for (const name of HIDERS) if (element.hasAttribute(name)) element.removeAttribute(name);
-  };
-  const shield = new MutationObserver(strip);
-  let interactive = false;
+  /** There while the host stays usable beside a dialog */
+  let shield: MutationObserver | undefined;
   const setStayInteractive = (on: boolean): void => {
-    interactive = on;
-    shield.disconnect();
-    if (!on) return;
-    strip();
-    shield.observe(element, { attributes: true, attributeFilter: HIDERS });
+    shield?.disconnect();
+    shield = on ? undoHiding(element) : undefined;
   };
   setStayInteractive(options.stayInteractiveOverModals ?? true);
 
   /** What is typed here must not fire the page's keys, nor a press here close its dialog */
   const contain = (event: Event): void => {
-    if (event instanceof KeyboardEvent ? !(event.ctrlKey || event.metaKey) : interactive) event.stopPropagation();
+    if (event instanceof KeyboardEvent ? !(event.ctrlKey || event.metaKey) : shield) event.stopPropagation();
   };
   for (const type of CONTAINED) element.addEventListener(type, contain);
 
@@ -140,17 +137,13 @@ export function mountShadowHost(options: ShadowHostOptions = {}): ShadowHost {
     if (removed) return;
     // Moving it takes the focus away
     const focused = shadowRoot.activeElement;
-    if (!element.isConnected) document.body.append(element);
-    // In the top layer the latest one shown is on top. Without one, its z-index has to do.
-    if (typeof element.showPopover === "function") {
-      try {
-        element.popover = "manual";
-        if (element.matches(":popover-open")) element.hidePopover();
-        element.showPopover();
-      } catch {
-        // not a page that can show it now
-      }
+    try {
+      // One that is shown keeps its place in the top layer
+      if (element.matches(":popover-open")) element.hidePopover();
+    } catch {
+      // an older browser, which has neither
     }
+    putOnTop(element);
     if (focused instanceof HTMLElement && shadowRoot.activeElement !== focused) focused.focus({ preventScroll: true });
   };
   raise();
@@ -181,7 +174,7 @@ export function mountShadowHost(options: ShadowHostOptions = {}): ShadowHost {
     remove() {
       if (removed) return;
       removed = true;
-      shield.disconnect();
+      setStayInteractive(false);
       shortcuts.dispose();
       page.removeProperty(heightVar);
       page.removeProperty(widthVar);

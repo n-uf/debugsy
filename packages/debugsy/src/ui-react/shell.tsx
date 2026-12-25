@@ -76,14 +76,17 @@ export interface DevtoolsShellProps {
   onSizeChange(size: number): void;
 }
 
-/** The window's height, or its width without the page's scrollbar, which the panel stands beside */
+const onWindowResize = (onChange: () => void): (() => void) => {
+  window.addEventListener("resize", onChange);
+  return () => window.removeEventListener("resize", onChange);
+};
+
+/** The window's height, or its width without the page's scrollbar, which the panel stands beside. 0 on a server. */
 const useWindowSize = (across: boolean): number =>
   useSyncExternalStore(
-    (onChange) => {
-      window.addEventListener("resize", onChange);
-      return () => window.removeEventListener("resize", onChange);
-    },
+    onWindowResize,
     () => (across ? document.documentElement.clientWidth || window.innerWidth : window.innerHeight),
+    () => 0,
   );
 
 const observe = (element: Element, onSize: () => void): (() => void) => {

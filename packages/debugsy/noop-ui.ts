@@ -4,6 +4,8 @@
  */
 import type * as real from "./ui";
 
+export type * from "./ui";
+
 const nothing = (): void => {};
 const stop = () => nothing;
 const nil = (): null => null;

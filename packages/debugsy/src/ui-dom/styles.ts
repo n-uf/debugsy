@@ -12,7 +12,7 @@
  *
  * It ships as strings, so it is written without white space: test `r19` holds all of it to 2,650 bytes gzip.
  */
-import { THEME_CSS } from "./themes";
+import { css, THEME_CSS } from "./themes";
 
 /**
  * The host element, in every shadow root. It is in the page's tree, where `!important` in `:host` wins over the page's
@@ -22,9 +22,9 @@ export const HOST_CSS: string =
   ":host{all:initial!important;position:fixed!important;inset:0!important;pointer-events:none!important;direction:ltr!important;z-index:2147483000!important}" +
   "@media(prefers-reduced-motion:reduce){*,::before,::after{animation:none!important;transition:none!important}}";
 
-/** What a shadow root has from the start, after `HOST_CSS`. One literal, which a bundler can drop whole. */
-export const UI_CSS: string =
-  THEME_CSS +
+/** What a shadow root has from the start, after `HOST_CSS` */
+export const UI_CSS: string = /* @__PURE__ */ css(
+  THEME_CSS,
   // Parts
   ".dbg-shell,.dbg-pill,[data-portal-root]{--mono:ui-monospace,Menlo,Consolas,monospace;color:var(--ui-fg);font:12px/1.45 system-ui,sans-serif}" +
   "*{box-sizing:border-box;margin:0;padding:0;border:0}" +
@@ -115,6 +115,28 @@ export const UI_CSS: string =
   ".dbg-group{padding:6px}" +
   ".dbg-option{display:flex;align-items:center;justify-content:space-between;gap:6px;min-height:26px;padding:0 6px;border-radius:2px;cursor:pointer}" +
   ".dbg-option[aria-selected=true]{background:var(--ui-hover);box-shadow:inset 2px 0 var(--ui-accent)}" +
-  // The headless pill
+  // The headless pill, in a host that has this sheet. In one of its own it has `PILL_CSS`
   ".dbg-pill{position:fixed;inset:auto 12px 12px auto;display:flex;align-items:center;gap:2px;padding:2px 6px;pointer-events:auto;border-radius:13px;background:var(--ui-bg);box-shadow:0 0 0 1px var(--ui-off),var(--ui-shadow);animation:dbg-pop .18s}" +
-  ".dbg-pill[data-leaving]{animation:dbg-pop-out .18s forwards}";
+  ".dbg-pill[data-leaving]{animation:dbg-pop-out .18s forwards}" +
+  // Its status is a word and no button
+  ".dbg-pill>span{cursor:default}",
+);
+
+/**
+ * All that a shadow root with nothing but the pill in it needs, its host's part too: the same look, always dark. The
+ * colours are `DARK`'s, written where they are used, so that it stays a fifth of the two sheets above.
+ */
+export const PILL_CSS: string =
+  // The host takes no room: what is in it goes by the window
+  ":host{all:initial!important;position:fixed!important;z-index:2147483000!important}" +
+  "@media(prefers-reduced-motion:reduce){*{transition:none!important}}" +
+  "[data-tone=led]{--tone:var(--dbg-accent,#28d2f5)}" +
+  "[data-tone=warn]{--tone:var(--dbg-warn,#fabe46)}" +
+  "[data-tone=caution]{--tone:var(--dbg-caution,#ff69be)}" +
+  ".dbg-word{display:flex;align-items:center;gap:5px;height:22px;margin:0;padding:0 6px;border:0;border-radius:2px;background:none;font:500 10.5px/1 ui-monospace,Menlo,Consolas,monospace;letter-spacing:.06em;text-transform:uppercase;color:var(--tone,var(--dbg-muted,#969daa));cursor:default}" +
+  "button:hover{background:#fff1}" +
+  ".dbg-lamp{width:7px;height:7px;border-radius:50%;background:var(--tone,#404347);box-shadow:0 0 6px var(--tone,#0000)}" +
+  ".dbg-pill{position:fixed;right:12px;bottom:12px;display:flex;gap:2px;padding:2px 6px;border-radius:13px;background:var(--dbg-bg,#181a1e);box-shadow:0 0 0 1px #404347,0 0 28px #0007;transition:.18s}" +
+  // Also where it starts from
+  ".dbg-pill[data-leaving]{opacity:0;translate:0 -6px}" +
+  "@starting-style{.dbg-pill{opacity:0;translate:0 -6px}}";

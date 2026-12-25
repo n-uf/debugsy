@@ -1,7 +1,12 @@
-/** `AGENT · PAIR · KILL`: the least a page shows while an agent may look and no panel is there to say so. */
-import { mountShadowHost, type ShadowHost } from "./host";
+/**
+ * `AGENT · PAIR · KILL`: the least a page shows while an agent may look and no panel is there to say so. It goes along
+ * with the agent's side of debugsy, so on its own it takes no more of the kit than it shows: 1,500 bytes gzip at most.
+ */
+import { putOnTop, undoHiding } from "./bare-host";
+import type { ShadowHost } from "./host";
+import { PILL_CSS } from "./styles";
 
-/** As long as the stylesheet's `dbg-pop-out` */
+/** As long as either stylesheet takes to let it go */
 const LEAVE_MS = 180;
 
 /** What the agent may do at most */
@@ -35,53 +40,49 @@ export interface AgentPill {
 
 const MAY: Readonly<Record<AgentPillMode, string>> = { read: "read", write: "read and write to", control: "read and steer" };
 
-export function mountHeadlessAgentPill(options: AgentPillOptions): AgentPill {
+function add(parent: Node, tag: string, attributes: Readonly<Record<string, string>> = {}): HTMLElement {
+  const made = document.createElement(tag);
+  for (const name in attributes) made.setAttribute(name, attributes[name]!);
+  return parent.appendChild(made);
+}
+
+/** A host with nothing but the pill to come in it, usable while one of the page's dialogs is open */
+function makeBareHost(): HTMLElement {
+  const host = document.createElement("devtools-agent-pill");
+  const shadowRoot = host.attachShadow({ mode: "open" });
+  try {
+    // Needs no permission from the page's CSP
+    const sheet = new CSSStyleSheet();
+    sheet.replaceSync(PILL_CSS);
+    shadowRoot.adoptedStyleSheets = [sheet];
+  } catch {
+    // an older browser
+    add(shadowRoot, "style").textContent = PILL_CSS;
+  }
+  // For as long as the element lives
+  undoHiding(host);
+  return host;
+}
+
+export function mountHeadlessAgentPill({ shadowHost, onKill, onPair, onReconnect, ...state }: AgentPillOptions): AgentPill {
   if (navigator.webdriver) return { element: null, update() {}, remove() {} };
-  const { onKill, onPair, onReconnect } = options;
-  let state: AgentPillState = options;
-  const own = options.shadowHost ? null : mountShadowHost({ tagName: "devtools-agent-pill", theme: "dark" });
-  const host = options.shadowHost ?? own!;
-
-  const element = document.createElement("div");
-  element.className = "dbg-pill";
-  element.setAttribute("role", "group");
-  element.setAttribute("aria-label", "Agent");
-  const word = (tag: "span" | "button", text: string, tone?: string): HTMLElement => {
-    const made = document.createElement(tag);
-    made.className = "dbg-word";
-    made.textContent = text;
-    if (tone) made.dataset.tone = tone;
-    if (made instanceof HTMLButtonElement) made.type = "button";
-    return element.appendChild(made);
-  };
-  const status = word("span", "");
-  status.setAttribute("role", "status");
-  const lamp = document.createElement("span");
-  lamp.className = "dbg-lamp";
-  const label = document.createElement("span");
-  status.append(lamp, label);
-  status.style.cursor = "default";
-  const pair = word("button", "", "led");
-  const reconnect = word("button", "Reconnect", "led");
+  const own = shadowHost ? null : makeBareHost();
+  const element = add((own ?? shadowHost!.element).shadowRoot!, "div", { class: "dbg-pill", role: "group", "aria-label": "Agent" });
+  const status = add(element, "span", { class: "dbg-word", role: "status" });
+  const lamp = add(status, "span", { class: "dbg-lamp" });
+  const label = status.appendChild(new Text());
+  // Which of the two it is stays the same for as long as the pill is there
+  const onLink = onPair ?? onReconnect;
+  const link = add(element, "button", { class: "dbg-word", "data-tone": "led" });
+  link.onclick = () => onLink?.();
   // Last, at the end that stays where it is whatever comes and goes before it
-  const kill = word("button", "Kill", "caution");
-  kill.title = "Cut the agent off in this tab";
-
-  const show = (): void => {
-    const { mode, connected = true, pairingCode } = state;
-    const pairs = !connected && !!onPair;
-    const code = connected || !pairingCode ? "" : ` ${pairingCode}`;
-    element.dataset.mode = mode;
-    element.toggleAttribute("data-connected", connected);
-    if (connected) lamp.dataset.tone = mode === "read" ? "led" : "warn";
-    else delete lamp.dataset.tone;
-    status.title = connected ? `A coding agent may ${MAY[mode]} this page` : "Waiting for a coding agent";
-    label.textContent = `Agent${pairs ? "" : code}`;
-    pair.textContent = `Pair${code}`;
-    pair.style.display = pairs ? "" : "none";
-    reconnect.style.display = !connected && !pairs && onReconnect ? "" : "none";
+  const kill = add(element, "button", { class: "dbg-word", "data-tone": "caution", title: "Cut the agent off" });
+  kill.textContent = "Kill";
+  kill.onclick = () => {
+    if (removed) return;
+    onKill();
+    remove();
   };
-  show();
 
   let removed = false;
   const remove = (): void => {
@@ -89,30 +90,24 @@ export function mountHeadlessAgentPill(options: AgentPillOptions): AgentPill {
     removed = true;
     element.inert = true;
     element.dataset.leaving = "";
-    const still = typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
-    const drop = (): void => {
-      element.remove();
-      own?.remove();
-    };
-    if (still || document.hidden) drop();
-    else setTimeout(drop, LEAVE_MS);
+    setTimeout(() => (own ?? element).remove(), LEAVE_MS);
   };
-  pair.addEventListener("click", () => onPair?.());
-  reconnect.addEventListener("click", () => onReconnect?.());
-  kill.addEventListener("click", () => {
+  const update = (next?: Partial<AgentPillState>): void => {
     if (removed) return;
-    onKill();
-    remove();
-  });
-  host.portalRoot.before(element);
-
-  return {
-    element,
-    update(next) {
-      if (removed) return;
-      state = { ...state, ...next };
-      show();
-    },
-    remove,
+    Object.assign(state, next);
+    const { mode, connected = true, pairingCode } = state;
+    const code = connected || !pairingCode ? "" : ` ${pairingCode}`;
+    if (connected) lamp.dataset.tone = mode === "read" ? "led" : "warn";
+    else delete lamp.dataset.tone;
+    status.title = connected ? `May ${MAY[mode]} this page` : "";
+    label.data = `Agent${onPair ? "" : code}`;
+    link.textContent = onPair ? `Pair${code}` : "Reconnect";
+    link.style.display = connected || !onLink ? "none" : "";
   };
+  update();
+  if (own) putOnTop(own);
+  // Under what floats there
+  else shadowHost!.portalRoot.before(element);
+
+  return { element, update, remove };
 }

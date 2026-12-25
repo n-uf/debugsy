@@ -26,8 +26,8 @@ const SAME_PX = 0.05;
 
 export type RowKey = string | number;
 
-const NO_HEIGHTS: ReadonlyMap<RowKey, number> = new Map();
-const NONE_OPEN: ReadonlySet<RowKey> = new Set();
+const NO_HEIGHTS: ReadonlyMap<RowKey, number> = /* @__PURE__ */ new Map();
+const NONE_OPEN: ReadonlySet<RowKey> = /* @__PURE__ */ new Set();
 
 interface RowLayout {
   readonly keys: readonly RowKey[];

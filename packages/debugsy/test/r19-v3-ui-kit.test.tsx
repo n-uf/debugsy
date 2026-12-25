@@ -5,11 +5,13 @@ import { gzipSync } from "node:zlib";
 import fc from "fast-check";
 import { act, type ReactElement, type ReactNode, StrictMode, useRef, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
+import { renderToString } from "react-dom/server";
 import ts from "typescript";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as noop from "../noop-ui";
 import * as ui from "../ui";
 import * as dom from "../ui-dom";
+import { PILL_CSS } from "../src/ui-dom/styles";
 import {
   type AgentPill,
   clampToViewport,
@@ -117,7 +119,7 @@ describe("what the kit imports", () => {
   it("ui-dom: nothing but its own files, so no React either", () => {
     const files = filesOf("ui-dom");
     expect(files.map((file) => relative(join(SRC, "ui-dom"), file)).sort()).toEqual([
-      "agent-pill.ts", "host.ts", "index.ts", "rect.ts", "shortcuts.ts", "styles.ts", "themes.ts",
+      "agent-pill.ts", "bare-host.ts", "host.ts", "index.ts", "rect.ts", "shortcuts.ts", "styles.ts", "themes.ts",
     ]);
     const all = files.flatMap((file) => importsOf(file).map((path) => ({ file, path })));
     expect(all.length).toBeGreaterThan(5);
@@ -418,12 +420,12 @@ describe("mountShadowHost", () => {
     expect(host.shadowRoot.adoptedStyleSheets).toHaveLength(2);
   });
 
-  it("falls back to `<style>` with the nonce where there are no constructed sheets", () => {
-    vi.stubGlobal("CSSStyleSheet", class {
-      constructor() {
-        throw new TypeError("Illegal constructor");
-      }
-    });
+  it.each([
+    ["there are no constructed sheets", class { constructor() { throw new TypeError("Illegal constructor"); } }],
+    ["they can't be filled", class {}],
+    ["filling one throws", class { replaceSync() { throw new Error("no"); } }],
+  ])("falls back to `<style>` with the nonce where %s", (_where, sheet) => {
+    vi.stubGlobal("CSSStyleSheet", sheet);
     const old = mountShadowHost({ cspNonce: "n0nce", theme: "dark" });
     old.addSheet("a", ".a{}");
     old.addSheet("b", ".b{}");
@@ -433,9 +435,19 @@ describe("mountShadowHost", () => {
     expect(styles().every((style) => style.nonce === "n0nce" || style.getAttribute("nonce") === "n0nce")).toBe(true);
     // Ahead of what they style
     expect(old.container.previousElementSibling).toBe(styles()[3]);
+    // None was adopted on the way
+    expect(old.shadowRoot.adoptedStyleSheets).toHaveLength(0);
     old.removeSheet("a");
     expect(styles()).toHaveLength(3);
     old.remove();
+  });
+
+  it("goes on the root element where a script in the head runs before there is a body", () => {
+    const body = vi.spyOn(document, "body", "get").mockReturnValue(null as unknown as HTMLElement);
+    const early = mountShadowHost({ tagName: "early-host" });
+    expect(early.element.parentNode).toBe(document.documentElement);
+    body.mockRestore();
+    early.remove();
   });
 
   it("takes off what a dialog library puts on it, unless it is told not to", async () => {
@@ -788,6 +800,32 @@ describe("mountHeadlessAgentPill", () => {
     expect(host.element.isConnected).toBe(true);
   });
 
+  it("has a sheet of its own there, with every colour the dark theme's", () => {
+    pill = mountHeadlessAgentPill({ mode: "read", onKill: vi.fn() });
+    const root = pillHost()!.shadowRoot!;
+    expect(root.adoptedStyleSheets).toHaveLength(1);
+    expect(root.querySelector("style")).toBeNull();
+    const colours = [...PILL_CSS.matchAll(/var\((--dbg-[\w-]+),(#\w+)\)/g)].map(([whole]) => whole);
+    expect(new Set(colours).size).toBeGreaterThanOrEqual(5);
+    const dark = UI_CSS.slice(UI_CSS.indexOf(":host([data-theme=dark])"), UI_CSS.indexOf(":host([data-theme=surface])"));
+    for (const colour of colours) expect(dark).toContain(colour);
+    expect(PILL_CSS).toContain("prefers-reduced-motion:reduce");
+    pill.remove();
+    vi.advanceTimersByTime(200);
+
+    vi.stubGlobal("CSSStyleSheet", class {});
+    pill = mountHeadlessAgentPill({ mode: "read", onKill: vi.fn() });
+    expect(pillHost()!.shadowRoot!.querySelector("style")!.textContent).toBe(PILL_CSS);
+  });
+
+  it("can be used while a dialog library hides everything beside its dialog", async () => {
+    pill = mountHeadlessAgentPill({ mode: "read", onKill: vi.fn() });
+    pillHost()!.setAttribute("inert", "");
+    pillHost()!.setAttribute("aria-hidden", "true");
+    await vi.advanceTimersByTimeAsync(0);
+    expect(pillHost()!.hasAttribute("inert") || pillHost()!.hasAttribute("aria-hidden")).toBe(false);
+  });
+
   it("shows nothing to a browser under automation", () => {
     vi.spyOn(navigator, "webdriver", "get").mockReturnValue(true);
     pill = mountHeadlessAgentPill({ mode: "read", onKill: vi.fn() });
@@ -848,6 +886,14 @@ describe("DevtoolsShell", () => {
     expect(room()).toEqual(["", ""]);
     pass(180);
     expect(shell()).toBeNull();
+  });
+
+  it("renders on a server, which has no window to measure", () => {
+    const html = renderToString(
+      <DevtoolsShell host={host} label="tools" mode="full" size={300} tray="ready" onModeChange={onModeChange} onSizeChange={onSizeChange} />,
+    );
+    expect(html).toContain("--size:0px");
+    expect(html).toContain("ready");
   });
 
   it("goes to another edge with what is in it as it was", () => {
