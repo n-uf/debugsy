@@ -54,12 +54,52 @@ imports nothing of the library and speaks to a page by the protocol alone.
 | `src/panel` | L3 | L0–L2 but collectors | the panel: a small shell and lazy plugins |
 
 The panel never imports `/agent` or `/collectors`, and reads the agent's state from
-the bridge and the store. `eslint.config.js` holds L0, L1 and the panel to this, and
-`scripts/check-dist.mjs` follows the same imports once more, dynamic ones and types
-too, and checks which entries each built entry loads. `src/react`, `src/collectors`
-and `src/agent` have no import rule of their own: keep them by hand.
+the bridge and the store. `eslint.config.js` enforces the full L0–L4 import graph
+across every source folder and top-level entry (`src/kernel`, `src/ui-dom`,
+`src/core-ext`, `src/inspect`, `src/bridge`, `src/ui-react`, `src/react`,
+`src/collectors`, `node.ts`, `src/agent`, `src/panel`, `src/bundler`, `vite.ts`,
+`next.ts`, `webpack.ts`, `noop*.ts`), and `scripts/check-dist.mjs` re-verifies all
+L0–L4 source imports (dynamic imports and type imports included), guards retired
+folders (`GONE = ["src/core", "src/panel-ux"]`), and checks which entries each built
+entry loads.
+
+**L5 (`@n-uf/debugsy-mcp`) boundary.** `packages/debugsy-mcp/scripts/check-dist.mjs`
+enforces that L5 imports only `./*`, `node:*`, and `ws` (zero imports of
+`@n-uf/debugsy`), and that `./playwright` and `./next-route` never pull `ws` or the
+broker server into their closure.
 
 `panel-server.ts` is what `/panel` is under the `react-server` condition.
+
+## Canonical terms
+
+| Area | Term | Meaning / rule |
+| --- | --- | --- |
+| Layers | `L0`–`L5` | Strictly downward DAG: `L0` (`kernel`, `ui-dom`) <- `L1` (`core-ext`, `inspect`, `bridge`, `ui-react`) <- `L2` (`react`, `collectors`, `node`) <- `L3` (`agent`, `panel`) <- `L4` (`bundler`, `noop*`) <- `L5` (`@n-uf/debugsy-mcp`, wire-protocol only) |
+| Panel & UI | `mode` | `none` \| `tray` \| `full` |
+| Panel & UI | `edge` | `bottom` \| `right` \| `left` \| `top` via `defaultEdge`; legacy `defaultLayout` / `Top` / `Side` are retired |
+| Panel & UI | `tray` / `rail` | Compact live bar along `bottom`/`top` (`tray`) or vertical `rail` along `right`/`left` |
+| Panel & UI | `shell` + `DebugsyPanelPlugin` | Eager shell + lazy plugin chunks fetched on first open |
+| Panel & UI | `<debugsy-host>` | Manual top-layer popover with an open Shadow DOM root |
+| Panel & UI | `agent pill` | Headless `L0/ui-dom` status/KILL indicator shown when no panel owns the host mark |
+| Panel & UI | 8-seed `color-mix()` tokens | Theme tokens derived from 8 CSS seed colors (`--dbg-*` overridable from the host page) |
+| Data & Security | `Layer A` | Secret redaction in every environment; `ext:*` top-level fields scrubbed |
+| Data & Security | `Layer B` | Fail-closed value hiding outside `NODE_ENV` `"development"` / `"test"` |
+| Data & Security | `KILL` | Sets `sessionStorage["debugsy:agent-killed"]` latch before teardown; lifted only by `reconnect()` |
+| Data & Security | Global symbols | `Symbol.for("@n-uf/debugsy.store.v2")` (store), `Symbol.for("n-uf.page-agent.v1")` (bridge) |
+| Data & Security | Wire & grants | `DebugsyRPC v2`, bridge `protocol: 3`, capability grants `read` \| `write` \| `control` |
+| Packaging & License | License | **source-available** (`PolyForm Perimeter 1.0.1`), never "open source" |
+| Packaging & License | Release & shape | CalVer `YY.M.R`, `0` runtime deps (`@n-uf/debugsy`) / `ws`-only (`@n-uf/debugsy-mcp`), `"sideEffects": false`, `G2` decimal-byte gzip ceilings |
+
+## Why these boundaries exist (load-bearing invariants)
+
+1. **Zero runtime deps + lazy store init.** Keeping `L0/kernel` dependency-free and allocating the store on first call lets the package stay `"sideEffects": false` and tree-shake cleanly.
+2. **React-free `L0/ui-dom`.** Keeping `<debugsy-host>`, stylesheets, and the headless `agent pill` (with `containEvents` isolation) out of React holds `mountHeadlessAgentPill` under the `1,650 B` gzip G2 ceiling.
+3. **Pure `L1/inspect` + prod-collapsed `/react` stubs.** Keeping diff, query, budget, and health logic free of React and DOM allows Node and browser reuse while `react/inspect-in-dev.ts` collapses dev-only React helpers in production.
+4. **`L3/panel` isolation + `--splitting` chunks for `CLS = 0`.** Blocking `/panel` from importing `/agent` or `/collectors` and splitting the shell, tray, and lazy `DebugsyPanelPlugin` chunks keeps first-paint geometry stable and within the shell/tray/lazy G2 budgets.
+5. **Dual-copy canonicality + SSR isolation.** Sharing state via `Symbol.for("@n-uf/debugsy.store.v2")` (with `v2 <-> v3` compat flush) unifies multiple copies on a page, while `node.ts` gives each `AsyncLocalStorage` request scope its own store with shallow-snapshot-copied startup redactors.
+6. **Fail-closed `Layer B` + `Layer A` egress defense.** Unset or unknown `NODE_ENV` always hides values, every `ext:*` event's top-level fields are scrubbed, and `bridge/egress.ts` redacts third-party namespace answers whole before they cross to an agent.
+7. **`KILL` latches before teardown.** Writing `sessionStorage["debugsy:agent-killed"]` first guarantees that a crash, reload, or repeated `enableAgent()` cannot re-open agent access until `reconnect()` is called explicitly.
+8. **Bounded ReDoS validation across L1 and L5.** `src/inspect/query.ts` enforces 256-char / 256-combination regex bounds (tested in `test/r20`), while `src/bridge/schema.ts` and `packages/debugsy-mcp/src/manifest.ts` share the identical 200-char / 1,024-way / no-lookaround validator (kept in lockstep by `test/r21`).
 
 ## The store
 
