@@ -1,12 +1,13 @@
 /**
  * DebugsyRPC v2: the nine questions an agent may ask, in one closed list, for both ways in (the page's own kernel
- * and the broker on this machine).
+ * and the broker on this machine). Both come through the bridge, which has checked who may and what is asked.
  *
  * - An answer is one line of JSON of at most `maxBytes` UTF-8 bytes (default 32 KB, never over 48 KB).
  * - Everything in it was redacted on its way into the log, or is here. Nothing runs code that came from outside,
  *   writes to the app, or reads its cookies or storage.
  * - A cursor is the `seq` of the last event seen: every `nextSeq` goes back in as `sinceSeq`, and counts from there.
  */
+import { ERRORS, type Refusal, refuse } from "../bridge/errors";
 import { createApi } from "../core/api";
 import { matches } from "../core/glob";
 import { cleanText, hidesValues } from "../core/snapshot";
@@ -27,35 +28,20 @@ import {
   storeChangesIn,
 } from "./analysis";
 import { outline, reactInspector } from "./fibers";
-import { byteLength, cut, DEFAULT_BYTES, MAX_BYTES, plain, shrink, squeeze } from "./json";
+import { byteLength, cut, plain, shrink, squeeze } from "./json";
 import { MAX_WATCHES, type Overrides } from "./overrides";
-
-export const ERRORS = {
-  invalidParams: -32602,
-  unknownMethod: -32601,
-  internal: -32603,
-  /** The agent has `read` only */
-  forbidden: -32001,
-  /** A human has cut the agent off */
-  killed: -32003,
-} as const;
 
 const OVERVIEW_BYTES = 2047;
 const MAX_WAIT_MS = 30_000;
-
-interface Refusal {
-  readonly refused: { readonly code: number; readonly message: string };
-}
-const refuse = (code: number, message: string): Refusal => ({ refused: { code, message } });
 
 type Params = Readonly<Record<string, unknown>>;
 
 export interface RpcContext {
   readonly s: DebugsyStore;
   readonly slice: AgentStateSlice;
-  readonly permission: "read" | "control";
+  readonly permission: "off" | "read" | "control";
   readonly overrides: Overrides;
-  /** Aborted when the agent is cut off or the app turns it off */
+  /** Aborted when the agent is cut off, the app turns it off or this call's time is up */
   readonly ended: AbortSignal;
 }
 
@@ -100,11 +86,6 @@ function oneOf<T extends string>(params: Params, key: string, allowed: readonly 
   if (value !== undefined && !allowed.includes(value as T)) throw bad(key, `one of ${allowed.join(", ")}`);
   return value as T | undefined;
 }
-
-const capOf = (params: Params): number => {
-  const { maxBytes } = params;
-  return typeof maxBytes === "number" ? Math.min(MAX_BYTES, Math.max(0, Math.floor(maxBytes))) : DEFAULT_BYTES;
-};
 
 // =============================================================================
 // Cursors and pages
@@ -380,8 +361,15 @@ function inspect(context: RpcContext, params: Params, cap: number): string {
   return squeeze({ ...head, found: true, name, key, parents, ...(cut(values, Infinity, Infinity, depth + 2) as object), renders }, cap);
 }
 
+/** Turning the point on isn't enough: something has to look at a component. A caller with `read` can do neither. */
 const RENDERS_OFF_HINT =
-  'Point "perf:renders" is off; enable it via debugsy_control({ enable: ["perf:renders"] }) or dsy.enable("perf:renders") to record render events.';
+  "Point perf:renders is off. With control: debugsy_control({ watchComponents: ['Name'], enable: ['perf:renders'] }). With read only, a developer adds useWhyRendered to the component and calls dsy.enable('perf:renders').";
+/** With less than this the hint would push out the fields of the answer itself. With this much both fit. */
+const HINT_BYTES = 512;
+
+/** Why there is nothing to see, where the reason is a point that is off */
+const rendersHint = (s: DebugsyStore, found: number, cap: number): { hint?: string } =>
+  found === 0 && cap >= HINT_BYTES && !isEnabled(s, "perf:renders") ? { hint: RENDERS_OFF_HINT } : {};
 
 const react: Tool = (context, params, cap) => {
   const { s } = context;
@@ -407,13 +395,24 @@ const react: Tool = (context, params, cap) => {
   const events = eventsBetween(s, cursor.since).filter((event) => component === undefined || componentOf(event) === component);
   if (mode === "renders") {
     const rows = rowsOf(events.filter(({ kind }) => kind === "render"), false);
-    const hintField = rows.length === 0 && !isEnabled(s, "perf:renders") ? { hint: RENDERS_OFF_HINT } : {};
-    return page(s, rows, { cursor, limit: numberIn(params, "limit", 100, 1, 1000), cap, head: { mode, ...hintField } });
+    return page(s, rows, {
+      cursor,
+      limit: numberIn(params, "limit", 100, 1, 1000),
+      cap,
+      head: { mode, ...rendersHint(s, rows.length, cap) },
+    });
   }
   const items = rendersIn(s, events, !cursor.given).filter((stats) => component === undefined || stats.component === component);
-  const hintField = items.length === 0 && !isEnabled(s, "perf:renders") ? { hint: RENDERS_OFF_HINT } : {};
   return squeeze(
-    { mode, ...ids(s), reactInspector: reactInspector(), ...hintField, items: items.slice(0, 20), nextSeq: headOf(s), truncated: items.length > 20 },
+    {
+      mode,
+      ...ids(s),
+      reactInspector: reactInspector(),
+      ...rendersHint(s, items.length, cap),
+      items: items.slice(0, 20),
+      nextSeq: headOf(s),
+      truncated: items.length > 20,
+    },
     cap,
   );
 };
@@ -513,6 +512,8 @@ const wait: Tool = ({ s, ended }, params, cap) => {
       else seen = headOf(s);
     };
     const onEnd = (): void => {
+      // The bridge's own limit is as long as the longest wait: whichever clock is first, it is the same end
+      if ((ended.reason as Error | undefined)?.name === "TimeoutError") return answer();
       stop();
       reject(refuse(ERRORS.killed, "The agent was cut off"));
     };
@@ -582,35 +583,14 @@ const TOOLS: Readonly<Record<string, Tool>> = {
   debugsy_control: control,
 };
 
-export const TOOL_NAMES = (): string[] => Object.keys(TOOLS);
-
-/** Answers one call. Never rejects: what goes wrong is `{"error":{"code","message"}}`. */
-export async function answer(context: RpcContext, method: unknown, input?: unknown): Promise<string> {
-  let cap = DEFAULT_BYTES;
+/** Answers one call in at most `cap` bytes. Never rejects: what goes wrong is `{"error":{"code","message"}}`. */
+export async function answer(context: RpcContext, method: string, params: Params, cap: number): Promise<string> {
   try {
-    if (context.ended.aborted) throw refuse(ERRORS.killed, "The agent was cut off");
-    const tool = typeof method === "string" && Object.hasOwn(TOOLS, method) ? TOOLS[method] : undefined;
-    if (!tool) throw refuse(ERRORS.unknownMethod, `Unknown method. There are: ${TOOL_NAMES().join(", ")}`);
-    const params = paramsOf(input);
-    cap = capOf(params);
-    return await tool(context, params, cap);
+    // Without awaiting here a refusal would get past this `catch`
+    return await TOOLS[method]!(context, params, cap);
   } catch (error) {
     // Whatever else was thrown may quote the app's values
     const { refused = { code: ERRORS.internal, message: "debugsy failed to answer" } } = (error ?? {}) as Partial<Refusal>;
     return squeeze({ error: refused }, cap);
   }
-}
-
-/** A plain copy, so that nothing the caller holds is read twice or runs code later */
-function paramsOf(input: unknown): Params {
-  let params: unknown;
-  try {
-    params = JSON.parse(JSON.stringify(input ?? {}));
-  } catch {
-    // a cycle or a BigInt
-  }
-  if (typeof params !== "object" || params === null || Array.isArray(params)) {
-    throw refuse(ERRORS.invalidParams, "The parameters must be a JSON object");
-  }
-  return params as Params;
 }

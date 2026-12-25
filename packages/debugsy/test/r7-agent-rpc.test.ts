@@ -29,7 +29,8 @@ const globals = globalThis as unknown as Record<string | symbol, unknown>;
 const store = (): DebugsyStore => globals[STORE_KEY] as DebugsyStore;
 const slice = (): AgentStateSlice => store().agent!;
 const bytes = (text: string): number => new TextEncoder().encode(text).length;
-const badge = (): HTMLElement | null => document.querySelector("[data-debugsy-agent-badge]");
+/** The bridge's pill, one for all libraries on the page */
+const badge = (): HTMLElement | null => document.querySelector("devtools-agent-pill");
 const happyDom = (window as unknown as { happyDOM: { setURL(url: string): void } }).happyDOM;
 const HOME = "http://localhost:3000/";
 
@@ -205,12 +206,26 @@ describe("R7: the badge", () => {
     await vi.waitFor(() => expect(badge()).toBeNull());
     panel.remove();
     await vi.waitFor(() => expect(badge()).not.toBeNull());
-    const button = badge()!.shadowRoot!.querySelector("button")!;
-    expect(button.textContent).toBe("AGENT · KILL");
-    button.click();
+    const buttons = [...badge()!.shadowRoot!.querySelectorAll("button")].filter(({ style }) => style.display !== "none");
+    expect(buttons.map(({ textContent }) => textContent)).toEqual(["Kill"]);
+    expect(badge()!.shadowRoot!.querySelector<HTMLElement>("[role=status]")!.title).toContain("read and steer");
+    buttons[0]!.click();
     expect(getAgentKernel()).toBeNull();
     expect(slice().killed).toBe(true);
     await vi.waitFor(() => expect(badge()).toBeNull());
+  });
+
+  it("never comes up beside a panel that is there already, not even as the app turns the agent off", async () => {
+    document.body.append(document.createElement("debugsy-host"));
+    const added = vi.fn();
+    const observer = new MutationObserver((records) => records.flatMap(({ addedNodes }) => [...addedNodes]).forEach(added));
+    observer.observe(document.body, { childList: true });
+    const stop = enableAgent();
+    stop();
+    enableAgent();
+    await new Promise((done) => setTimeout(done, 20));
+    observer.disconnect();
+    expect(added).not.toHaveBeenCalled();
   });
 
   it("isn't there for automation, or when the app says no", () => {
@@ -381,12 +396,13 @@ describe("R7: no secret gets out", () => {
   });
 
   it("has no code that could", () => {
-    const folder = join(import.meta.dirname, "../src/agent");
-    for (const file of readdirSync(folder)) {
-      const code = readFileSync(join(folder, file), "utf8").replace(/\/\*[^]*?\*\/|\/\/.*/g, "");
-      expect(code, file).not.toMatch(/\beval\s*\(|new Function|document\.cookie|localStorage|process\.env|innerHTML|insertAdjacentHTML/);
-      // The two keys that are debugsy's own: the kill latch and the pairing code
-      for (const [, argument] of code.matchAll(/sessionStorage\.\w+\((\w+)/g)) expect(["KILLED_KEY", "CODE_KEY"]).toContain(argument);
+    for (const folder of [join(import.meta.dirname, "../src/agent"), join(import.meta.dirname, "../src/bridge")]) {
+      for (const file of readdirSync(folder)) {
+        const code = readFileSync(join(folder, file), "utf8").replace(/\/\*[^]*?\*\/|\/\/.*/g, "");
+        expect(code, file).not.toMatch(/\beval\s*\(|new Function|document\.cookie|localStorage|process\.env|innerHTML|insertAdjacentHTML/);
+        // The keys that are debugsy's own: the kill latch, the pairing code and the tab's id
+        for (const [, argument] of code.matchAll(/sessionStorage\.\w+\((\w+)/g)) expect(["KILLED_KEY", "CODE_KEY", "TAB_KEY"]).toContain(argument);
+      }
     }
   });
 
@@ -731,7 +747,9 @@ describe("R7: React", () => {
     for (const params of [undefined, { mode: "hotspots" }, { mode: "renders" }]) {
       const answer = await ask<Page>("react", params);
       expect(answer.items).toEqual([]);
-      expect(answer.hint).toEqual(expect.stringContaining("perf:renders"));
+      for (const word of ["perf:renders", "debugsy_control({ watchComponents:", "useWhyRendered", "With read only"]) {
+        expect(answer.hint).toEqual(expect.stringContaining(word));
+      }
     }
 
     dsy.enable("perf:renders");
@@ -748,6 +766,19 @@ describe("R7: React", () => {
       const answer = await ask<Page>("react", params);
       expect(answer.items.length).toBeGreaterThan(0);
       expect(answer).not.toHaveProperty("hint");
+    }
+  });
+
+  it("leaves the hint out where it would push out the answer's own fields", async () => {
+    open();
+    for (const mode of ["hotspots", "renders"]) {
+      for (let maxBytes = 256; maxBytes <= 560; maxBytes++) {
+        const text = await getAgentKernel()!.call("debugsy_react", { mode, maxBytes });
+        expect(bytes(text)).toBeLessThanOrEqual(maxBytes);
+        const answer = JSON.parse(text) as Page;
+        expect(answer, `${mode} ${maxBytes}`).toMatchObject({ mode, items: [], nextSeq: 0, truncated: false, bootEpoch: store().bootEpoch });
+        expect("hint" in answer, `${mode} ${maxBytes}`).toBe(maxBytes >= 512);
+      }
     }
   });
 });
