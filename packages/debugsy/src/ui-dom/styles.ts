@@ -117,7 +117,7 @@ export const UI_CSS: string = /* @__PURE__ */ css(
   ".dbg-option[aria-selected=true]{background:var(--ui-hover);box-shadow:inset 2px 0 var(--ui-accent)}" +
   // The headless pill, in a host that has this sheet. In one of its own it has `PILL_CSS`
   ".dbg-pill{position:fixed;inset:auto 12px 12px auto;display:flex;align-items:center;gap:2px;padding:2px 6px;pointer-events:auto;border-radius:13px;background:var(--ui-bg);box-shadow:0 0 0 1px var(--ui-off),var(--ui-shadow);animation:dbg-pop .18s}" +
-  ".dbg-pill[data-leaving]{animation:dbg-pop-out .18s forwards}" +
+  ".dbg-pill[data-leaving]{opacity:0;animation:dbg-pop-out .18s forwards}" +
   // Its status is a word and no button
   ".dbg-pill>span{cursor:default}",
 );

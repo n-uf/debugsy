@@ -2,7 +2,7 @@
  * One element on the page and an open shadow root in it, for a devtools UI: its styles, its place above dialogs, and
  * the room it takes from the page.
  */
-import { putOnTop, undoHiding } from "./bare-host";
+import { containEvents, putOnTop, undoHiding } from "./bare-host";
 import { axisOf, type Side } from "./rect";
 import { createShortcutController, type ShortcutController } from "./shortcuts";
 import { HOST_CSS, UI_CSS } from "./styles";
@@ -99,8 +99,6 @@ function createSheets(shadowRoot: ShadowRoot, before: Element, nonce: string | u
   };
 }
 
-const CONTAINED = ["focusin", "focusout", "pointerdown", "mousedown", "touchstart", "keydown", "keyup", "keypress"];
-
 /** On the page on return, in front of everything. In a browser only. */
 export function mountShadowHost(options: ShadowHostOptions = {}): ShadowHost {
   const { tagName = "devtools-host", cspNonce, heightVar = "--debugsy-panel-h", widthVar = "--debugsy-panel-w" } = options;
@@ -123,11 +121,7 @@ export function mountShadowHost(options: ShadowHostOptions = {}): ShadowHost {
   };
   setStayInteractive(options.stayInteractiveOverModals ?? true);
 
-  /** What is typed here must not fire the page's keys, nor a press here close its dialog */
-  const contain = (event: Event): void => {
-    if (event instanceof KeyboardEvent ? !(event.ctrlKey || event.metaKey) : shield) event.stopPropagation();
-  };
-  for (const type of CONTAINED) element.addEventListener(type, contain);
+  containEvents(element, () => !!shield);
 
   const shortcuts = createShortcutController(shadowRoot);
   const page = document.documentElement.style;

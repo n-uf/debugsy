@@ -1,8 +1,8 @@
 /**
  * `AGENT · PAIR · KILL`: the least a page shows while an agent may look and no panel is there to say so. It goes along
- * with the agent's side of debugsy, so on its own it takes no more of the kit than it shows: 1,500 bytes gzip at most.
+ * with the agent's side of debugsy, so on its own it takes no more of the kit than it shows: 1,650 bytes gzip at most.
  */
-import { putOnTop, undoHiding } from "./bare-host";
+import { containEvents, putOnTop, undoHiding } from "./bare-host";
 import type { ShadowHost } from "./host";
 import { PILL_CSS } from "./styles";
 
@@ -61,6 +61,7 @@ function makeBareHost(): HTMLElement {
   }
   // For as long as the element lives
   undoHiding(host);
+  containEvents(host, () => true, ["click"]);
   return host;
 }
 

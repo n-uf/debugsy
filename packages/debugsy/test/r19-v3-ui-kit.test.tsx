@@ -826,6 +826,24 @@ describe("mountHeadlessAgentPill", () => {
     expect(pillHost()!.hasAttribute("inert") || pillHost()!.hasAttribute("aria-hidden")).toBe(false);
   });
 
+  it("keeps Kill pointerdown, click, and plain keydown events from bubbling to the page", () => {
+    const onKill = vi.fn();
+    const seen: string[] = [];
+    const record = (event: Event): void => void seen.push(event.type);
+    for (const type of ["pointerdown", "click", "keydown"]) document.body.addEventListener(type, record);
+    try {
+      pill = mountHeadlessAgentPill({ mode: "read", onKill });
+      const kill = [...pillHost()!.shadowRoot!.querySelectorAll("button")].find((button) => button.textContent === "Kill")!;
+      pressOn(kill);
+      key(kill, { key: "Enter", code: "Enter" });
+      click(kill);
+      expect(onKill).toHaveBeenCalledOnce();
+      expect(seen).toEqual([]);
+    } finally {
+      for (const type of ["pointerdown", "click", "keydown"]) document.body.removeEventListener(type, record);
+    }
+  });
+
   it("shows nothing to a browser under automation", () => {
     vi.spyOn(navigator, "webdriver", "get").mockReturnValue(true);
     pill = mountHeadlessAgentPill({ mode: "read", onKill: vi.fn() });

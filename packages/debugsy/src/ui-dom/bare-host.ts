@@ -26,3 +26,13 @@ export function undoHiding(element: HTMLElement): MutationObserver {
   observer.observe(element, { attributes: true, attributeFilter: HIDERS });
   return observer;
 }
+
+const CONTAINED = ["focusin", "focusout", "pointerdown", "mousedown", "touchstart", "keydown", "keyup", "keypress"];
+
+/** Keeps clicks, focus and plain keys inside the host so they don't dismiss a modal or trigger the page */
+export function containEvents(element: HTMLElement, active: () => boolean, extra: readonly string[] = []): void {
+  const contain = (event: Event): void => {
+    if (event instanceof KeyboardEvent ? !(event.ctrlKey || event.metaKey) : active()) event.stopPropagation();
+  };
+  for (const type of [...CONTAINED, ...extra]) element.addEventListener(type, contain);
+}

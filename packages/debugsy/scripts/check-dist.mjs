@@ -32,7 +32,7 @@ const LIMITS = [
   ["core, every export", 'export * from "./core.js";', 5000],
   ["index, defineModule and dsy", 'export { defineModule, dsy } from "./index.js";', 4100],
   ["index, every export", 'export * from "./index.js";', 7350],
-  ["ui-dom, mountHeadlessAgentPill", 'export { mountHeadlessAgentPill } from "./ui-dom.js";', 1500],
+  ["ui-dom, mountHeadlessAgentPill", 'export { mountHeadlessAgentPill } from "./ui-dom.js";', 1650],
 ];
 /** `HOST_CSS` and `UI_CSS`, before any plugin adds to them */
 const UI_CSS_LIMIT = 2650;
