@@ -140,6 +140,8 @@ For apps on v1, up to 26.12.1. Versions before 26.12.1 are deprecated on npm.
 | ⌘D (Ctrl+D) | Alt+Shift+D |
 | `captureHealthSnapshot()` | `dsy.getSnapshot()` |
 | The `UnifiedSurfaceDebug` type | `DebugsyGlobal` |
+| The `dependencies` point | `perf:renders` |
+| The `react` point | `system:react` |
 | `superjson` and `react18-json-view` | dropped: no dependencies |
 | A crash of the app took the panel with it | once mounted, the panel has its own root in `<debugsy-host>` and stays (add `createReactErrorHandlers()` to record the crash error) |
 

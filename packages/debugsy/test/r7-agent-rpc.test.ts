@@ -4,6 +4,7 @@ import fc from "fast-check";
 import { act, createElement as h, type ReactNode, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { TOOLS as MCP_TOOLS } from "../../debugsy-mcp/src/protocol";
 import { type AgentKernel, type AgentOptions, disableAgent, enableAgent, getAgentKernel } from "../agent";
 import { configureDebugsy, defineModule, dsy } from "../index";
 import { captureBoundaryError, discoverReactRoots } from "../react";
@@ -723,6 +724,32 @@ describe("R7: React", () => {
     }
     expect((await ask<{ slowCommits: { ms: number }[] }>("overview")).slowCommits.map(({ ms }) => ms)).toEqual([40, 17]);
   });
+
+  it("hints about perf:renders when hotspots or renders is empty and perf:renders is off", async () => {
+    open();
+    expect(dsy.isEnabled("perf:renders")).toBe(false);
+    for (const params of [undefined, { mode: "hotspots" }, { mode: "renders" }]) {
+      const answer = await ask<Page>("react", params);
+      expect(answer.items).toEqual([]);
+      expect(answer.hint).toEqual(expect.stringContaining("perf:renders"));
+    }
+
+    dsy.enable("perf:renders");
+    for (const params of [{ mode: "hotspots" }, { mode: "renders" }]) {
+      const answer = await ask<Page>("react", params);
+      expect(answer.items).toEqual([]);
+      expect(answer).not.toHaveProperty("hint");
+    }
+
+    const { emit } = await import("../src/core/store");
+    emit(store(), { kind: "render", point: "perf:renders", level: "debug", message: "Card rendered", component: "Card", phase: "update" });
+    dsy.disable("perf:renders");
+    for (const params of [{ mode: "hotspots" }, { mode: "renders" }]) {
+      const answer = await ask<Page>("react", params);
+      expect(answer.items.length).toBeGreaterThan(0);
+      expect(answer).not.toHaveProperty("hint");
+    }
+  });
 });
 
 /** The hook as React would call it, with a tree in the shape React has */
@@ -918,7 +945,18 @@ describe("R7: control", () => {
 });
 
 describe("R7: Chrome DevTools MCP", () => {
-  const discover = (): { tools: { name: string; execute(args?: unknown): Promise<Answer> }[] }[] => {
+  interface DiscoveredTool {
+    name: string;
+    description: string;
+    inputSchema: {
+      type: string;
+      properties: Record<string, object>;
+      required?: string[];
+      additionalProperties?: boolean;
+    };
+    execute(args?: unknown): Promise<Answer>;
+  }
+  const discover = (): { tools: DiscoveredTool[] }[] => {
     const groups: ReturnType<typeof discover> = [];
     const respondWith = (group: (typeof groups)[number]): void => void groups.push(group);
     window.dispatchEvent(Object.assign(new Event("devtoolstooldiscovery"), { respondWith }));
@@ -936,6 +974,37 @@ describe("R7: Chrome DevTools MCP", () => {
     slice().kill!();
     expect(discover()).toEqual([]);
     expect(await group!.tools[0]!.execute()).toMatchObject({ error: { code: -32003 } });
+  });
+
+  it("publishes real descriptions and inputSchemas matching debugsy-mcp protocol for all 9 page tools", () => {
+    open({ enableDevToolsMcpAdapter: true });
+    const [group] = discover();
+    const mcpPageTools = MCP_TOOLS.filter(({ name }) => name !== "debugsy_tabs");
+    expect(group!.tools).toHaveLength(9);
+    expect(group!.tools.map(({ name }) => name)).toEqual(mcpPageTools.map(({ name }) => name));
+
+    for (const [i, tool] of group!.tools.entries()) {
+      const mcpTool = mcpPageTools[i]!;
+      expect(tool.description.length, tool.name).toBeGreaterThan(20);
+      expect(tool.description, tool.name).toBe(mcpTool.description);
+      expect(tool.inputSchema, tool.name).toMatchObject({ type: "object", additionalProperties: false });
+
+      const expectedKeys = Object.keys(mcpTool.inputSchema.properties)
+        .filter((key) => key !== "tabId")
+        .sort();
+      expect(Object.keys(tool.inputSchema.properties).sort(), tool.name).toEqual(expectedKeys);
+      expect(tool.inputSchema.required, tool.name).toEqual(mcpTool.inputSchema.required);
+
+      for (const key of expectedKeys) {
+        const actualProp = JSON.parse(JSON.stringify(tool.inputSchema.properties[key])) as unknown;
+        const expectedProp = JSON.parse(JSON.stringify(mcpTool.inputSchema.properties[key])) as unknown;
+        expect(actualProp, `${tool.name}.${key}`).toEqual(expectedProp);
+      }
+    }
+
+    const byName = new Map(group!.tools.map((tool) => [tool.name, tool]));
+    expect(byName.get("debugsy_mark")!.inputSchema.required).toEqual(["label"]);
+    expect(byName.get("debugsy_diff")!.inputSchema.required).toEqual(["since"]);
   });
 });
 

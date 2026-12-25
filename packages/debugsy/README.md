@@ -629,6 +629,7 @@ a rewrite, and no v1 log, setting or point name carries over.
 | `registerModule` and bare point names, `"session"` | `defineModule`, and `module:point`, `"auth:session"` |
 | `dsy.warn("session", …)`, `getDebugsy()` | `auth.session.warn(…)`, or `dsy.log("auth:session", "warn", …)` |
 | The `dependencies` point | `perf:renders` |
+| The `react` point | `system:react` |
 | `window.debugsy`, always there in development | Only after you call `exposeConsole()` |
 | `exposeToAgents(true)`, with three tools | `enableAgent()` from `/agent`, with nine |
 | `captureReactWarnings`, `highlightRenders` from the root | From `/react`. The panel captures warnings by default |

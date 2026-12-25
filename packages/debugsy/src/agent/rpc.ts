@@ -380,6 +380,9 @@ function inspect(context: RpcContext, params: Params, cap: number): string {
   return squeeze({ ...head, found: true, name, key, parents, ...(cut(values, Infinity, Infinity, depth + 2) as object), renders }, cap);
 }
 
+const RENDERS_OFF_HINT =
+  'Point "perf:renders" is off; enable it via debugsy_control({ enable: ["perf:renders"] }) or dsy.enable("perf:renders") to record render events.';
+
 const react: Tool = (context, params, cap) => {
   const { s } = context;
   const pointsAt = params.selector !== undefined || params.target !== undefined;
@@ -404,11 +407,13 @@ const react: Tool = (context, params, cap) => {
   const events = eventsBetween(s, cursor.since).filter((event) => component === undefined || componentOf(event) === component);
   if (mode === "renders") {
     const rows = rowsOf(events.filter(({ kind }) => kind === "render"), false);
-    return page(s, rows, { cursor, limit: numberIn(params, "limit", 100, 1, 1000), cap, head: { mode } });
+    const hintField = rows.length === 0 && !isEnabled(s, "perf:renders") ? { hint: RENDERS_OFF_HINT } : {};
+    return page(s, rows, { cursor, limit: numberIn(params, "limit", 100, 1, 1000), cap, head: { mode, ...hintField } });
   }
   const items = rendersIn(s, events, !cursor.given).filter((stats) => component === undefined || stats.component === component);
+  const hintField = items.length === 0 && !isEnabled(s, "perf:renders") ? { hint: RENDERS_OFF_HINT } : {};
   return squeeze(
-    { mode, ...ids(s), reactInspector: reactInspector(), items: items.slice(0, 20), nextSeq: headOf(s), truncated: items.length > 20 },
+    { mode, ...ids(s), reactInspector: reactInspector(), ...hintField, items: items.slice(0, 20), nextSeq: headOf(s), truncated: items.length > 20 },
     cap,
   );
 };
