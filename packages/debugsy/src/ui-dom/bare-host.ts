@@ -3,6 +3,12 @@
  * with these; the headless pill takes them alone, and so brings neither the kit's stylesheet nor its keys.
  */
 
+/**
+ * `axisOf(side) === "x"`. Asked here by the host and the shell, which so don't bring all of `./rect` along with them: only
+ * what floats has to be placed.
+ */
+export const isUpright = (side: "top" | "right" | "bottom" | "left"): boolean => side === "left" || side === "right";
+
 /** On the page if it isn't, and in front of everything there now */
 export function putOnTop(element: HTMLElement): void {
   // A script in the head runs before there is a body

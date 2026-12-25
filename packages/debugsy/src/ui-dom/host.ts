@@ -2,8 +2,8 @@
  * One element on the page and an open shadow root in it, for a devtools UI: its styles, its place above dialogs, and
  * the room it takes from the page.
  */
-import { containEvents, putOnTop, undoHiding } from "./bare-host";
-import { axisOf, type Side } from "./rect";
+import { containEvents, isUpright, putOnTop, undoHiding } from "./bare-host";
+import type { Side } from "./rect";
 import { createShortcutController, type ShortcutController } from "./shortcuts";
 import { HOST_CSS, UI_CSS } from "./styles";
 import type { UiTheme } from "./themes";
@@ -160,7 +160,7 @@ export function mountShadowHost(options: ShadowHostOptions = {}): ShadowHost {
     publishRoom(px, edge) {
       // A UI unmounted after its host is gone: the room may be the next one's by then
       if (removed) return;
-      const [name, other] = axisOf(edge) === "x" ? [widthVar, heightVar] : [heightVar, widthVar];
+      const [name, other] = isUpright(edge) ? [widthVar, heightVar] : [heightVar, widthVar];
       page.removeProperty(other);
       if (px === null) page.removeProperty(name);
       else page.setProperty(name, `${Math.round(px)}px`);

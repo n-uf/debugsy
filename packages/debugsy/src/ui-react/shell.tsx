@@ -15,7 +15,8 @@ import {
   useState,
   useSyncExternalStore,
 } from "react";
-import { axisOf, type ShadowHost, type Side } from "../ui-dom";
+import type { ShadowHost, Side } from "../ui-dom";
+import { isUpright } from "../ui-dom/bare-host";
 import { useClickOutside, useEscape, usePresence } from "./hooks";
 
 /** As long as the stylesheet's slides */
@@ -71,6 +72,8 @@ export interface DevtoolsShellProps {
   readonly children?: ReactNode;
   /** Whether a press on the page closes the full panel. Default false */
   readonly closesOutside?: boolean;
+  /** More for its element: classes, `data-*`, and handlers for keys and drops anywhere in it */
+  readonly rootProps?: ComponentPropsWithRef<"div"> & { readonly [data: `data-${string}`]: string | undefined };
   /** Escape closes the panel once nothing else is open in it */
   onModeChange(mode: ShellMode): void;
   onSizeChange(size: number): void;
@@ -98,9 +101,8 @@ const observe = (element: Element, onSize: () => void): (() => void) => {
 };
 
 export function DevtoolsShell(props: DevtoolsShellProps): ReactElement | null {
-  const { host, label, mode, edge = "bottom", tray, children, closesOutside = false, onModeChange, onSizeChange } = props;
-  const axis = axisOf(edge);
-  const across = axis === "x";
+  const { host, label, mode, edge = "bottom", tray, children, closesOutside = false, rootProps, onModeChange, onSizeChange } = props;
+  const across = isUpright(edge);
   const isOpen = mode !== "none";
   const isFull = mode === "full";
   const [shown, leaving] = usePresence(isOpen, false, LEAVE_MS);
@@ -153,10 +155,11 @@ export function DevtoolsShell(props: DevtoolsShellProps): ReactElement | null {
   if (!shown) return null;
   return (
     <div
-      className="dbg-shell"
+      {...rootProps}
+      className={rootProps?.className ? `dbg-shell ${rootProps.className}` : "dbg-shell"}
       data-mode={mode}
       data-edge={edge}
-      data-axis={axis}
+      data-axis={across ? "x" : "y"}
       data-resizing={resizing || undefined}
       data-leaving={leaving || undefined}
       inert={leaving}
@@ -209,7 +212,7 @@ function ResizeEdge({ edge, size, maxSize, resizing, onResize, onResizing }: Res
     <div
       className="dbg-edge"
       role="separator"
-      aria-orientation={axisOf(edge) === "x" ? "vertical" : "horizontal"}
+      aria-orientation={isUpright(edge) ? "vertical" : "horizontal"}
       aria-label="Resize panel"
       aria-valuenow={size}
       aria-valuemin={0}

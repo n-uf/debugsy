@@ -1,6 +1,7 @@
 /** The kit in React: what `../ui-dom` has, and a docked shell, a list, what floats, and how they behave. */
 export * from "../ui-dom";
 export { type CommandItem, CommandPalette, type CommandPaletteProps, filterCommands } from "./command-palette";
+export { useClickOutside, useEscape, usePresence, useShortcut } from "./hooks";
 export {
   type ClearStep,
   type CopyProgression,
@@ -16,17 +17,13 @@ export {
   type ScrollFollowingOptions,
   type SmartClear,
   type SmartClearOptions,
-  useClickOutside,
   useCopyProgression,
-  useEscape,
   useLogsSelection,
   useLongPress,
-  usePresence,
   useReadout,
   useScrollFollowing,
-  useShortcut,
   useSmartClear,
-} from "./hooks";
+} from "./log-hooks";
 export { Popover, type PopoverProps } from "./popover";
 export {
   DevtoolsShell,
