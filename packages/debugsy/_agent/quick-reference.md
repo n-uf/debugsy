@@ -1,4 +1,4 @@
-# debugsy v2: quick reference
+# debugsy: quick reference
 
 ## Imports
 
@@ -17,7 +17,17 @@ import {
   breadcrumbsCollector, captureHealthSnapshot, createBatchSink, createDebugsyCli, hydrationCollector,
   installDebugsyCli, longTasksCollector, resourceTimingCollector, tanStackQueryAdapter, wrapFetch, zustandAdapter,
 } from "@n-uf/debugsy/collectors";
-import { DebugsyPanel, mountDebugsyPanel } from "@n-uf/debugsy/panel"; // or /panel/live, in every build
+import { DebugsyPanel, lazyPanelPlugin, mountDebugsyPanel, registerPanelPlugin } from "@n-uf/debugsy/panel"; // or /panel/live, in every build
+import {
+  addRedactor, defineSlice, emitCustomEvent, getKernel, registerEventKind, usePlugin, // also in the root entry
+} from "@n-uf/debugsy/core";
+import {
+  assertBudget, dedupErrors, diffEventWindows, diffMarks, diffTraces, evaluateBudgets, groupEvents, parseQuery,
+  queryEvents, readHealthMetrics, summarizeOverview,
+} from "@n-uf/debugsy/inspect";
+import { getPageAgentBridge, registerAgentNamespace } from "@n-uf/debugsy/bridge";
+import { CommandPalette, DevtoolsShell, TabStrip, TrayBar, VirtualList } from "@n-uf/debugsy/ui";
+import { mountHeadlessAgentPill, mountShadowHost } from "@n-uf/debugsy/ui/dom"; // no React
 import { disableAgent, enableAgent, getAgentKernel } from "@n-uf/debugsy/agent";
 import { runWithDebugsyScope } from "@n-uf/debugsy/node";
 import { debugsyVite } from "@n-uf/debugsy/vite";
@@ -25,8 +35,9 @@ import { withDebugsyNext } from "@n-uf/debugsy/next";
 import { debugsyWebpack } from "@n-uf/debugsy/webpack";
 ```
 
-`/noop`, `/noop/react`, `/noop/panel`, `/noop/agent` and `/noop/collectors` have
-the same names with nothing behind them. `/styles` is deprecated and empty.
+`/noop`, `/noop/core`, `/noop/inspect`, `/noop/react`, `/noop/panel`, `/noop/ui`,
+`/noop/bridge`, `/noop/agent` and `/noop/collectors` have the same names with
+nothing behind them. `/styles` is deprecated and empty.
 
 ## Log
 
@@ -129,13 +140,53 @@ sink.dispose();
 Verdicts: `value-changed`, `fn-recreated`, `equal-recreated`, `type-changed`,
 `added`, `removed`.
 
+## Extensions
+
+```ts
+const totals = defineSlice({ id: "cart", init: () => ({ added: 0 }), onClear: (s) => void (s.added = 0) });
+totals.get().added++; // one per log, shared by every copy of the extension
+addRedactor({ id: "cart", keys: ["iban"], patterns: [/CARD-\d+/] }); // returns the call that removes it
+registerEventKind({ kind: "ext:cart", validate: (raw) => ({ sku: String(raw.sku) }) }); // for parseTrace
+emitCustomEvent("ext:cart", { point: "cart:total", sku: "A1" }); // while cart:total is on
+const remove = getKernel().use({ id: "cart", setup: (kernel) => {} }); // or usePlugin
+```
+
+## Analysis
+
+```ts
+const { markId: from } = dsy.mark("before");
+const { markId: to } = dsy.mark("after");
+diffMarks(dsy.getSnapshot(), from, to); // { incompleteWindow, reasons, recorded, changes }
+diffTraces(parseTrace(oldFile), parseTrace(newFile)); // { totals, points, errors, renders, churn, spans, … }
+evaluateBudgets(dsy.getSnapshot(), { maxErrors: 0 }); // { pass, incompleteWindow, reasons, verdicts }
+assertBudget(dsy.getSnapshot(), { maxRenders: 50 }, { fromMarkId: from }); // throws BudgetError
+queryEvents(dsy.getSnapshot().events, "level:error point:auth:*"); // { events, error }
+readHealthMetrics(); // memory, viewport, DOM size, the log
+```
+
+Budgets: `maxErrors`, `maxRenders`, `maxRendersByComponent`,
+`maxAvoidableRenderRatio`, `maxProfilerActualMs`, `maxSpanDurationMs`,
+`maxLongTaskMs`, `maxFanouts`, `maxStoreChanges`.
+
+## Tools of a library (`/bridge`)
+
+```ts
+const handle = registerAgentNamespace({
+  namespace: "doodl", version: "1.0.0", label: "Doodl notes",
+  tools: [{ name: "list_notes", tier: "read", description: "The notes.", inputSchema: { type: "object", properties: {} }, handler: () => notes }],
+});
+enableAgent({ namespacePermissions: { doodl: "write" } }); // or getPageAgentBridge()?.enable({ … }) without debugsy
+getPageAgentBridge()?.kill(); // every namespace at once
+```
+
 ## Panel
 
 | Key | Does |
 | --- | --- |
 | Alt+Shift+D | steps through none, tray, full, tray |
+| ⌘K, Ctrl+K | opens the command palette, with the focus in the panel |
 | `/` | goes to the find field, with the focus in the panel |
-| Esc | clears the find field, then closes the innermost open thing (module points, dependency settings, drawer, panel), with the focus in the panel |
+| Esc | clears the find field, then closes the innermost open thing (palette, module points, dependency settings, drawer, panel), with the focus in the panel |
 | Drop a `.debugsy.json` on the panel | replay mode: Stream, Timeline, Renders and Errors show the file until *Exit replay* (also *Settings* → *Import trace*; 10 MB, 20,000 events) |
 | Cmd/Ctrl+A | selects the rows |
 | `c` on a row, or holding it down | copies it |
@@ -153,6 +204,17 @@ Filter: `point:auth:*  level:warn,error  kind:render  tag:sso  trace:1a2b  -tag:
   closeOnClickOutside={false}
   extraActions={[{ id: "query", label: "Query", title: "Toggle the query devtools", active: open, tone: "led", onClick: toggle }]}
 />
+```
+
+Plugins and budgets:
+
+```tsx
+const cartPanel = lazyPanelPlugin(
+  { id: "cart", tabs: [{ id: "cart", label: "Cart" }] }, // also trayActions, commands
+  () => import("./cart-views").then((m) => m.cartViews), // views, rowRenderers, SettingsSection, copyFormatters, css
+);
+<DebugsyPanel plugins={[cartPanel]} budgets={{ maxErrors: 0 }} />
+const remove = registerPanelPlugin(cartPanel); // for every panel
 ```
 
 More props: `theme`, `onThemeChange`, `defaultModuleNav` (`capsule`, `popover`,
@@ -193,10 +255,11 @@ answers, and a `tabId` parameter. Every tool takes `maxBytes` (32,768; at most
 
 | Error | Means |
 | --- | --- |
-| -32001 | control was asked for, and the app allows reading only |
-| -32002 | no tab is connected |
+| -32001 | the app grants less than the tool needs, such as reading only for `debugsy_control` |
+| -32002 | no tab is connected, or it went away |
 | -32003 | a person has cut the agent off |
 | -32004 | no answer in time |
+| -32005 | the tab asked doesn't have that library (the broker says it) |
 | -32601, -32602 | no such tool, or bad parameters |
 
 ## Shell
@@ -209,7 +272,11 @@ debugsy why Card
 debugsy mark "before saving"
 debugsy diff --since mark-131
 debugsy control --watch Card --ttl 60000
+debugsy tools                                    # every library's
+debugsy call doodl_list_notes '{}'
 debugsy inspect-trace trace.debugsy.json
+debugsy inspect-trace before.debugsy.json --diff after.debugsy.json
+debugsy budgets trace.debugsy.json --spec budgets.json   # exit 1 over a limit, or with events lost
 debugsy serve
 ```
 
