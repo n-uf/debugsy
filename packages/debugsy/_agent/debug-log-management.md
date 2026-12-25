@@ -1,4 +1,4 @@
-# debugsy v2: how the log is kept
+# debugsy: how the log is kept
 
 One ring per page holds every event, oldest first. The panel, `getSnapshot()`,
 collectors and agents all read that one.
