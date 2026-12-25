@@ -3,11 +3,12 @@
 // 2. "use client" starts react.js, panel.js, panel-live.js, agent.js and ui.js, and nothing else (a client core
 //    couldn't log on a server);
 // 3. process.env.NODE_ENV is left for the app's bundler;
-// 4. the core and ui-dom.js, with every chunk they load, hold no React, and the core no panel or agent tools; the
-//    entries import each other downward only;
+// 4. the core, inspect.js, bridge.js and ui-dom.js, with every chunk they load, hold no React, and the core no panel or
+//    agent tools; the entries import each other downward only;
 // 5. the layers of the source, dynamic imports and type imports included: src/kernel (L0) and core.ts import
-//    src/kernel only, src/core-ext (L1) and index.ts those two only, src/ui-dom itself only, and none of them any
-//    package; src/ui-react imports src/ui-dom and React;
+//    src/kernel only, src/core-ext (L1) and index.ts those two only, src/inspect (L1) src/kernel and itself, src/ui-dom
+//    itself only, src/bridge those two and itself, and none of them any package; src/ui-react imports src/ui-dom and
+//    React;
 // 6. production bundles (made here with tsup's own esbuild, React left out, gzip -9): the budgets in LIMITS, in
 //    decimal bytes; the built-in points' descriptions and the questions about the environment are gone; the panel is
 //    `() => null` to a Server Component and next to nothing in the browser, as are the agent tools; `panel/live` stays
@@ -27,28 +28,38 @@ import ts from "typescript";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const dist = join(root, "dist");
-/** Bytes gzip of a production bundle, by what an app imports. test/r9-bundler-dce.test.ts has the first three too. */
+/** Bytes gzip of a production bundle, by what an app imports. test/r9-bundler-dce.test.ts has most of them too. */
 const LIMITS = [
   ["core, every export", 'export * from "./core.js";', 5000],
   ["index, defineModule and dsy", 'export { defineModule, dsy } from "./index.js";', 4100],
   ["index, every export", 'export * from "./index.js";', 7350],
+  ["react, every export", 'export * from "./react.js";', 4850],
+  ["react, hooks", 'export { useWhyRendered, useRenderTracker, DebugsyProfiler } from "./react.js";', 300],
+  ["bridge, every export", 'export * from "./bridge.js";', 150],
   ["ui-dom, mountHeadlessAgentPill", 'export { mountHeadlessAgentPill } from "./ui-dom.js";', 1650],
 ];
+/** Each export of `/collectors` by itself: without `dsy` behind it, with it, and with all of `dsy` on the console */
+const COLLECTOR_LIMITS = { breadcrumbsCollector: 2200, createBatchSink: 2200, installDebugsyCli: 5200 };
+const COLLECTOR_LIMIT = 4600;
 /** `HOST_CSS` and `UI_CSS`, before any plugin adds to them */
 const UI_CSS_LIMIT = 2650;
 const SHELL_LIMIT = 150;
 const NOOP_LIMIT = 100;
 
 const CLIENT = ["react.js", "panel.js", "panel-live.js", "agent.js", "ui.js"];
-const NOOP = ["noop.js", "noop-core.js", "noop-react.js", "noop-panel.js", "noop-agent.js", "noop-collectors.js", "noop-ui.js"];
+const NOOP = ["", "-core", "-react", "-inspect", "-panel", "-bridge", "-agent", "-collectors", "-ui"].map((name) => `noop${name}.js`);
 const NODE = ["vite.js", "next.js", "webpack.js", "node.js"];
-const ENTRIES = ["index.js", "core.js", "collectors.js", "panel-server.js", "ui-dom.js", ...CLIENT, ...NOOP, ...NODE];
+const ENTRIES = ["index.js", "core.js", "inspect.js", "collectors.js", "panel-server.js", "bridge.js", "ui-dom.js", ...CLIENT, ...NOOP, ...NODE];
 /** What the files of a layer may import, by where they are: folders of the source, and packages */
 const LAYERS = [
   ["src/kernel/", ["src/kernel/"]],
   ["core.ts", ["src/kernel/"]],
   ["src/core-ext/", ["src/kernel/", "src/core-ext/"]],
   ["index.ts", ["src/kernel/", "src/core-ext/"]],
+  ["src/inspect/", ["src/kernel/", "src/inspect/"]],
+  ["inspect.ts", ["src/inspect/"]],
+  ["src/bridge/", ["src/kernel/", "src/ui-dom/", "src/bridge/"]],
+  ["bridge.ts", ["src/bridge/"]],
   ["src/ui-dom/", ["src/ui-dom/"]],
   ["ui-dom.ts", ["src/ui-dom/"]],
   ["src/ui-react/", ["src/ui-react/", "src/ui-dom/", "react/", "react-dom/"]],
@@ -155,7 +166,9 @@ function closure(entry) {
 /** The entries a module may load besides chunks; none may load anything above it */
 const DOWNWARD = {
   "core.js": [],
+  "inspect.js": [],
   "ui-dom.js": [],
+  "bridge.js": ["ui-dom.js"],
   "ui.js": ["ui-dom.js"],
   "panel.js": ["react.js", "index.js"],
   "panel-live.js": ["react.js", "index.js"],
@@ -173,6 +186,9 @@ const UPPER = ["DebugsyPanel", "enableAgent", "getAgentKernel"];
 /** Names that the files of an entry may not hold: of the layers above, and for `/core` of the rest of the core too */
 const ABOVE = {
   "index.js": UPPER,
+  "inspect.js": UPPER,
+  // It names `enableAgent` in what it tells an agent it may not do
+  "bridge.js": ["DebugsyPanel", "getAgentKernel", "@n-uf/debugsy.store", "DevtoolsShell"],
   "core.js": [...UPPER, "computeChangeVerdict", "configureDebugsy", "exportTrace", "parseTrace", "exposeConsole", "snapshotValue"],
   "ui-dom.js": [...UPPER, "@n-uf/debugsy.store", "DevtoolsShell"],
 };
@@ -207,12 +223,23 @@ for (const [name, contents, limit] of LIMITS) {
   const { gzip, text } = await bundle(contents);
   sizes[`${name} (at most ${limit})`] = gzip;
   check(gzip <= limit, `${name}: ${gzip} bytes gzip in production, over ${limit}`);
-  check(!/from\s*"react/.test(text), `${name}: a production bundle imports React`);
+  if (!name.startsWith("react")) check(!/from\s*"react/.test(text), `${name}: a production bundle imports React`);
   // The words of a built-in point's description, and what opens a value: both for development only
   for (const marker of ["Commits of the components", "react.transitional.element"]) {
     check(!text.includes(marker), `${name}: a production bundle holds "${marker}"`);
   }
 }
+const leaves = metafile.outputs["out/collectors.js"]?.exports ?? [];
+check(leaves.length > 0, "collectors.js: its exports weren't read");
+for (const name of Object.keys(COLLECTOR_LIMITS)) check(leaves.includes(name), `collectors.js: no ${name}, which has a limit of its own`);
+for (const name of leaves) {
+  const limit = COLLECTOR_LIMITS[name] ?? COLLECTOR_LIMIT;
+  const { gzip, text } = await bundle(`export { ${name} } from "./collectors.js";`);
+  sizes[`collectors, ${name} (at most ${limit})`] = gzip;
+  check(gzip <= limit, `collectors, ${name}: ${gzip} bytes gzip in production, over ${limit}`);
+  check(!/from\s*"react/.test(text), `collectors, ${name}: a production bundle imports React`);
+}
+sizes["inspect, every export"] = (await whole("inspect.js")).gzip;
 {
   // Whether values show is settled in a production build, so nothing is left that asks. Read by name, so not minified.
   const { text } = await bundle('export * from "./core.js";', { minifyIdentifiers: false, minify: false, minifySyntax: true });
@@ -234,7 +261,6 @@ sizes["panel-live"] = live.gzip;
 check(live.text.includes("debugsy-host"), "panel-live: a production bundle lacks the panel");
 
 const hooks = await bundle('export { useWhyRendered, useRenderTracker, DebugsyProfiler } from "./react.js";');
-sizes["react (hooks)"] = hooks.gzip;
 for (const marker of ["DebugsyPanel", "enableAgent", "data-debugsy-highlight", "__REACT_DEVTOOLS_GLOBAL_HOOK__", "churns"]) {
   check(!hooks.text.includes(marker), `react: a production bundle of the hooks holds ${marker}`);
 }
@@ -256,9 +282,16 @@ for (const name of ["noop-panel", "noop-agent"]) {
     check(typeof window === "undefined", "Node check: a window exists, so this is no server check");
     const before = Reflect.ownKeys(globalThis).length;
     const load = (file) => import(pathToFileURL(join(dist, file)).href);
-    const [lib, panel, node, core, ui] = await Promise.all(
-      ["index.js", "panel-server.js", "node.js", "core.js", "ui-dom.js", "collectors.js", "vite.js", "next.js", "webpack.js", ...NOOP].map(load),
+    const [lib, panel, node, core, ui, inspect, bridge] = await Promise.all(
+      ["index.js", "panel-server.js", "node.js", "core.js", "ui-dom.js", "inspect.js", "bridge.js", "collectors.js", "vite.js", "next.js", "webpack.js", ...NOOP].map(load),
     );
+    // Without a window: the analysis works, and there is no bridge, which is no reason to fail
+    const { pass, verdicts } = inspect.evaluateBudgets(lib.dsy.getSnapshot(), { maxErrors: 0 });
+    check(pass && verdicts.length === 1, "inspect.js: a budget of an empty log doesn't pass in Node");
+    check(inspect.readHealthMetrics().debugsy.eventCount === 0, "inspect.js: no health in Node");
+    const handle = bridge.registerAgentNamespace({ namespace: "check", version: "1", label: "Check", tools: [] });
+    handle.unregister();
+    check(bridge.getPageAgentBridge() === null, "bridge.js: a bridge where there is no page");
     const css = gzipSync(ui.HOST_CSS + ui.UI_CSS, { level: 9 }).length;
     sizes[`ui-dom, HOST_CSS and UI_CSS (at most ${UI_CSS_LIMIT})`] = css;
     check(css <= UI_CSS_LIMIT, `ui-dom: ${css} bytes gzip of CSS, over ${UI_CSS_LIMIT}`);

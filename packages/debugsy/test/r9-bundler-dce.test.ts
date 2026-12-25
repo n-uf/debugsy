@@ -86,7 +86,9 @@ const STAND_INS = {
   "": "noop.ts",
   "/core": "noop-core.ts",
   "/react": "noop-react.ts",
+  "/inspect": "noop-inspect.ts",
   "/panel": "noop-panel.ts",
+  "/bridge": "noop-bridge.ts",
   "/agent": "noop-agent.ts",
   "/collectors": "noop-collectors.ts",
   "/ui": "noop-ui.ts",
@@ -105,6 +107,8 @@ const APP = `
   import { createReactErrorHandlers, DebugsyProfiler, useRenderTracker, useWhyRendered } from "@n-uf/debugsy/react";
   import { DebugsyPanel, mountDebugsyPanel } from "@n-uf/debugsy/panel";
   import { enableAgent } from "@n-uf/debugsy/agent";
+  import { registerAgentNamespace } from "@n-uf/debugsy/bridge";
+  import { assertBudget, evaluateBudgets } from "@n-uf/debugsy/inspect";
   import { breadcrumbsCollector, wrapFetch } from "@n-uf/debugsy/collectors";
   configureDebugsy({ maxEvents: 100 });
   const auth = defineModule("auth", { label: "Auth", points: { session: { label: "Session" } } });
@@ -116,6 +120,9 @@ const APP = `
   usePlugin({ id: "app", setup: () => {} });
   export const slice = defineSlice({ id: "app", init: () => getKernel() });
   export const pill = mountHeadlessAgentPill({ mode: "read", shadowHost: mountShadowHost(), onKill() {} });
+  export const tools = registerAgentNamespace({ namespace: "app", version: "1", label: "App", tools: [] });
+  export const report = evaluateBudgets(dsy.getSnapshot(), { maxErrors: 0 });
+  assertBudget(dsy.getSnapshot(), { maxErrors: 0 }, { allowIncomplete: true });
   export const load = wrapFetch(fetch);
   export const handlers = createReactErrorHandlers();
   export function App(props) {
@@ -190,8 +197,29 @@ describe("R9: what a production bundle holds", () => {
     expect(development.text).toContain("import(");
   });
 
-  it.each(["panel", "agent"])("leaves next to nothing of /%s", async (name) => {
+  it.each(["panel", "bridge", "agent"])("leaves next to nothing of /%s", async (name) => {
     expect((await bundle(`export * from "@n-uf/debugsy/${name}";`)).gzip).toBeLessThanOrEqual(150);
+  });
+
+  it("keeps all of /react within 4,850 bytes gzip, without the analysis, which /inspect has without React", async () => {
+    const react = await bundle('export * from "@n-uf/debugsy/react";');
+    expect(react.gzip).toBeLessThanOrEqual(4850);
+    expect(react.files.filter((f) => /^src\/inspect\/(diff|explain|deps-control|budgets|trace-diff)/.test(f))).toEqual([]);
+    const inspect = await bundle('export * from "@n-uf/debugsy/inspect";');
+    expect(inspect.files.filter((f) => !/^(inspect\.ts|src\/(kernel|inspect)\/.*)$/.test(f))).toEqual([]);
+    expect(inspect.files).toContain("src/inspect/budgets.ts");
+    expect(inspect.text).not.toMatch(/from\s*"react/);
+  });
+
+  it.each([
+    ["breadcrumbsCollector", 2200],
+    ["createBatchSink", 2200],
+    ["createDebugsyCli", 4600],
+    ["installDebugsyCli", 5200],
+  ])("keeps %s of /collectors within %i bytes gzip", async (name, limit) => {
+    const { gzip, files } = await bundle(`export { ${name} } from "@n-uf/debugsy/collectors";`);
+    expect(gzip).toBeLessThanOrEqual(limit);
+    expect(files.filter((f) => /panel|agent|bridge|react/.test(f))).toEqual([]);
   });
 
   it.each(ENTRIES)("leaves nothing of an unused import of %s, stripped or not", async (path) => {
@@ -203,6 +231,10 @@ describe("R9: what a production bundle holds", () => {
 
   it.each(["panel", "agent"])("keeps /noop/%s within 100 bytes gzip whole", async (name) => {
     expect((await bundle(`export * from "@n-uf/debugsy/noop/${name}";`)).gzip).toBeLessThanOrEqual(100);
+  });
+
+  it.each(["inspect", "bridge"])("leaves at most 100 bytes gzip of an unused /noop/%s", async (name) => {
+    expect((await bundle(`import * as unused from "@n-uf/debugsy/noop/${name}";`)).gzip).toBeLessThanOrEqual(100);
   });
 
   it("has a leaf behind every noop entry", async () => {
@@ -335,6 +367,8 @@ describe("R9: the noop entries stand in for the real ones", () => {
       [await import("../core"), (await import("../noop-core")) satisfies typeof import("../core")],
       [await import("../ui"), (await import("../noop-ui")) satisfies typeof import("../ui")],
       [await import("../react"), (await import("../noop-react")) satisfies typeof import("../react")],
+      [await import("../inspect"), (await import("../noop-inspect")) satisfies typeof import("../inspect")],
+      [await import("../bridge"), (await import("../noop-bridge")) satisfies typeof import("../bridge")],
       [await import("../panel"), (await import("../noop-panel")) satisfies typeof import("../panel")],
       [await import("../panel-server"), (await import("../noop-panel")) satisfies typeof import("../panel-server")],
       [await import("../agent"), (await import("../noop-agent")) satisfies typeof import("../agent")],

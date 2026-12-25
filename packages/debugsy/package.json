@@ -43,6 +43,10 @@
         "types": "./dist/react.d.ts",
         "default": "./dist/react.js"
       },
+      "./inspect": {
+        "types": "./dist/inspect.d.ts",
+        "default": "./dist/inspect.js"
+      },
       "./collectors": {
         "types": "./dist/collectors.d.ts",
         "default": "./dist/collectors.js"
@@ -58,6 +62,10 @@
       "./panel/live": {
         "types": "./dist/panel-live.d.ts",
         "default": "./dist/panel-live.js"
+      },
+      "./bridge": {
+        "types": "./dist/bridge.d.ts",
+        "default": "./dist/bridge.js"
       },
       "./agent": {
         "types": "./dist/agent.d.ts",
@@ -83,9 +91,17 @@
         "types": "./dist/noop-react.d.ts",
         "default": "./dist/noop-react.js"
       },
+      "./noop/inspect": {
+        "types": "./dist/noop-inspect.d.ts",
+        "default": "./dist/noop-inspect.js"
+      },
       "./noop/panel": {
         "types": "./dist/noop-panel.d.ts",
         "default": "./dist/noop-panel.js"
+      },
+      "./noop/bridge": {
+        "types": "./dist/noop-bridge.d.ts",
+        "default": "./dist/noop-bridge.js"
       },
       "./noop/agent": {
         "types": "./dist/noop-agent.d.ts",
@@ -175,6 +191,10 @@
       "types": "./react.ts",
       "default": "./react.ts"
     },
+    "./inspect": {
+      "types": "./inspect.ts",
+      "default": "./inspect.ts"
+    },
     "./collectors": {
       "types": "./collectors.ts",
       "default": "./collectors.ts"
@@ -190,6 +210,10 @@
     "./panel/live": {
       "types": "./panel-live.ts",
       "default": "./panel-live.ts"
+    },
+    "./bridge": {
+      "types": "./bridge.ts",
+      "default": "./bridge.ts"
     },
     "./agent": {
       "types": "./agent.ts",
@@ -215,9 +239,17 @@
       "types": "./noop-react.ts",
       "default": "./noop-react.ts"
     },
+    "./noop/inspect": {
+      "types": "./noop-inspect.ts",
+      "default": "./noop-inspect.ts"
+    },
     "./noop/panel": {
       "types": "./noop-panel.ts",
       "default": "./noop-panel.ts"
+    },
+    "./noop/bridge": {
+      "types": "./noop-bridge.ts",
+      "default": "./noop-bridge.ts"
     },
     "./noop/agent": {
       "types": "./noop-agent.ts",

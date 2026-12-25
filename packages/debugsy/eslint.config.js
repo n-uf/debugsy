@@ -42,6 +42,10 @@ export default [
   layer(["core.ts"], "\\./src/kernel/", "core.ts exports src/kernel (L0) and nothing else."),
   layer(["src/core-ext/**/*.{ts,tsx}"], "\\./|\\.\\./kernel/", "src/core-ext (L1) imports src/kernel and its own files only."),
   layer(["index.ts"], "\\./src/(?:kernel|core-ext)/", "index.ts exports src/kernel and src/core-ext only."),
+  layer(["src/inspect/**/*.{ts,tsx}"], "\\./|\\.\\./kernel/", "src/inspect (L1) imports src/kernel and its own files only: no React, no DOM."),
+  layer(["inspect.ts"], "\\./src/inspect/", "inspect.ts exports src/inspect and nothing else."),
+  layer(["src/bridge/**/*.{ts,tsx}"], "\\./|\\.\\./(?:kernel|ui-dom)/", "src/bridge imports src/kernel, src/ui-dom and its own files only: no React, no agent tools."),
+  layer(["bridge.ts"], "\\./src/bridge/", "bridge.ts exports src/bridge and nothing else."),
   layer(["src/ui-dom/**/*.{ts,tsx}"], "\\./", "src/ui-dom imports its own files only: no React, no package, nothing of debugsy's log."),
   layer(["src/ui-react/**/*.{ts,tsx}"], "\\./|\\.\\./ui-dom(?:/|$)|react(?:-dom)?(?:/|$)", "src/ui-react imports react, react-dom, src/ui-dom and its own files only."),
 ];
