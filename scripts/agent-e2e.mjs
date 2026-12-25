@@ -498,7 +498,7 @@ const noPageErrors = ({ errors }) => expect(errors.length === 0, `pageerror: ${e
 
 /** What a developer does: opens the panel's Agent drawer and types the code the agent reads out */
 async function pair(page, code) {
-  await page.locator("debugsy-host .dbg-agent-open").click();
+  await page.locator("debugsy-host").getByRole("button", { name: "Show agent details" }).click();
   const drawer = page.locator("debugsy-host .dbg-drawer");
   await drawer.getByRole("textbox", { name: "Pairing code" }).fill(code);
   await drawer.getByRole("button", { name: "Pair", exact: true }).click();
@@ -727,12 +727,12 @@ async function killLatch({ mcp, app }) {
   expect(tab, "no tab of /ws-app is connected");
   const { tabId } = tab;
 
-  await page.locator("debugsy-host .dbg-readout-actions").getByRole("button", { name: "Close", exact: true }).click();
+  await page.locator("debugsy-host .dbg-tray").getByRole("button", { name: "Close", exact: true }).click();
   const strip = page.locator("debugsy-host .dbg-strip");
   await strip.waitFor();
   const dock = await page.evaluate(() => document.querySelector("debugsy-host").dataset.dock);
   expect(dock === "hidden", `data-dock is "${dock}" with the panel closed`);
-  const kill = strip.locator(".dbg-kill");
+  const kill = strip.getByRole("button", { name: "Kill", exact: true });
   await kill.waitFor();
   expect(await hasTab(mcp, tabId), "closing the panel disconnected the agent");
   const open = sockets.filter((socket) => !socket.isClosed());
@@ -976,7 +976,7 @@ try {
   browser = await chromium.launch({ headless: true, handleSIGINT: false, handleSIGTERM: false, handleSIGHUP: false });
   const app = await openFixture(browser, `${origin}/ws-app`);
   await app.page
-    .locator("debugsy-host .dbg-agent-open")
+    .locator("debugsy-host").getByRole("button", { name: "Show agent details" })
     .waitFor()
     .catch(() => {
       throw new Error(`the fixture never showed the agent's light: ${app.errors[0] ?? "no pageerror"}`);
