@@ -13,7 +13,7 @@ takeaways:
   - "For server code, start the dev server with npm run dev -- --inspect, open chrome://inspect and click inspect under Remote Target. --inspect-brk and --inspect-wait have to go through NODE_OPTIONS instead."
   - "A Client Component renders on the server and again in the browser on a direct visit, so its console.log appears in both the terminal and the browser console."
   - "Next.js turns source maps on in development and off for the browser in production builds unless productionBrowserSourceMaps is true. Production builds also omit server source maps."
-  - "debugsy is a React component in the page. It can log from Client Components in the browser, and it can't see Server Components, route handlers or any other server code."
+  - "debugsy's panel runs in the browser and shows what Client Components log there. A dsy call during a server render is dropped, unless runWithDebugsyScope or a collector takes it."
 faq:
   - q: "How do I debug a Next.js app in VS Code?"
     a: "Create .vscode/launch.json at the project root with the configurations from Next.js's debugging guide, open the Debug panel, pick one such as \"Next.js: debug full stack\" and press F5. The server-side configuration runs npm run dev -- --inspect, and the client-side one opens http://localhost:3000 in Chrome. If your app runs on another port, replace 3000 in the url."
@@ -68,12 +68,9 @@ sources:
   - title: "StrictMode (react.dev)"
     url: "https://react.dev/reference/react/StrictMode"
     checked: 2026-11-03
-  - title: "debugsy 26.12.0: package README"
-    url: "https://github.com/n-uf/debugsy/blob/v26.12.0/packages/debugsy/README.md"
-    checked: 2026-12-12
-  - title: "debugsy 26.12.0: changelog"
-    url: "https://github.com/n-uf/debugsy/blob/v26.12.0/packages/debugsy/CHANGELOG.md"
-    checked: 2026-12-12
+  - title: "debugsy 0.0.0-v2: package README"
+    url: "https://github.com/n-uf/debugsy/blob/v0.0.0-v2/packages/debugsy/README.md"
+    checked: 2026-12-25
 related:
   - /blog/how-to-debug-react-app
   - /blog/react-debugging-tools
@@ -267,54 +264,34 @@ Decoding minified React errors and reporting what users hit are covered in [debu
 
 ## Log what a Client Component sees with debugsy
 
-A breakpoint shows one moment. For "which value changed on which render", a log that stays in the page helps, and debugsy is one of several tools that keep one ([how they compare](/blog/react-debugging-tools)). It's an in-process [React debug panel](/) by n-uf: a React component, so it works only where React runs in the browser. It doesn't see Server Components, route handlers or Server Functions, it doesn't replace `--inspect`, and it doesn't stop a render or a loop. It only logs.
+A breakpoint shows one moment. For "which value changed on which render", a log that stays in the page helps, and debugsy is one of several tools that keep one ([how they compare](/blog/react-debugging-tools)). It's an in-process [React debug panel](/) by n-uf, and the panel runs in the browser. It doesn't show what happens in Server Components, route handlers or Server Functions: on a server, a `dsy` call keeps nothing unless you wrap the request in `runWithDebugsyScope` from `@n-uf/debugsy/node`, and that log stays on the server. It doesn't replace `--inspect`, and it doesn't stop a render or a loop. It only logs.
 
-Install debugsy with `npm i @n-uf/debugsy`. It needs React 19.
+Install debugsy with `npm i @n-uf/debugsy`. The panel and hooks need React 19.
 
-The panel needs the browser, and the package is marked `"use client"`, so the root layout can stay a Server Component and render it. Make the layout `async` and load debugsy with a dynamic `import()` behind a development check:
+**Still on debugsy 26.12.x or older?** There the panel is `<DebugsyLook />`, the hook is `useWhyDidYouUpdate` from `@n-uf/debugsy/core`, modules come from `registerModule`, and the hook's point is `dependencies`. The new version drops all of these, as the [migration notes](https://github.com/n-uf/debugsy/blob/v0.0.0-v2/packages/debugsy/README.md#migrating-from-v1) explain.
+
+Import the panel from `/panel` and render it in the root layout, which can stay a Server Component:
 
 ```tsx
 // app/layout.tsx
 import type { ReactNode } from "react";
+import { DebugsyPanel } from "@n-uf/debugsy/panel";
 
-export default async function RootLayout({ children }: { children: ReactNode }) {
-  const DebugsyLook =
-    process.env.NODE_ENV === "development" ? (await import("@n-uf/debugsy")).DebugsyLook : null;
-
+export default function RootLayout({ children }: { children: ReactNode }) {
   return (
     <html lang="en">
       <body>
         {children}
-        {DebugsyLook && <DebugsyLook />}
+        <DebugsyPanel />
       </body>
     </html>
   );
 }
 ```
 
-debugsy doesn't remove itself from production builds, and a check around `<DebugsyLook />` doesn't keep it out either: with a static `import { DebugsyLook } from "@n-uf/debugsy"` at the top of the layout, the package's modules stay in the build whatever the check says. In our builds (Next.js 16.5.1, debugsy 26.12.0, 2026-12-12), that static import plus a check added 56,835 bytes (gzip level 9) to the JavaScript the home page requests with Turbopack, while with webpack the same code landed in a separate chunk that the page never requests, because nothing on it renders the panel: it's in your build output, but this page's visitors don't download it. Turbopack put it in the files the page loads. The package README's 31 to 57 KB was measured on its own test apps in Vite and Next.js, so it won't match our page's numbers exactly. The `await import()` layout above added nothing in either bundler.
+In a production build `/panel` renders nothing, so you don't need a dynamic `import()` or a `NODE_ENV` check around it. The same import works in a Client Component.
 
-If the panel has to be rendered from a Client Component, load it with `React.lazy` behind the same kind of check:
-
-```tsx
-// app/dev-panel.tsx
-"use client";
-
-import { lazy, Suspense } from "react";
-
-const DebugsyLook =
-  process.env.NODE_ENV === "development"
-    ? lazy(() => import("@n-uf/debugsy").then((m) => ({ default: m.DebugsyLook })))
-    : () => null;
-
-export const DevPanel = () => (
-  <Suspense>
-    <DebugsyLook />
-  </Suspense>
-);
-```
-
-The panel starts hidden: ⌘+D (Ctrl+D on Windows and Linux) opens it, a second press shows the full log, ⌘+K or Ctrl+K clears the log and Esc closes it. In the panel, a Find field and a level control (All, Warnings, Errors) narrow a long list.
+The panel starts hidden. Alt+Shift+D (⌥⇧D on a Mac) shows the tray, and a second press shows the full log, with a find field and filters. **Clear** empties the log and **Close** hides the panel.
 
 Then log from the component you're chasing:
 
@@ -322,77 +299,55 @@ Then log from the component you're chasing:
 "use client";
 
 import { useEffect } from "react";
-import { dsy, registerModule, useWhyDidYouUpdate } from "@n-uf/debugsy/core";
+import { defineModule } from "@n-uf/debugsy";
+import { useWhyRendered } from "@n-uf/debugsy/react";
 
-registerModule("cart", {
+const cart = defineModule("cart", {
   label: "Cart",
-  emoji: "🛒",
   description: "Cart state and totals",
   points: {
-    totals: { emoji: "🧮", label: "Totals", description: "Totals recomputed" },
+    totals: { label: "Totals", description: "Totals recomputed" },
   },
 });
 
 export function CartSummary({ items, coupon }: { items: string[]; coupon: string | null }) {
-  useWhyDidYouUpdate("CartSummary", { items, coupon });
+  useWhyRendered("CartSummary", { items, coupon });
 
   useEffect(() => {
-    dsy.log("totals", "items changed", { count: items.length });
+    cart.totals.info("items changed", { count: items.length });
   }, [items]);
 
   return <p>{items.length} items</p>;
 }
 ```
 
-A call to a debug point that isn't switched on is dropped. Switch `totals` on with the panel's toggles, `window.debugsy.enable("totals")` in the browser console or `?debug=totals` in the URL. `useWhyDidYouUpdate` needs the `dependencies` point: the panel's Deps toggle, or `window.debugsy.enable("dependencies")`. It compares each key you pass with the previous render with `Object.is` and logs the ones that changed, saying `same value` when a new object or array equals the old one; the page on [finding what causes a re-render](/use-cases/why-did-this-component-render) explains the log lines.
+A point of your own is off until you switch it on, and a call to it before then is dropped. Switch `cart:totals` on in the panel, with `dsy.enable("cart:totals")` in code (`dsy` comes from `@n-uf/debugsy`), or with `?debug=cart:totals` in the address. The render lines have their own point, `perf:renders`: click Deps in the panel, or use `?debug=cart:totals,perf:renders` to get both. In our run under `next dev` (Next.js 16.5.3, debugsy 0.0.0-v2, 2026-12-25), adding an item and then applying a coupon logged these lines among the `cart:totals` ones:
 
-The log call sits in an effect on purpose. debugsy reads the URL parameter and `localStorage` only where `window` exists, so on the server every point is off, and a `dsy.log` in the component body would be dropped during the server render. If the effect fires more often than you expect, see how to check [which dependency changed](/use-cases/useeffect-which-dependency-changed).
+```text
+CartSummary: items value-changed
+CartSummary: coupon type-changed
+```
 
-### Hooks and `dsy` ship to production too
+`coupon` went from `null` to a string, hence `type-changed`. A new array with the same content would read `equal-recreated`. [Finding what causes a re-render](/use-cases/why-did-this-component-render) goes further.
 
-The check around the panel doesn't cover `useWhyDidYouUpdate`, `useRenderTracker` or `dsy`. You call them inside your components, so they run in production as well. The example above imports from `@n-uf/debugsy/core`, the entry without the panel, because the root entry pulls the panel back in: the package README for 26.12.0 gives 19 to 20 KB (gzip) for `dsy` and the hooks from `/core`, against 37 to 52 KB from the root entry, measured in Vite and in Next.js (Turbopack and webpack).
+The log call sits in an effect on purpose. On a server debugsy keeps nothing, because every request would share the log, so a call in the component body would be dropped during the server render. On the first load you'll see `items changed` twice, which is Strict Mode. If the effect fires more often than you expect, see how to check [which dependency changed](/use-cases/useeffect-which-dependency-changed).
 
-To leave them out of the production build entirely, alias the package to a stub that has the same names and does nothing. Only a production build uses the alias, so development still gets the real thing:
+### What stays in a production build
+
+`useWhyRendered` and `useRenderTracker` do nothing in a production build. The core stays: `dsy` and your modules keep working, logged values turn into their type and size, and `?debug=` is ignored by default. To take the core out too, let the Next.js plugin put a no-op version in its place:
 
 ```ts
-// debugsy-stub.ts
-const noop = () => {};
-export const dsy: any = new Proxy({}, { get: () => noop });
-export const useWhyDidYouUpdate = (_n: string, _p: unknown) => ({
-  changesCount: 0,
-  hasFrequentChanges: false,
-  changeTypes: [],
-  frequentChangeTypes: [],
-});
-export const useRenderTracker = (_n: string, _o?: unknown) => ({ highlightRef: noop }) as any;
-export const registerModule = noop;
-export const useDebugsy = () => dsy;
+// next.config.ts, for Turbopack and webpack
+import type { NextConfig } from "next";
+import { withDebugsyNext } from "@n-uf/debugsy/next";
+
+const nextConfig: NextConfig = {};
+
+export default withDebugsyNext(nextConfig, { prodMode: "strip" });
 ```
 
-```js
-// next.config.mjs
-import path from "node:path";
+We built the layout and `CartSummary` above with Next.js 16.5.3 and debugsy 0.0.0-v2 on 2026-12-25, and compared the gzip level 9 size of the JavaScript the home page requests with the same page without debugsy. Without the plugin it grew by 4,706 bytes with Turbopack and 4,721 bytes with webpack. With `prodMode: "strip"` it grew by 225 and 227 bytes. Your app will measure differently.
 
-export default (phase) => {
-  if (phase !== "phase-production-build") return {};
-  const stub = path.resolve("debugsy-stub.ts");
-  return {
-    turbopack: {
-      resolveAlias: { "@n-uf/debugsy": "./debugsy-stub.ts", "@n-uf/debugsy/core": "./debugsy-stub.ts" },
-    },
-    webpack(config) {
-      config.resolve.alias["@n-uf/debugsy$"] = stub;
-      config.resolve.alias["@n-uf/debugsy/core$"] = stub;
-      return config;
-    },
-  };
-};
-```
-
-If you already have a Next.js config, merge these keys into it and return your own settings in both cases.
-
-We built the layout and the `CartSummary` example above together, with the alias on. We measured it again with debugsy 26.12.0 on 2026-12-12, in a scratch Next.js 16.5.1 app, as the gzip level 9 size of the JavaScript files the home page requests, against the same page without debugsy. With the alias, Turbopack grew by 37 bytes and webpack by 33 bytes. The same page importing from `/core` without the alias grew by 17,844 bytes (Turbopack) and 18,584 bytes (webpack). The README's 19 to 20 KB was measured on its own test apps, so it won't match these numbers exactly. The stub has to export every name your app imports from debugsy, with the shape your code reads; anything else you import, such as `captureReactWarnings`, needs a line of its own. A missing name fails the Turbopack build, and webpack only warns, then fails when it prerenders. TypeScript still reads the real types, so there's nothing to stub there. In Vite, the same idea is `resolve.alias` in `vite.config.ts`, applied only when `mode === "production"`, with a regular expression that matches both `@n-uf/debugsy` and `@n-uf/debugsy/core`.
-
-debugsy makes no network requests and keeps its settings in `localStorage`. It sees only the components where you call its hooks, and only the values you pass in. For plain logging in the browser, here's [how logging libraries for React compare](/blog/react-logging-library).
+debugsy itself sends no telemetry, and keeps what you switch on in `localStorage`. `useWhyRendered` sees only the components where you call it, and only the values you pass in. For plain logging in the browser, here's [how logging libraries for React compare](/blog/react-logging-library).
 
 debugsy is independent and not affiliated with Vercel, the Next.js project, Microsoft, Google, Mozilla, JetBrains, the Node.js project or Meta.

@@ -11,8 +11,8 @@ author: n-uf
 takeaways:
   - "React DevTools MCP is Chrome DevTools MCP started with the third-party category flag, plus the react-devtools-cdt-mcp package imported in your page before React. The package is not an MCP server."
   - "Its 12 tools give an agent the component tree, props, hooks, source and a profiler. None says why a component rendered. In our run the profiler pointed at the costly component (5.6 ms of a 7.2 ms commit) but not at the cause."
-  - "debugsy's experimental exposeToAgents option adds debugsy_why_rendered, which named the changed props. Chrome DevTools MCP alone can already read debugsy's console lines, one call per message."
-  - "Nothing is redacted. A fake secret in a prop came out of React's props tool, debugsy's tools and a console message. Use test data."
+  - "debugsy's enableAgent() can add nine debugsy_* tools to the same server. debugsy_react, in renders mode, named the changed props and how each one changed."
+  - "A fake secret in a prop came out of React's props tool. debugsy's tools redacted it by its key name, which doesn't protect other values. Use test data."
   - "Tried on React 19.3.1 with Chrome DevTools MCP 1.16.0 and react-devtools-cdt-mcp 0.1.0. Both are experimental and may change between releases."
 faq:
   - q: "Is react-devtools-cdt-mcp an MCP server?"
@@ -20,9 +20,9 @@ faq:
   - q: "Does React DevTools MCP work with stable React?"
     a: "It did in our run. We ran stable React 19.3.1 and an experimental build, 19.3.0-experimental-b5cdbc46-20261210, and got the same tools and values. react.dev's Experimental badge says the feature is in the latest Experimental version, but neither that page nor the package README lists supported React versions."
   - q: "Can an agent see why a component re-rendered with React's tools?"
-    a: "No. The 12 React tools return the tree, props, hooks, owner stacks, source locations and profiler durations, and none says what changed between renders. In our run the profiler showed where the time went. A tool that compares the passed values between renders, such as debugsy's debugsy_why_rendered, gave the cause."
+    a: "No. The 12 React tools return the tree, props, hooks, owner stacks, source locations and profiler durations, and none says what changed between renders. In our run the profiler showed where the time went. A tool that compares the passed values between commits, such as debugsy's debugsy_react in renders mode, gave the cause."
   - q: "Does an agent send my props and secrets to the model?"
-    a: "Whatever a tool returns reaches the model behind your agent, and none of these tools redacts anything. A fake API key in a prop appeared in React's props tool, in debugsy's tools and in a console message read through Chrome DevTools MCP. Use test data, and keep the tools off pages that hold real secrets."
+    a: "Whatever a tool returns reaches the model behind your agent. React's tools redact nothing: a fake API key in a prop came out of the props tool. debugsy's tools showed it as redacted, because they hide what looks like a secret by key or pattern. Other values go through, so use test data."
   - q: "How do I turn off Chrome DevTools MCP usage statistics?"
     a: "Add --no-usage-statistics to the server's arguments, or set the environment variable CHROME_DEVTOOLS_MCP_NO_USAGE_STATISTICS. Collection is on by default and also off when CI is set. Performance tools may send trace URLs to Google's CrUX service, and --no-performance-crux stops that. Both come from Chrome DevTools MCP's own README."
 sources:
@@ -50,12 +50,12 @@ sources:
   - title: "Connect Claude Code to tools via MCP (Claude Code docs)"
     url: "https://code.claude.com/docs/en/mcp"
     checked: 2026-12-12
-  - title: "debugsy 26.12.0: package README"
-    url: "https://github.com/n-uf/debugsy/blob/v26.12.0/packages/debugsy/README.md"
-    checked: 2026-12-12
-  - title: "debugsy 26.12.0: changelog"
-    url: "https://github.com/n-uf/debugsy/blob/v26.12.0/packages/debugsy/CHANGELOG.md"
-    checked: 2026-12-12
+  - title: "debugsy 0.0.0-v2: package README"
+    url: "https://github.com/n-uf/debugsy/blob/v0.0.0-v2/packages/debugsy/README.md"
+    checked: 2026-12-25
+  - title: "debugsy-mcp 0.0.0-v2: package README"
+    url: "https://github.com/n-uf/debugsy/blob/v0.0.0-v2/packages/debugsy-mcp/README.md"
+    checked: 2026-12-25
 related:
   - /blog/how-to-use-react-devtools
   - /blog/react-debugging-tools
@@ -63,7 +63,7 @@ related:
   - /blog/prevent-re-renders-react
 ---
 
-React DevTools MCP is Chrome DevTools MCP plus `react-devtools-cdt-mcp`, a package from the React repository that registers 12 React tools with it. A coding agent can then read your component tree, props, hooks and source locations, and record a profile. It can't learn why a component rendered: none of the 12 tools says so. Below: the setup that worked, what the tools answered, what that costs and where your data goes.
+React DevTools MCP is Chrome DevTools MCP plus `react-devtools-cdt-mcp`, a package from the React repository that registers 12 React tools with it. A coding agent can then read your component tree, props, hooks and source locations, and record a profile. Those tools can't tell it why a component rendered: none of the 12 says so. Below: the setup that worked, what the tools answered, what that costs and where your data goes.
 
 MCP (Model Context Protocol) is how a coding agent such as Claude Code or Cursor calls tools outside itself. Chrome DevTools MCP is the Chrome team's MCP server that lets the agent drive a Chrome tab.
 
@@ -75,7 +75,7 @@ The package is `react-devtools-cdt-mcp`. The React DevTools browser extension is
 |---|---|---|
 | Chrome DevTools MCP 1.16.0 | Started by your agent's client | 37 tools for driving Chrome, 39 with the third-party category |
 | `react-devtools-cdt-mcp` 0.1.0 | Your page, in development builds | 12 `react_*` tools |
-| debugsy 26.12.0 (optional) | Your page, development only | 3 `debugsy_*` tools |
+| debugsy 0.0.0-v2 (optional) | Your page, development and test | 9 `debugsy_*` tools |
 
 The two extra tools in the third-party category, `list_3p_developer_tools` and `execute_3p_developer_tool`, are how a page offers tools of its own. The package's README says plainly that it is not an MCP server.
 
@@ -120,15 +120,17 @@ async function boot() {
   const React = await import("react");
   const { createElement } = React;
   const { createRoot } = await import("react-dom/client");
-  const { exposeToAgents } = await import("@n-uf/debugsy"); // only for the debugsy section below
-  exposeToAgents(true);
+  const { enableAgent } = await import("@n-uf/debugsy/agent"); // only for the debugsy section below
+  enableAgent({ enableDevToolsMcpAdapter: true });
   const mod = await import("./App.jsx");
   createRoot(document.getElementById("root")).render(createElement(mod.default));
 }
 boot();
 ```
 
-This loads the package in every build; react.dev says to include it only in development builds (see what leaves your machine, below).
+**Still on debugsy 26.12.x or older?** There the calls are `exposeToAgents` and `useWhyDidYouUpdate`, the point is `dependencies`, and the tools include `debugsy_why_rendered` and `debugsy_read_log`. The new version replaces them, as the [migration notes](https://github.com/n-uf/debugsy/blob/v0.0.0-v2/packages/debugsy/README.md#migrating-from-v1) explain.
+
+The entry file above loads `react-devtools-cdt-mcp` in every build; react.dev says to include it only in development builds (see what leaves your machine, below).
 
 ### 4. Pass the pageId
 
@@ -136,13 +138,13 @@ Chrome DevTools MCP 1.16.0 wants a `pageId` on every page tool. Without it our c
 
 ## What we ran, and what we didn't
 
-We called the tools directly with a small script, using the official MCP client SDK over stdio, and ran no AI model. The outputs are what an agent's client receives. Whether an agent finds the fix unaided is untested, and the token figures below are estimates from byte counts.
+We called the tools directly with a small script, using the official MCP client SDK over stdio, and ran no AI model. The outputs are what an agent's client receives. Whether an agent finds the fix unaided is untested, and the token figures below are estimates from byte counts. React's results are from 2026-12-12; debugsy's answers, and the sizes with its tools, are from a rerun with debugsy 0.0.0-v2 on 2026-12-25.
 
 The app is 40 invoices, a search box and a "Clicked N times" button. `ResultList` is wrapped in `memo`, but `App` hands it a new object and a new function on every render, so each click re-renders the list:
 
 ```jsx
 const ResultList = memo(function ResultList({ items, options, onSelect }) {
-  useWhyDidYouUpdate("ResultList", { items, options, onSelect });
+  useWhyRendered("ResultList", { items, options, onSelect });
   // ...
 });
 
@@ -152,11 +154,11 @@ const ResultList = memo(function ResultList({ items, options, onSelect }) {
   const onSelect = (item) => setSelected(item);
 ```
 
-We used Vite 8.4.2 and React 19.3.1 and clicked the counter three times.
+We used React 19.3.1 and Vite 8.4.2 (8.4.5 in the rerun) and clicked the counter three times.
 
 ## What Chrome DevTools MCP sees on its own
 
-`take_snapshot` returns the accessibility tree: the heading, the textbox and 40 invoice buttons. The console held six messages after three clicks, none about renders (Vite, React's install hint, a favicon 404, debugsy's start-up line, a form-field warning). `evaluate_script` can run code in the page and read what it holds, but it can't see why a component rendered.
+`take_snapshot` returns the accessibility tree: the heading, the textbox and 40 invoice buttons. The console held six messages after three clicks, none about renders (Vite, React's install hint, a favicon 404, debugsy's start-up line, a form-field warning). `evaluate_script` can run code in the page and read what it holds, but without debugsy's agent access, below, it can't tell why a component rendered.
 
 ## What React's tools add
 
@@ -168,51 +170,53 @@ With the package loaded, the third-party list shows the `react_*` tools. On our 
 
 That's a lead, not an explanation: in the first commit the list takes most of the time, on a click that has nothing to do with it, and the props show the object as it is now, not the one before. The overview's `componentsChanged` was 88 in every commit and 87 in the fixed app below, so we don't read it as a count of components that re-rendered.
 
-| Question | Chrome DevTools MCP alone | React's tools | debugsy's tools |
+| Question | Chrome DevTools MCP, without debugsy | React's tools | debugsy's tools, or its page object |
 |---|---|---|---|
-| Which components exist? | DOM only | Tree and props | No |
-| Where did the time go? | No | Profiler | No |
-| Why did a component render? | Only through debugsy's console lines, below | No | Yes, for components with the hook |
-| What did the app log? | Console tools | No | `debugsy_read_log` |
+| Which components exist? | DOM only | Tree and props | A short tree; one component's props, hooks and contexts |
+| Where did the time go? | No | Profiler | Only inside `<DebugsyProfiler>` |
+| Why did a component render? | No | No | Yes, for components with the hook |
+| What did the app log? | Console tools | No | `debugsy_logs` |
 
 ## Where debugsy comes in
 
-debugsy is an in-process [React debug panel](/) by n-uf. Since 26.12.0 it has an experimental option for agents, off by default and development only. [Its README](https://github.com/n-uf/debugsy/blob/v26.12.0/packages/debugsy/README.md) says it may change or go in any release, because Chrome DevTools MCP's page tools are experimental. `exposeToAgents(true)`, called in the entry file as above, adds three read-only tools: `debugsy_why_rendered`, `debugsy_read_log` and `debugsy_status`.
+debugsy is an in-process [React debug panel](/) by n-uf. Its `enableAgent()` lets a coding agent on your machine read the log. With `debugsy_react` in `inspect` mode it also reads a live component's props, hook values and contexts, with or without a debugsy hook, and all of that goes to the agent's model. It works in development and test only, and is read-only unless you ask for `mode: "control"`. With `enableDevToolsMcpAdapter: true`, as in the entry file above, nine `debugsy_*` tools show up beside React's; [its README](https://github.com/n-uf/debugsy/blob/v0.0.0-v2/packages/debugsy/README.md#coding-agents) lists them. Listed this way, they carry no parameter schema, so tell your agent the arguments.
 
-You have to add the hook to a component first, as our app does, with debugsy's `dependencies` point on (we used `?debug=dependencies` in the URL). It compares from the component's second render. So when you don't know which component misbehaves, start with React's tools: the profiler tells you where to put the hook.
+You have to add the hook to a component first, as our app does, with debugsy's `perf:renders` point on (we used `?debug=perf:renders` in the URL). It compares from the component's second commit. So when you don't know which component misbehaves, start with React's tools: the profiler tells you where to put the hook.
 
-After three clicks, `debugsy_why_rendered` with `{"component":"ResultList"}` answered (newest record, trimmed):
+After three clicks, `debugsy_react` with `{"mode":"renders","component":"ResultList"}` answered (trimmed):
 
 ```text
 {
-  "component": "ResultList",
-  "records": [
+  "mode": "renders",
+  [...]
+  "items": [
     {
-      "time": "2026-12-13T02:46:39.869Z",
-      "why": "ResultList rendered with 2 passed values changed: options (new object, equal by value), onSelect (new function).",
-      "renders": 1,
-      "changes": {
-        "options": {
+      [...]
+      "message": "ResultList: options equal-recreated, onSelect fn-recreated",
+      "component": "ResultList",
+      "commits": 1,
+      "changes": [
+        {
+          "key": "options",
+          "verdict": "equal-recreated",
           [... "from" and "to": the same three fields ...]
-          "verdict": "same",
-          "timesChanged": 3,
-          "changesOften": true
         },
-        "onSelect": {
-          "from": "[Function: onSelect]",
-          "to": "[Function: onSelect]",
-          "verdict": "different",
-          "timesChanged": 3,
-          "changesOften": true
+        {
+          "key": "onSelect",
+          "verdict": "fn-recreated",
+          "from": "ƒ onSelect(1)",
+          "to": "ƒ onSelect(1)"
         }
-      }
-    },
-    [... 2 more records ...]
+      ],
+      "repeatCount": 3,
+      [...]
 ```
 
-Chrome DevTools MCP alone can already read debugsy's lines. With `?debug=dependencies` on, debugsy prints the same finding to the console. `list_console_messages` shows it as `[object Object]`, and `get_console_message` returns the full values, one call per message. No `exposeToAgents` needed. What the option adds is one call that returns a sentence and a verdict per value (`same`, `different` or `unknown`) for all recent renders. When a point is off, the answer says which one to turn on.
+`repeatCount` folds the three clicks into one item. Chrome DevTools MCP can get the same answer without the third-party flag: once `enableAgent()` has run, `evaluate_script` can call `__DEBUGSY_AGENT__.call("debugsy_react", { mode: "renders", component: "ResultList" })`. The console won't do: by default debugsy prints only its start-up line there.
 
-The verdict points at the fix: `options` is a new object equal by value, and `onSelect` is a new function, so `memo` never sees equal props.
+debugsy also has its own MCP server, [`@n-uf/debugsy-mcp`](https://github.com/n-uf/debugsy/blob/v0.0.0-v2/packages/debugsy-mcp/README.md), which needs no third-party flag. For Vite, add `debugsyVite({ agentBridge: true })` to the plugins and keep `enableAgent()` in the page. In our run from the packed files, with our script as the client, `debugsy_react` gave the same two verdicts.
+
+The verdicts point at the fix: `options` is a new object equal by value, and `onSelect` is a new function, so `memo` never sees equal props.
 
 ```diff
 -  const options = { dense: true, locale: "en", apiKey: FAKE_SECRET };
@@ -221,7 +225,7 @@ The verdict points at the fix: `options` is a new object equal by value, and `on
 +  const onSelect = useCallback((item) => setSelected(item), []);
 ```
 
-After the same three clicks, `renderDuration` was 1.0, 0.4 and 0.4 ms, against 7.2, 6.0 and 4.9 before, and `Memo(ResultList)` was gone from the commit's component list. `debugsy_why_rendered` now answered that no render of `ResultList` is recorded, the same words it uses for a component that isn't tracked, so read it with `debugsy_status` (point on, no entries) and the profiler. That's one dev-server run, not a benchmark. If you only need to count renders, see how to check the [React render count](/use-cases/react-render-count) of a component. For when `useMemo` and `useCallback` are worth it at all, see how to [prevent re-renders in React](/blog/prevent-re-renders-react).
+After the same three clicks, `renderDuration` was 1.0, 0.4 and 0.4 ms, against 7.2, 6.0 and 4.9 before, and `Memo(ResultList)` was gone from the commit's component list. `debugsy_react` now returned an empty list, the same answer it gives with the point off, so read it with `debugsy_status` (which lists the points that are on) and the profiler. That's one dev-server run, not a benchmark. If you only need to count renders, see how to check the [React render count](/use-cases/react-render-count) of a component. For when `useMemo` and `useCallback` are worth it at all, see how to [prevent re-renders in React](/blog/prevent-re-renders-react).
 
 ## What leaves your machine
 
@@ -229,17 +233,15 @@ Whatever a tool returns goes to the model behind your agent. We put a fake secre
 
 | Tool | Answers that contained it |
 |---|---|
-| `react_get_component_by_uid` | 5 of 5 (with hooks, also debugsy's saved previous props) |
-| `debugsy_why_rendered` | 4 of 20 calls: every answer with records |
-| `debugsy_read_log` | 1 of 7: the unfiltered one |
-| `get_console_message` | 2 of 3: the lines that carry the data |
-| Tree, find, commit report, profiling, source, stacks, snapshot, console list | 0 |
+| `react_get_component_by_uid` | Yes, with and without hooks |
+| `debugsy_react`, `debugsy_logs` | No: `apiKey` reads `‹redacted›` |
+| Tree, find, commit report, profiling, source, stacks, snapshot, console list | No |
 
-Nothing is redacted in any of them. debugsy's README says in bold not to log secrets on a page you expose. The `react-devtools-cdt-mcp` README says its tools can expose props and hook values, and to use them in trusted sessions. Chrome DevTools MCP's README says it exposes the browser's content to its client. react.dev's page for the package has no such warning in the text we read.
+React's tools redact nothing. debugsy redacts what looks like a secret, by its key or pattern, and `apiKey` is such a key; an ordinary-looking value under an ordinary name goes through. debugsy's README asks you to think about what the page holds before you let an agent in. The `react-devtools-cdt-mcp` README says its tools can expose props and hook values, and to use them in trusted sessions. Chrome DevTools MCP's README says it exposes the browser's content to its client. react.dev's page for the package has no such warning in the text we read.
 
-So use fake or test data on any page an agent opens, and leave the category flag off when you don't need it. debugsy's agent access is off by default, and `exposeToAgents(false)` switches it off again.
+So use fake or test data on any page an agent opens, and leave the category flag off when you don't need it. The flag doesn't guard debugsy: `evaluate_script` reaches its page object without it. debugsy's agent access is off until your code calls `enableAgent()`, and `disableAgent()` switches it off again.
 
-In a production build, debugsy's tools aren't there: `exposeToAgents` does nothing, and the built files held no `debugsy_` string. Two things still ship. `useWhyDidYouUpdate` keeps printing to the console whenever its `dependencies` point is on (for example with `?debug=dependencies` in the URL), values and the fake secret included, so guard it; the README describes a stub alias, and with it nothing was logged in our run. And `react-devtools-cdt-mcp/register`, if imported unconditionally, ships and answers: 17.7 KB gzipped in our app, with minified names and `null` timings.
+In a production build, debugsy's tools aren't there: `enableAgent` does nothing, the built files held no `debugsy_` string, and `useWhyRendered` logs nothing. `react-devtools-cdt-mcp/register`, if imported unconditionally, does ship and answer: 17.7 KB gzipped in our app, with minified names and `null` timings.
 
 ## What does it cost?
 
@@ -249,12 +251,12 @@ Our token estimate is the answer's UTF-8 bytes divided by 4 (low) and by 3 (high
 |---|---|---|
 | Chrome DevTools MCP tool list, 37 tools | 35.6 KB | 8.9k to 11.9k |
 | `new_page` answer with React's tool list | 6.0 KB | 1.5k to 2.0k |
-| Same with debugsy's list too | 9.1 KB | 2.3k to 3.0k |
+| Same with debugsy's list too | 7.6 KB | 1.9k to 2.5k |
 | `react_get_component_tree`, 88 nodes | 14.4 KB | 3.6k to 4.8k |
 | `react_get_commit_report`, one commit | 11.9 KB | 3.0k to 4.0k |
-| `debugsy_why_rendered`, 3 renders | 2.6 KB | 0.6k to 0.9k |
+| `debugsy_react` renders, 3 clicks | 1.1 KB | 0.3k to 0.4k |
 
-The fixed costs dominate: the tool definitions (37.1 KB with the category on), and a third-party tool list that every `new_page`, `list_pages`, `navigate_page` and `select_page` answer repeats, 3.1 KB more with debugsy. A single debugsy answer ran 0.3 to 2.6 KB, and 5.2 KB for an unfiltered log of nine entries. The tree and commit report are large because they list DOM nodes and idle components; `react_find_components` returned 0.25 KB.
+The fixed costs dominate: the tool definitions (37.1 KB with the category on), and a third-party tool list that every `new_page`, `list_pages`, `navigate_page` and `select_page` answer repeats, 1.7 KB more with debugsy. A single debugsy answer ran 0.2 to 4.1 KB. The tree and commit report are large because they list DOM nodes and idle components; `react_find_components` returned 0.25 KB.
 
 ## Limits and status of React DevTools MCP
 
@@ -263,6 +265,6 @@ The fixed costs dominate: the tool definitions (37.1 KB with the category on), a
 - **Development only.** react.dev says the data exists only in development builds and that the package slows your app.
 - **Not tested:** a real agent, `npx` as clients start it, a visible (headed) Chrome, `claude mcp add`, Cursor, Windows, loading the package after React, Next.js, Storybook, other Chrome DevTools MCP versions, apps beyond 40 rows.
 
-Install debugsy with `npm i @n-uf/debugsy`; it needs React 19 and is source-available under PolyForm Perimeter 1.0.1. For other tools, see [debugging tools for React](/blog/react-debugging-tools); for the hook on its own, how to [find what causes a re-render in React](/use-cases/why-did-this-component-render).
+Install debugsy with `npm i @n-uf/debugsy`; its hooks and agent entry need React 19. It's source-available under PolyForm Perimeter 1.0.1. For other tools, see [debugging tools for React](/blog/react-debugging-tools); for the hook on its own, how to [find what causes a re-render in React](/use-cases/why-did-this-component-render).
 
 debugsy is independent and not affiliated with Meta or the React team (React DevTools, `react-devtools-cdt-mcp`), Google (Chrome DevTools MCP), Anthropic (Claude Code) or the makers of Cursor.
