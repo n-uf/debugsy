@@ -7,7 +7,7 @@ export interface Trace {
   readonly [field: string]: unknown;
 }
 
-interface TraceEvent {
+export interface TraceEvent {
   readonly seq: number;
   readonly ts: number;
   readonly kind: string;

@@ -1,21 +1,25 @@
 /** The log in 24px rows with the newest at the top, as a list or on a timeline, and what the reader has to know of it */
-import { memo, type ReactElement, type ReactNode, type RefObject, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import type { DebugEvent } from "../core/types";
-import { useLogsSelection, useLongPress } from "../panel-ux";
-import { explainRender } from "../react/explain";
-import { Notice, Word } from "./controls";
-import { clockOf, msOf, previewOf } from "./format";
-import { useView } from "./hooks";
-import { countLabel, useLogControls } from "./use-log";
-import { ChangePills, DebugValueTree } from "./value-tree";
-import { VirtualList, type VirtualListHandle } from "./virtual-list";
+import { memo, type ReactElement, type RefObject, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { previewOf } from "../inspect/text";
+import type { DebugEvent } from "../kernel/types";
+import { useLogsSelection, useLongPress } from "../ui-react/log-hooks";
+import { VirtualList, type VirtualListHandle } from "../ui-react/virtual-list";
+import { copyAll, copyEvent } from "./actions";
+import { Notice, toneOf, Word } from "./controls";
+import { countLabel, evictedIn, msOf, queuedIn, timeOf } from "./format";
+import { useModel, useView } from "./hooks";
+import { clearLog } from "./log";
+import { Part } from "./part";
+import { useRows } from "./rows";
+import { useLogState } from "./use-log";
 
-/** As long as the stylesheet's `dbg-log-copied` and `dbg-k-drop` */
+/** As long as the stylesheet's `dbg-copied` */
 const COPIED_MS = 1500;
-const DROP_MS = 180;
 
 /** A log this long keeps Copy all in reach while a filter hides lines */
 const LONG_LOG = 500;
+
+const seqOf = ({ seq }: DebugEvent): number => seq;
 
 /** The stretch of the monotonic clock the timeline covers */
 interface Range {
@@ -27,181 +31,121 @@ interface Range {
 const startOf = (event: DebugEvent): number => (event.kind === "span" ? event.monoMs - event.durationMs : event.monoMs);
 
 function rangeOf(events: readonly DebugEvent[]): Range {
-  let start = Infinity;
-  let end = -Infinity;
-  for (const event of events) {
-    start = Math.min(start, startOf(event));
-    end = Math.max(end, event.monoMs);
-  }
-  return start === Infinity ? { start: 0, length: 1 } : { start, length: Math.max(1, end - start) };
+  if (events.length === 0) return { start: 0, length: 1 };
+  const start = events.reduce((min, event) => Math.min(min, startOf(event)), Infinity);
+  const end = events.reduce((max, event) => Math.max(max, event.monoMs), -Infinity);
+  return { start, length: Math.max(1, end - start) };
 }
 
 const percent = (part: number): string => `${Math.min(100, Math.max(0, part * 100)).toFixed(2)}%`;
-
-export function Block({ title, children }: { readonly title: string; readonly children: ReactNode }): ReactElement {
-  return (
-    <section className="dbg-block">
-      <h3 className="dbg-label">{title}</h3>
-      {children}
-    </section>
-  );
-}
-
-export const Stack = ({ title, text }: { readonly title: string; readonly text: string | undefined }): ReactElement | null =>
-  text?.trim() ? (
-    <Block title={title}>
-      <pre className="dbg-pre">{text.trim().replace(/^[^\S\n]+/gm, "")}</pre>
-    </Block>
-  ) : null;
 
 // =============================================================================
 // Rows
 // =============================================================================
 
 /** How many occurrences one line stands for: a throttled burst of commits, or the same error again */
-const burstOf = (event: DebugEvent): number =>
-  event.kind === "error" ? event.count : event.kind === "render" ? (event.commits ?? 1) : 1;
-
-function Details({ event }: { readonly event: DebugEvent }): ReactElement {
-  const facts = [
-    `seq ${event.seq}`,
-    `+${msOf(event.monoMs)}`,
-    event.kind,
-    event.level,
-    event.kind === "span" && `${event.status}, ${msOf(event.durationMs)}`,
-    event.kind === "error" && event.source,
-    event.kind === "render" && event.actualMs !== undefined && `${msOf(event.actualMs)} of ${msOf(event.baseMs ?? 0)}`,
-    event.traceId && `trace ${event.traceId.slice(0, 8)}`,
-    event.spanId && `span ${event.spanId.slice(0, 8)}`,
-  ].filter(Boolean);
-  const values = [
-    ["Data", event.data],
-    ["Cause", event.kind === "log" ? event.cause : undefined],
-    ["Result", event.kind === "span" ? event.result : undefined],
-  ] as const;
-  return (
-    <div className="dbg-log-expand" role="gridcell">
-      <p className="dbg-full">{event.message}</p>
-      <p className="dbg-faint">{facts.join(" · ")}</p>
-      {event.kind === "render" && event.changes ? <p className="dbg-full">{explainRender(event)}</p> : null}
-      {"changes" in event && event.changes?.length ? (
-        <Block title="Changes">
-          <ChangePills changes={event.changes} />
-        </Block>
-      ) : null}
-      {values.map(([title, value]) =>
-        value === undefined ? null : (
-          <Block key={title} title={title}>
-            <DebugValueTree value={value} defaultOpen />
-          </Block>
-        ),
-      )}
-      {event.kind === "span" && event.annotations?.length ? (
-        <Block title="Annotations">
-          {event.annotations.map((note, i) => (
-            <DebugValueTree key={i} value={note} />
-          ))}
-        </Block>
-      ) : null}
-      {event.kind === "error" ? (
-        <>
-          <Stack title="Component stack" text={event.componentStack} />
-          <Stack title="Owner stack" text={event.ownerStack} />
-        </>
-      ) : null}
-    </div>
-  );
-}
+const burstOf = (event: DebugEvent): number => (event.kind === "error" ? event.count : event.kind === "render" && event.commits) || 1;
 
 interface RowProps {
   readonly event: DebugEvent;
   readonly open: boolean;
   readonly copied: boolean;
-  /** Null in the list; the timeline's stretch otherwise */
-  readonly start: number | null;
-  readonly length: number;
+  /** The timeline's stretch; the list has none */
+  readonly range: Range | null;
   readonly activeTags: ReadonlySet<string>;
+  /** The plugin that draws rows of this kind or point, and the name it does so under */
+  readonly drawnBy: string | undefined;
+  readonly drawnAs: string;
   onTag(tag: string): void;
   onCopy(event: DebugEvent): void;
 }
 
-const Row = memo(function Row({ event, open, copied, start, length, activeTags, onTag, onCopy }: RowProps): ReactElement {
-  const from = start === null ? 0 : startOf(event);
+const Row = memo(function Row(props: RowProps): ReactElement {
+  const { event, open, copied, range, activeTags, drawnBy, drawnAs, onTag, onCopy } = props;
+  const { kind, level, point, message, tags = [], data } = event;
+  const from = startOf(event);
   const burst = burstOf(event);
   const press = useLongPress(() => onCopy(event));
+  const draw = (expanded: boolean, by = drawnBy, as = drawnAs): ReactElement => (
+    <Part of={by!} kind="rowRenderers" view={as} props={{ event, expanded }} />
+  );
   return (
     <>
       <div
         {...press}
-        // The list opens a row by a click on its `dbg-row-head`
-        className="dbg-row-head dbg-log-row"
-        data-level={event.level}
-        data-kind={event.kind}
-        data-alt={event.seq % 2 === 1 || undefined}
-        data-expanded={open || undefined}
+        // The list opens a row by a click on what is marked so
+        data-row-head=""
+        className="dbg-log-row"
+        data-level={level}
+        data-kind={kind}
         data-copied={copied || undefined}
       >
-        <span className="dbg-log-chev" aria-hidden="true">
-          <svg viewBox="0 0 8 8" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
-            <path d="M2.5 1 L5.5 4 L2.5 7" />
-          </svg>
+        <span className="dbg-caret" />
+        <span className="dbg-log-time dbg-faint" role="gridcell">
+          {range ? `+${msOf(from - range.start)}` : timeOf(event.ts)}
         </span>
-        <span className="dbg-log-time" role="gridcell">
-          {start === null ? clockOf(event.ts).slice(0, 8) : `+${msOf(from - start)}`}
-        </span>
-        <span className="dbg-log-point" role="gridcell" title={event.point}>
-          {event.point}
+        <span className="dbg-log-point dbg-point dbg-cut" role="gridcell" title={point}>
+          {point}
         </span>
         <span className="dbg-log-main" role="gridcell">
-          {start === null && event.tags?.length ? (
-            <span className="dbg-log-tags">
-              {event.tags.map((tag) => (
-                <button
-                  key={tag}
-                  type="button"
-                  className="dbg-log-tag"
-                  title={`Only lines tagged ${tag}`}
-                  aria-pressed={activeTags.has(tag)}
-                  onClick={(click) => {
-                    // The row opens by a click of its own
-                    click.stopPropagation();
-                    onTag(tag);
-                  }}
-                >
-                  {tag}
-                </button>
-              ))}
-            </span>
-          ) : null}
-          <span className="dbg-log-msg" title={event.message}>
-            <span className="dbg-hidden">{event.level}: </span>
-            {event.message}
-          </span>
-          {burst > 1 ? <span className="dbg-log-freq">×{burst}</span> : null}
-          {event.kind === "span" ? <span className="dbg-log-took">{msOf(event.durationMs)}</span> : null}
-          {start === null && event.data !== undefined && event.kind !== "error" && !open ? (
-            <span className="dbg-log-data">{previewOf(event.data)}</span>
-          ) : null}
+          {drawnBy ? (
+            draw(false)
+          ) : (
+            <>
+              {range
+                ? null
+                : tags.map((tag) => (
+                    <button
+                      key={tag}
+                      type="button"
+                      className="dbg-tag"
+                      title={`Only lines tagged ${tag}`}
+                      aria-pressed={activeTags.has(tag)}
+                      onClick={(click) => {
+                        // The row opens by a click of its own
+                        click.stopPropagation();
+                        onTag(tag);
+                      }}
+                    >
+                      {tag}
+                    </button>
+                  ))}
+              <span className="dbg-log-msg dbg-cut" title={message}>
+                <span className="dbg-hidden">{level}: </span>
+                {message}
+              </span>
+              {burst > 1 ? <span className="dbg-log-freq">×{burst}</span> : null}
+              {kind === "span" ? <span className="dbg-faint">{msOf(event.durationMs)}</span> : null}
+              {range || data === undefined || kind === "error" || open ? null : (
+                <span className="dbg-log-data dbg-cut dbg-faint">{previewOf(data)}</span>
+              )}
+            </>
+          )}
         </span>
-        {start === null ? null : (
+        {range ? (
           <span className="dbg-track" role="gridcell">
-            <span className="dbg-bar" style={{ left: percent((from - start) / length), width: percent((event.monoMs - from) / length) }} />
+            <span
+              className="dbg-bar"
+              style={{ left: percent((from - range.start) / range.length), width: percent((event.monoMs - from) / range.length) }}
+            />
           </span>
-        )}
-        {copied ? <span className="dbg-log-copied">Copied</span> : null}
+        ) : null}
+        {copied ? <span className="dbg-log-copied dbg-tag">Copied</span> : null}
       </div>
-      {open ? <Details event={event} /> : null}
+      {open ? (
+        <div className="dbg-log-expand dbg-box" role="gridcell">
+          {drawnBy ? draw(true) : draw(true, "inspector", "*")}
+        </div>
+      ) : null}
     </>
   );
 });
 
-const TICKS = [0, 0.25, 0.5, 0.75, 1];
-
 const Ruler = ({ length }: { readonly length: number }): ReactElement => (
   <div className="dbg-ruler" aria-hidden="true">
     <span className="dbg-track">
-      {TICKS.map((tick) => (
-        <span key={tick} className="dbg-tick" style={{ left: percent(tick) }}>
+      {[0, 0.25, 0.5, 0.75, 1].map((tick) => (
+        <span key={tick} className="dbg-tick dbg-faint" style={{ left: percent(tick) }}>
           {msOf(tick * length)}
         </span>
       ))}
@@ -213,12 +157,30 @@ const Ruler = ({ length }: { readonly length: number }): ReactElement => (
 // Notices
 // =============================================================================
 
+function CopyAll({ hint }: { readonly hint: string }): ReactElement {
+  const model = useModel();
+  const log = useLogState();
+  return (
+    <Word tone="led" hint={hint} disabled={!log.events.length} onClick={() => copyAll(model, log)}>
+      Copy all
+    </Word>
+  );
+}
+
+/** Lines the log had no more room for, since it was last cleared. A trace file has none that could be cleared. */
+const useEvicted = (): number => {
+  const { replay } = useView();
+  const { shown } = useLogState();
+  return replay ? 0 : evictedIn(shown);
+};
+
 /** What holds the log still, and how to let it go. They stay above the rows, wherever those are scrolled. */
 function Banners(): ReactElement {
-  const { shown, events, evicted, queued, isPaused, isFiltered, scroll, confirming, resume, clear, copyAll } = useLogControls();
+  const { live } = useView();
+  const { shown, events, isPaused, isFiltered, scroll, confirming, resume, clear } = useLogState();
+  const evicted = useEvicted();
   const total = shown.events.length;
   const held = countLabel(events.length, total);
-  const isLong = evicted > 0 || total > LONG_LOG;
   return (
     <>
       {isPaused ? (
@@ -227,8 +189,8 @@ function Banners(): ReactElement {
         </Notice>
       ) : null}
       {!scroll.isFollowing && !isPaused ? (
-        <Notice tone="info" onClick={resume}>
-          Viewing snapshot at {held} logs (+{queued} new) · Click to return to live stream
+        <Notice tone="led" onClick={resume}>
+          Viewing snapshot at {held} logs ({queuedIn(shown, live)} new) · Click to return to live stream
         </Notice>
       ) : null}
       {confirming ? (
@@ -236,15 +198,8 @@ function Banners(): ReactElement {
           Storage cleared. Press Clear again to clear the snapshot and resume following.
         </Notice>
       ) : null}
-      {isFiltered && isLong && events.length > 0 && events.length < total ? (
-        <Notice
-          tone="info"
-          actions={
-            <Word size="sm" tone="led" hint={`Copy the ${events.length} lines the filters leave`} onClick={copyAll}>
-              Copy all
-            </Word>
-          }
-        >
+      {isFiltered && (evicted > 0 || total > LONG_LOG) && events.length > 0 && events.length < total ? (
+        <Notice tone="led" actions={<CopyAll hint={`Copy the ${events.length} lines the filters leave`} />}>
           Showing {held} logs (filters on)
         </Notice>
       ) : null}
@@ -254,7 +209,9 @@ function Banners(): ReactElement {
 
 /** Below the oldest line: the log had no room for what came before it */
 function TruncationPanel(): ReactElement | null {
-  const { events, evicted, copyAll, clearAll } = useLogControls();
+  const model = useModel();
+  const { events, resume } = useLogState();
+  const evicted = useEvicted();
   if (evicted === 0) return null;
   return (
     <Notice
@@ -262,10 +219,16 @@ function TruncationPanel(): ReactElement | null {
       className="dbg-trunc"
       actions={
         <>
-          <Word size="sm" tone="led" hint="Copy every line shown" disabled={events.length === 0} onClick={copyAll}>
-            Copy all
-          </Word>
-          <Word size="sm" tone="caution" hint="Empty the log and follow it again" onClick={clearAll}>
+          <CopyAll hint="Copy every line shown" />
+          <Word
+            tone="caution"
+            hint="Empty the log and follow it again"
+            onClick={() => {
+              clearLog();
+              resume();
+              model.note("All logs cleared", { tone: "ok" });
+            }}
+          >
             Clear all
           </Word>
         </>
@@ -294,7 +257,7 @@ function useSteadyRows(
     if (!list || delta === 0) return;
     if (list.scrollTop > 0) listRef.current?.shift(delta);
     else if (typeof list.animate === "function" && !window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
-      list.animate([{ transform: `translateY(${-delta}px)` }, { transform: "none" }], { duration: DROP_MS, easing: "ease-out" });
+      list.animate([{ transform: `translateY(${-delta}px)` }, { transform: "none" }], { duration: 180, easing: "ease-out" });
     }
   });
 }
@@ -304,7 +267,7 @@ function useSteadyRows(
 // =============================================================================
 
 /** The row last copied, until its badge has faded */
-function useCopied(): readonly [seq: number | null, flash: (seq: number) => void] {
+function useCopied(): readonly [seq: number | undefined, flash: (event: DebugEvent) => void] {
   // A new object each time: the same row copied again flashes anew
   const [copied, setCopied] = useState<{ readonly seq: number } | null>(null);
   useEffect(() => {
@@ -312,23 +275,22 @@ function useCopied(): readonly [seq: number | null, flash: (seq: number) => void
     const timer = setTimeout(() => setCopied(null), COPIED_MS);
     return () => clearTimeout(timer);
   }, [copied]);
-  return [copied?.seq ?? null, useCallback((seq: number) => setCopied({ seq }), [])];
+  return [copied?.seq, useCallback(({ seq }) => setCopied({ seq }), [])];
 }
 
-interface StreamViewProps {
-  /** Puts the focus into the find field */
-  onFind(): void;
-  /** The open rows, by `seq` */
-  readonly expanded: ReadonlySet<number>;
-  onExpand(seq: number, open: boolean): void;
-}
-
-export function StreamView({ onFind, expanded, onExpand }: StreamViewProps): ReactElement {
-  const log = useLogControls();
-  const { shown, events, isPaused, isFiltered, tags, scroll, scrollerRef, clearFilters, copyEvent } = log;
-  const { timeline } = useView();
+export function StreamView(): ReactElement {
+  const model = useModel();
+  const { shown, events, isPaused, isFiltered, scroll, scrollerRef, clearFilters } = useLogState();
+  const { timeline, tags, loaded } = useView();
+  const newestFirst = useMemo(() => [...events].reverse(), [events]);
+  const { expanded, onExpand } = useRows(useMemo(() => newestFirst.map(seqOf), [newestFirst]));
+  /** Which plugin draws a kind of event or a point, of those that have been fetched */
+  const renderers = useMemo(
+    () => new Map(Object.entries(loaded).flatMap(([id, { rowRenderers = {} }]) => Object.keys(rowRenderers).map((name) => [name, id] as const))),
+    [loaded],
+  );
   const [copied, flash] = useCopied();
-  const range = useMemo(() => rangeOf(events), [events]);
+  const range = useMemo(() => (timeline ? rangeOf(events) : null), [timeline, events]);
   const bannersRef = useRef<HTMLDivElement>(null);
   const listRef = useRef<VirtualListHandle>(null);
   useSteadyRows(bannersRef, scrollerRef, listRef);
@@ -339,13 +301,15 @@ export function StreamView({ onFind, expanded, onExpand }: StreamViewProps): Rea
   useEffect(() => returnToFollowing, [returnToFollowing]);
 
   // The rows are memoised, so what they are given has to stay the same
-  const copyLatest = useRef(copyEvent);
-  useEffect(() => {
-    copyLatest.current = copyEvent;
-  });
-  const onCopy = useCallback(
-    (event: DebugEvent): void => void copyLatest.current(event).then((done) => done && flash(event.seq)),
-    [flash],
+  const onCopy = useCallback((event: DebugEvent): void => void copyEvent(model, event).then((done) => done && flash(event)), [model, flash]);
+  const onTag = useCallback(
+    (tag: string): void => {
+      const { tags: now } = model.get();
+      const active = new Set(now.active);
+      if (!active.delete(tag)) active.add(tag);
+      model.set({ tags: { ...now, active } });
+    },
+    [model],
   );
 
   return (
@@ -353,10 +317,12 @@ export function StreamView({ onFind, expanded, onExpand }: StreamViewProps): Rea
       <div ref={bannersRef} className="dbg-log-banners">
         <Banners />
       </div>
-      {timeline ? <Ruler length={range.length} /> : null}
+      {range ? <Ruler length={range.length} /> : null}
       <VirtualList
-        items={events}
-        newestFirst
+        items={newestFirst}
+        getKey={seqOf}
+        follow="start"
+        tone={({ kind, level }) => (kind === "mark" ? "led" : toneOf(level))}
         // The notice above the rows is the way back then
         hideLatestButton={isPaused || !scroll.isFollowing}
         scrollerRef={scrollerRef}
@@ -370,44 +336,75 @@ export function StreamView({ onFind, expanded, onExpand }: StreamViewProps): Rea
         }}
         onCopy={onCopy}
       >
-        {(event, open) => (
-          <Row
-            event={event}
-            open={open}
-            copied={event.seq === copied}
-            start={timeline ? range.start : null}
-            length={timeline ? range.length : 1}
-            activeTags={tags.activeTags}
-            onTag={tags.toggleTag}
-            onCopy={onCopy}
-          />
-        )}
+        {(event, open) => {
+          const drawnAs = renderers.has(event.kind) ? event.kind : event.point;
+          return (
+            <Row
+              event={event}
+              open={open}
+              copied={event.seq === copied}
+              range={range}
+              activeTags={tags.active}
+              drawnBy={renderers.get(drawnAs)}
+              drawnAs={drawnAs}
+              onTag={onTag}
+              onCopy={onCopy}
+            />
+          );
+        }}
       </VirtualList>
       {events.length === 0 ? (
         <div className="dbg-log-empty">
-          {shown.events.length > 0 ? (
-            <>
-              <p>No logs match the filters.</p>
-              {isFiltered ? (
-                <Word
-                  size="sm"
-                  tone="caution"
-                  hint="Clear the text, the level and the chosen tags"
-                  onClick={() => {
-                    clearFilters();
-                    onFind();
-                  }}
-                >
-                  Clear filters
-                </Word>
-              ) : null}
-            </>
-          ) : (
-            <p>No debug logs yet. Enable debug points and interact with the page to see logs here.</p>
-          )}
+          <div className="dbg-empty">
+            {shown.events.length > 0
+              ? "No logs match the filters."
+              : "No debug logs yet. Enable debug points and interact with the page to see logs here."}
+            {isFiltered && shown.events.length > 0 ? (
+              <Word
+                tone="caution"
+                hint="Clear the text, the level and the chosen tags"
+                onClick={() => {
+                  clearFilters();
+                  model.set({ wantsFind: true });
+                }}
+              >
+                Clear filters
+              </Word>
+            ) : null}
+          </div>
         </div>
       ) : null}
       <TruncationPanel />
     </div>
   );
 }
+
+export const STREAM_CSS =
+  ".dbg-log{position:relative;display:flex;flex-direction:column;flex:1;min-height:0;container:dbg-log/inline-size}" +
+  // A closed row is exactly 24px high, its hairline included: the list places its rows by that
+  ".dbg-log-row{position:relative;display:flex;align-items:center;gap:8px;height:23px;padding:0 10px;overflow:hidden;white-space:nowrap;cursor:pointer;transition:.12s}" +
+  ".dbg-log-row[data-copied]{background:color-mix(in srgb,var(--ui-ok) 7%,#0000)}" +
+  ".dbg-caret{flex:none;align-self:center;border:4px solid #0000;border-left-color:var(--ui-dim);border-right:0;transition:rotate .12s}" +
+  "[aria-expanded=true]>.dbg-caret,.dbg-row[aria-expanded=true]>*>.dbg-caret{rotate:90deg}" +
+  ".dbg-log-time{flex:none;min-width:56px}" +
+  ".dbg-log-point{width:112px}" +
+  ".dbg-log-main{display:flex;align-items:center;gap:8px;flex:1;min-width:0}" +
+  ".dbg-log-msg{min-width:24px}" +
+  ":is([data-tone=err],[data-tone=led])>.dbg-log-row .dbg-log-msg{color:var(--tone)}" +
+  ".dbg-log-freq{flex:none;color:var(--ui-warn)}" +
+  ".dbg-log-data{flex:1 1 0}" +
+  ".dbg-log-copied{position:absolute;right:8px;color:var(--ui-ok);animation:dbg-copied 1.5s both}" +
+  "@keyframes dbg-copied{0%,100%{opacity:0}8%,85%{opacity:1}}" +
+  ".dbg-log-expand{min-height:36px;margin:2px 10px 8px 28px;overflow:auto hidden;font:11px/1.5 var(--mono);scrollbar-width:thin}" +
+  ".dbg-log-empty{position:absolute;inset:0;display:flex;pointer-events:none;animation:dbg-in .18s}" +
+  ".dbg-empty>.dbg-word{margin:8px auto 0;pointer-events:auto}" +
+  "[data-timeline] .dbg-log-row,.dbg-ruler{display:grid;grid-template-columns:4px 62px 112px minmax(0,1fr) minmax(0,1.6fr);padding:0 10px}" +
+  ".dbg-ruler{flex:none;gap:8px;height:20px;overflow:hidden;font:10px/20px var(--mono);scrollbar-gutter:stable;scrollbar-width:thin;background:var(--ui-bg)}" +
+  ".dbg-track{grid-column:5;position:relative;height:100%}" +
+  ".dbg-tick{position:absolute;padding:0 3px;border-left:1px solid var(--ui-line)}" +
+  ".dbg-tick:last-child{border-width:0 1px 0 0;translate:-100%}" +
+  ".dbg-bar{position:absolute;top:8px;height:7px;min-width:3px;background:var(--tone,var(--ui-accent))}" +
+  "@container dbg-log (width<440px){.dbg-log-row .dbg-tag,.dbg-log-data,.dbg-tick:nth-child(even){display:none}.dbg-log-point{width:88px}" +
+  "[data-timeline] .dbg-log-row,.dbg-ruler{grid-template-columns:4px 56px 0 minmax(0,1fr) minmax(0,1.4fr)}}" +
+  // Beside the rail on a phone: rather what was logged than when
+  "@container dbg-log (width<240px){.dbg-log-time{display:none}}";

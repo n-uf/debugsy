@@ -4,6 +4,8 @@
  */
 import { writeFile } from "node:fs/promises";
 import { isRecord } from "../protocol";
+import { readTrace, type Trace } from "../trace";
+import { type BudgetReport, type BudgetSpec, diffWindow, evaluateBudgets, seqOf, type Window, type WindowDiff } from "../trace-diff";
 
 export interface PageLike {
   evaluate<R, A>(run: (argument: A) => R | Promise<R>, argument: A): Promise<R>;
@@ -24,8 +26,25 @@ export interface DebugsyPage {
   mark(label: string, data?: unknown): Promise<{ markId: string; seq: number }>;
   diff(since: number | string): Promise<Record<string, unknown>>;
   waitFor(match: object, options?: { timeoutMs?: number; sinceSeq?: number }): Promise<Record<string, unknown>>;
+  /**
+   * What happened between two marks. `incompleteWindow` says that some of it is gone from the log, by eviction, by
+   * `clear()` or by a reload, and `reasons` say why: every count may then be too low.
+   */
+  diffMarks(fromMarkId: string, toMarkId: string): Promise<WindowDiff>;
+  /**
+   * Rejects, with each budget that is broken, when the log goes over one, or when it is incomplete and can't tell.
+   * Counts from the page's load, or between marks.
+   */
+  assertBudgets(budgets: BudgetSpec, options?: BudgetOptions): Promise<BudgetReport>;
   /** The page's log as the text of a `.debugsy.json` file. Null when the page has none to give. */
   exportTrace(): Promise<string | null>;
+}
+
+export interface BudgetOptions {
+  readonly fromMarkId?: string;
+  readonly toMarkId?: string;
+  /** Lets a log with a hole in it pass; the report still says so. Default false */
+  readonly allowIncomplete?: boolean;
 }
 
 interface PageGlobals {
@@ -34,6 +53,7 @@ interface PageGlobals {
 
 /** More pages than the largest log has, at one event each */
 const MAX_PAGES = 5000;
+const NO_AGENT = "No debugsy agent on this page: call enableAgent() from @n-uf/debugsy/agent in development or test";
 
 const listOf = (value: unknown): string[] => (Array.isArray(value) ? value.map(String) : []);
 
@@ -47,7 +67,7 @@ export function debugsyPage(page: PageLike): DebugsyPage {
 
   const call: DebugsyPage["call"] = async (tool, params = {}) => {
     const text = await ask(tool, params);
-    if (text === null) throw new Error("No debugsy agent on this page: call enableAgent() from @n-uf/debugsy/agent in development or test");
+    if (text === null) throw new Error(NO_AGENT);
     const answer: unknown = JSON.parse(text);
     if (!isRecord(answer)) throw new Error(`${tool}: not an answer`);
     if (isRecord(answer.error)) throw new Error(`${tool}: ${String(answer.error.message)}`);
@@ -56,12 +76,37 @@ export function debugsyPage(page: PageLike): DebugsyPage {
 
   const isAvailable = (): Promise<boolean> => page.evaluate(() => !!(globalThis as PageGlobals).__DEBUGSY_AGENT__, undefined);
 
-  return {
+  /** The page load each mark was made in: a reload counts from 1 again, and the same id would be another moment */
+  const madeIn = new Map<string, string>();
+  const windowOf = (from?: string, to?: string): Window => ({
+    from: from === undefined ? undefined : seqOf(from),
+    to: to === undefined ? undefined : seqOf(to),
+    bootEpochs: [from, to].flatMap((mark) => madeIn.get(mark ?? "") ?? []),
+  });
+  const readLog = async (): Promise<Trace> => {
+    const text = await debugsy.exportTrace();
+    if (text === null) throw new Error(NO_AGENT);
+    return readTrace(text);
+  };
+
+  const debugsy: DebugsyPage = {
     isAvailable,
     call,
-    mark: async (label, data) => (await call("debugsy_mark", { label, data })) as { markId: string; seq: number },
+    mark: async (label, data) => {
+      const made = (await call("debugsy_mark", { label, data })) as { markId: string; seq: number; bootEpoch: string };
+      madeIn.set(made.markId, made.bootEpoch);
+      return made;
+    },
     diff: (since) => call("debugsy_diff", { since }),
     waitFor: (match, options = {}) => call("debugsy_wait", { match, ...options }),
+    diffMarks: async (fromMarkId, toMarkId) => diffWindow(await readLog(), windowOf(fromMarkId, toMarkId)),
+    async assertBudgets(budgets, { fromMarkId, toMarkId, allowIncomplete } = {}) {
+      const report = evaluateBudgets(await readLog(), budgets, { ...windowOf(fromMarkId, toMarkId), allowIncomplete });
+      if (report.passed) return report;
+      const broken = report.checks.filter(({ passed }) => !passed).map(({ budget, limit, actual }) => `${budget}: ${actual}, over ${limit}`);
+      if (report.incompleteWindow) broken.push(`the log is incomplete (${report.reasons.join(", ")}), so its counts may be too low`);
+      throw new Error(`Over budget\n- ${broken.join("\n- ")}`);
+    },
     async exportTrace() {
       if (!(await isAvailable())) return null;
       const { ring, points, tabId, bootEpoch } = await call("debugsy_status");
@@ -98,6 +143,7 @@ export function debugsyPage(page: PageLike): DebugsyPage {
       });
     },
   };
+  return debugsy;
 }
 
 export interface DebugsyFixtures {

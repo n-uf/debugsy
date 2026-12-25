@@ -1,13 +1,15 @@
-import { currentStore } from "../core/store";
-import type { DebugsyStore, ReactFields } from "../core/types";
-import type { DepsRuntime } from "./deps-control";
+import type { DepsStore } from "../inspect/deps-control";
+import { currentStore } from "../kernel/page";
+import type { DebugsyStore, ReactFields } from "../kernel/types";
 import type { HighlightRuntime } from "./highlight";
 
-/** On a render event from which the level or the filter of `configureDeps` left changes out */
-export const FILTERED_TAG = "filtered";
+export { FILTERED_TAG, putBounded } from "../inspect/shared";
 
-/** The last two are each made by their own module, when it first needs them */
-export type ReactStore = DebugsyStore & ReactFields & { deps?: DepsRuntime; labels?: HighlightRuntime };
+/**
+ * Fields of the store itself and no slice: a v2 copy of debugsy on the page, and the agent tools, find them there by
+ * these names. The settings of `configureDeps` and the labels are each made by their own module when first needed.
+ */
+export type ReactStore = DepsStore & ReactFields & { labels?: HighlightRuntime };
 
 export const HIGHLIGHT_KEY = "debugsy:highlight";
 
@@ -17,7 +19,7 @@ export const usesStorage = (s: DebugsyStore): boolean => typeof window !== "unde
 /** On, unless it was turned off on an earlier visit */
 function savedHighlight(s: DebugsyStore): boolean {
   try {
-    return process.env.NODE_ENV === "production" || !usesStorage(s) || localStorage.getItem(HIGHLIGHT_KEY) !== "0";
+    return !usesStorage(s) || localStorage.getItem(HIGHLIGHT_KEY) !== "0";
   } catch {
     return true; // storage blocked
   }
@@ -29,13 +31,14 @@ export function reactStore(): ReactStore {
   if (!s.componentTrackers) {
     const fields: ReactFields = {
       componentTrackers: new Map(),
-      warningGroups: new Map(),
+      // `errors.ts` makes these two by itself: a live site that only reports errors needs none of the others
+      warningGroups: s.warningGroups ?? new Map(),
+      seenErrors: s.seenErrors ?? new WeakSet(),
       internalRoots: new WeakSet(),
       mountTimes: new Map(),
       nextInstance: 1,
-      highlight: savedHighlight(s),
+      highlight: process.env.NODE_ENV === "production" || savedHighlight(s),
       flashes: new Map(),
-      seenErrors: new WeakSet(),
       commitObservers: new Set(),
     };
     Object.assign(s, fields);
@@ -44,17 +47,6 @@ export function reactStore(): ReactStore {
 }
 
 export const MAX_TRACKERS = 500;
-export const MAX_WARNING_GROUPS = 200;
-
-/** Adds to a bounded Map as its newest entry; the oldest go first */
-export function putBounded<K, V>(map: Map<K, V>, key: K, value: V, max: number): void {
-  map.delete(key);
-  map.set(key, value);
-  for (const oldest of map.keys()) {
-    if (map.size <= max) break;
-    map.delete(oldest);
-  }
-}
 
 /**
  * Notes a moment in a sliding window. Returns how many the window holds once that is `limit` or more, and starts it

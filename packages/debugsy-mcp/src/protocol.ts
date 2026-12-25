@@ -1,4 +1,8 @@
-/** What an agent can ask, and in which words. The page answers all of it but `debugsy_tabs`, which is the broker's. */
+/**
+ * What an agent can ask, and in which words. The page answers all of it but `debugsy_tabs`, which is the broker's.
+ * These are debugsy's own tools, offered before any page is there. What other libraries on a page can be asked, the
+ * page says itself: `./manifest`.
+ */
 
 /** No answer is longer, in UTF-8 bytes */
 export const MAX_BYTES = 49_152;
@@ -16,9 +20,13 @@ export const ERRORS = {
   unknownMethod: -32601,
   invalidParams: -32602,
   internal: -32603,
+  /** The app doesn't grant agents this much */
+  forbidden: -32001,
   /** Nobody to ask: no tab is connected, or it went away */
   noTab: -32002,
   timeout: -32004,
+  /** There are tabs, but the one asked, or every one, is without that library */
+  notMounted: -32005,
 } as const;
 
 export const failure = (code: number, message: string): Reply => ({ error: { code, message } });
@@ -31,14 +39,19 @@ export interface TabInfo {
   readonly title: string;
   readonly focused: boolean;
   readonly errorCount: number;
+  /** In debugsy's own log */
   readonly permission: string;
+  /** The libraries on the page that answer agents, and what the app grants in each: `off`, `read`, `write` or `control` */
+  readonly namespaces: readonly { readonly namespace: string; readonly label: string; readonly version: string; readonly permission: string }[];
+  /** What of the page's list of tools was no good and left out */
+  readonly problems?: readonly string[];
 }
 
 interface JsonSchema {
   readonly type: "object";
   readonly properties: Readonly<Record<string, object>>;
   readonly required?: readonly string[];
-  readonly additionalProperties: false;
+  readonly additionalProperties: boolean;
 }
 
 export interface ToolDefinition {
@@ -176,6 +189,18 @@ export const TOOLS: readonly ToolDefinition[] = [
 ];
 
 export const isTool = (name: unknown): name is string => TOOLS.some((known) => known.name === name);
+
+/** The broker's list of all tools of all tabs, for programs: `{ since }` waits up to `timeoutMs` for another `revision` */
+export const LIST_TOOLS = "broker_tools";
+
+/** A tool as `broker_tools` lists it, its name and schema as an agent uses them */
+export interface ListedTool extends ToolDefinition {
+  readonly namespace: string;
+  /** What the app has to grant for it: `read`, `write` or `control` */
+  readonly tier: string;
+  /** The tabs that have it */
+  readonly tabs: readonly string[];
+}
 
 export const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);

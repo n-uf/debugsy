@@ -2,11 +2,12 @@
  * What an agent with `control` may change, which is only what debugsy looks at: points, watches with an end, and
  * the render highlight. All of it is kept apart from the human's own settings, so that it can be taken back.
  */
-import { descriptor } from "../core/read";
-import { cleanText } from "../core/snapshot";
-import { emit, saveSettings, setEnabled } from "../core/store";
-import type { ChangeRecord, ChangeVerdict, DebugsyStore } from "../core/types";
-import { computeChangeVerdict, diffRecords } from "../core/verdict";
+import { computeChangeVerdict, diffRecords } from "../core-ext/verdict";
+import { saveSettings } from "../kernel/page";
+import { descriptor } from "../kernel/read";
+import { cleanText } from "../kernel/snapshot";
+import { emit, setEnabled } from "../kernel/store";
+import type { ChangeRecord, ChangeVerdict, DebugsyStore } from "../kernel/types";
 import { installEarlyReactHook } from "../react/fiber";
 import { flash, showHighlight } from "../react/highlight";
 import { reactStore } from "../react/state";

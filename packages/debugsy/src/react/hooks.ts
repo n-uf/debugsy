@@ -1,12 +1,20 @@
 import { useCallback, useEffect, useMemo, useRef } from "react";
-import { guard, now } from "../core/env";
-import { api } from "../core/global";
-import { descriptor } from "../core/read";
-import { snapshot } from "../core/snapshot";
-import { emit, isEnabled } from "../core/store";
-import type { ChangeRecord, ChangeVerdict, DebugsyGlobal } from "../core/types";
-import { computeChangeVerdict } from "../core/verdict";
-import { type ChangeCount, countChange, isLogged, levelFor, logsUnchanged, noteActivity, typeOfChange } from "./deps-control";
+import { computeChangeVerdict } from "../core-ext/verdict";
+import {
+  type ChangeCount,
+  countChange,
+  isLogged,
+  levelFor,
+  logsUnchanged,
+  noteActivity,
+  typeOfChange,
+} from "../inspect/deps-control";
+import { dsy } from "../kernel/api";
+import { guard, now } from "../kernel/env";
+import { descriptor } from "../kernel/read";
+import { snapshot } from "../kernel/snapshot";
+import { emit, isEnabled } from "../kernel/store";
+import type { ChangeRecord, ChangeVerdict, DebugsyGlobal } from "../kernel/types";
 import { flash, noteReasons, trackLabel } from "./highlight";
 import { FILTERED_TAG, MAX_TRACKERS, noteInWindow, putBounded, ratePerSecond, reactStore, type ReactStore } from "./state";
 
@@ -320,4 +328,4 @@ export const useRenderTracker: typeof useRenderTrackerInDev =
   process.env.NODE_ENV === "production" ? () => UNTRACKED : useRenderTrackerInDev;
 
 /** `dsy`, for a component that would rather take it from a hook */
-export const useDebugsy = (): DebugsyGlobal => api;
+export const useDebugsy = (): DebugsyGlobal => dsy;

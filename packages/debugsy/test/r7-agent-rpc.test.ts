@@ -4,10 +4,11 @@ import fc from "fast-check";
 import { act, createElement as h, type ReactNode, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { TOOLS as MCP_TOOLS } from "../../debugsy-mcp/src/protocol";
 import { type AgentKernel, type AgentOptions, disableAgent, enableAgent, getAgentKernel } from "../agent";
 import { configureDebugsy, defineModule, dsy } from "../index";
 import { captureBoundaryError, discoverReactRoots } from "../react";
-import type { AgentStateSlice, DebugsyStore, RenderEvent } from "../src/core/types";
+import type { AgentStateSlice, DebugsyStore, RenderEvent } from "../src/kernel/types";
 import { freshPage, NODE_ENVS, settled, STORE_KEY, withNodeEnv } from "./helpers";
 
 const MAX = 49_152;
@@ -28,7 +29,8 @@ const globals = globalThis as unknown as Record<string | symbol, unknown>;
 const store = (): DebugsyStore => globals[STORE_KEY] as DebugsyStore;
 const slice = (): AgentStateSlice => store().agent!;
 const bytes = (text: string): number => new TextEncoder().encode(text).length;
-const badge = (): HTMLElement | null => document.querySelector("[data-debugsy-agent-badge]");
+/** The bridge's pill, one for all libraries on the page */
+const badge = (): HTMLElement | null => document.querySelector("devtools-agent-pill");
 const happyDom = (window as unknown as { happyDOM: { setURL(url: string): void } }).happyDOM;
 const HOME = "http://localhost:3000/";
 
@@ -204,12 +206,26 @@ describe("R7: the badge", () => {
     await vi.waitFor(() => expect(badge()).toBeNull());
     panel.remove();
     await vi.waitFor(() => expect(badge()).not.toBeNull());
-    const button = badge()!.shadowRoot!.querySelector("button")!;
-    expect(button.textContent).toBe("AGENT · KILL");
-    button.click();
+    const buttons = [...badge()!.shadowRoot!.querySelectorAll("button")].filter(({ style }) => style.display !== "none");
+    expect(buttons.map(({ textContent }) => textContent)).toEqual(["Kill"]);
+    expect(badge()!.shadowRoot!.querySelector<HTMLElement>("[role=status]")!.title).toContain("read and steer");
+    buttons[0]!.click();
     expect(getAgentKernel()).toBeNull();
     expect(slice().killed).toBe(true);
     await vi.waitFor(() => expect(badge()).toBeNull());
+  });
+
+  it("never comes up beside a panel that is there already, not even as the app turns the agent off", async () => {
+    document.body.append(document.createElement("debugsy-host"));
+    const added = vi.fn();
+    const observer = new MutationObserver((records) => records.flatMap(({ addedNodes }) => [...addedNodes]).forEach(added));
+    observer.observe(document.body, { childList: true });
+    const stop = enableAgent();
+    stop();
+    enableAgent();
+    await new Promise((done) => setTimeout(done, 20));
+    observer.disconnect();
+    expect(added).not.toHaveBeenCalled();
   });
 
   it("isn't there for automation, or when the app says no", () => {
@@ -380,12 +396,13 @@ describe("R7: no secret gets out", () => {
   });
 
   it("has no code that could", () => {
-    const folder = join(import.meta.dirname, "../src/agent");
-    for (const file of readdirSync(folder)) {
-      const code = readFileSync(join(folder, file), "utf8").replace(/\/\*[^]*?\*\/|\/\/.*/g, "");
-      expect(code, file).not.toMatch(/\beval\s*\(|new Function|document\.cookie|localStorage|process\.env|innerHTML|insertAdjacentHTML/);
-      // The two keys that are debugsy's own: the kill latch and the pairing code
-      for (const [, argument] of code.matchAll(/sessionStorage\.\w+\((\w+)/g)) expect(["KILLED_KEY", "CODE_KEY"]).toContain(argument);
+    for (const folder of [join(import.meta.dirname, "../src/agent"), join(import.meta.dirname, "../src/bridge")]) {
+      for (const file of readdirSync(folder)) {
+        const code = readFileSync(join(folder, file), "utf8").replace(/\/\*[^]*?\*\/|\/\/.*/g, "");
+        expect(code, file).not.toMatch(/\beval\s*\(|new Function|document\.cookie|localStorage|process\.env|innerHTML|insertAdjacentHTML/);
+        // The keys that are debugsy's own: the kill latch, the pairing code and the tab's id
+        for (const [, argument] of code.matchAll(/sessionStorage\.\w+\((\w+)/g)) expect(["KILLED_KEY", "CODE_KEY", "TAB_KEY"]).toContain(argument);
+      }
     }
   });
 
@@ -716,12 +733,53 @@ describe("R7: React", () => {
 
   it("lists the commits a profiler found slow", async () => {
     open();
-    const { emit } = await import("../src/core/store");
+    const { emit } = await import("../src/kernel/store");
     dsy.enable("perf");
     for (const actualMs of [10, 40, 16, 17]) {
       emit(store(), { kind: "render", point: "perf:profiler", level: "debug", message: "x", component: "List", phase: "update", actualMs, baseMs: 1 });
     }
     expect((await ask<{ slowCommits: { ms: number }[] }>("overview")).slowCommits.map(({ ms }) => ms)).toEqual([40, 17]);
+  });
+
+  it("hints about perf:renders when hotspots or renders is empty and perf:renders is off", async () => {
+    open();
+    expect(dsy.isEnabled("perf:renders")).toBe(false);
+    for (const params of [undefined, { mode: "hotspots" }, { mode: "renders" }]) {
+      const answer = await ask<Page>("react", params);
+      expect(answer.items).toEqual([]);
+      for (const word of ["perf:renders", "debugsy_control({ watchComponents:", "useWhyRendered", "With read only"]) {
+        expect(answer.hint).toEqual(expect.stringContaining(word));
+      }
+    }
+
+    dsy.enable("perf:renders");
+    for (const params of [{ mode: "hotspots" }, { mode: "renders" }]) {
+      const answer = await ask<Page>("react", params);
+      expect(answer.items).toEqual([]);
+      expect(answer).not.toHaveProperty("hint");
+    }
+
+    const { emit } = await import("../src/kernel/store");
+    emit(store(), { kind: "render", point: "perf:renders", level: "debug", message: "Card rendered", component: "Card", phase: "update" });
+    dsy.disable("perf:renders");
+    for (const params of [{ mode: "hotspots" }, { mode: "renders" }]) {
+      const answer = await ask<Page>("react", params);
+      expect(answer.items.length).toBeGreaterThan(0);
+      expect(answer).not.toHaveProperty("hint");
+    }
+  });
+
+  it("leaves the hint out where it would push out the answer's own fields", async () => {
+    open();
+    for (const mode of ["hotspots", "renders"]) {
+      for (let maxBytes = 256; maxBytes <= 560; maxBytes++) {
+        const text = await getAgentKernel()!.call("debugsy_react", { mode, maxBytes });
+        expect(bytes(text)).toBeLessThanOrEqual(maxBytes);
+        const answer = JSON.parse(text) as Page;
+        expect(answer, `${mode} ${maxBytes}`).toMatchObject({ mode, items: [], nextSeq: 0, truncated: false, bootEpoch: store().bootEpoch });
+        expect("hint" in answer, `${mode} ${maxBytes}`).toBe(maxBytes >= 512);
+      }
+    }
   });
 });
 
@@ -918,7 +976,18 @@ describe("R7: control", () => {
 });
 
 describe("R7: Chrome DevTools MCP", () => {
-  const discover = (): { tools: { name: string; execute(args?: unknown): Promise<Answer> }[] }[] => {
+  interface DiscoveredTool {
+    name: string;
+    description: string;
+    inputSchema: {
+      type: string;
+      properties: Record<string, object>;
+      required?: string[];
+      additionalProperties?: boolean;
+    };
+    execute(args?: unknown): Promise<Answer>;
+  }
+  const discover = (): { tools: DiscoveredTool[] }[] => {
     const groups: ReturnType<typeof discover> = [];
     const respondWith = (group: (typeof groups)[number]): void => void groups.push(group);
     window.dispatchEvent(Object.assign(new Event("devtoolstooldiscovery"), { respondWith }));
@@ -936,6 +1005,37 @@ describe("R7: Chrome DevTools MCP", () => {
     slice().kill!();
     expect(discover()).toEqual([]);
     expect(await group!.tools[0]!.execute()).toMatchObject({ error: { code: -32003 } });
+  });
+
+  it("publishes real descriptions and inputSchemas matching debugsy-mcp protocol for all 9 page tools", () => {
+    open({ enableDevToolsMcpAdapter: true });
+    const [group] = discover();
+    const mcpPageTools = MCP_TOOLS.filter(({ name }) => name !== "debugsy_tabs");
+    expect(group!.tools).toHaveLength(9);
+    expect(group!.tools.map(({ name }) => name)).toEqual(mcpPageTools.map(({ name }) => name));
+
+    for (const [i, tool] of group!.tools.entries()) {
+      const mcpTool = mcpPageTools[i]!;
+      expect(tool.description.length, tool.name).toBeGreaterThan(20);
+      expect(tool.description, tool.name).toBe(mcpTool.description);
+      expect(tool.inputSchema, tool.name).toMatchObject({ type: "object", additionalProperties: false });
+
+      const expectedKeys = Object.keys(mcpTool.inputSchema.properties)
+        .filter((key) => key !== "tabId")
+        .sort();
+      expect(Object.keys(tool.inputSchema.properties).sort(), tool.name).toEqual(expectedKeys);
+      expect(tool.inputSchema.required, tool.name).toEqual(mcpTool.inputSchema.required);
+
+      for (const key of expectedKeys) {
+        const actualProp = JSON.parse(JSON.stringify(tool.inputSchema.properties[key])) as unknown;
+        const expectedProp = JSON.parse(JSON.stringify(mcpTool.inputSchema.properties[key])) as unknown;
+        expect(actualProp, `${tool.name}.${key}`).toEqual(expectedProp);
+      }
+    }
+
+    const byName = new Map(group!.tools.map((tool) => [tool.name, tool]));
+    expect(byName.get("debugsy_mark")!.inputSchema.required).toEqual(["label"]);
+    expect(byName.get("debugsy_diff")!.inputSchema.required).toEqual(["since"]);
   });
 });
 

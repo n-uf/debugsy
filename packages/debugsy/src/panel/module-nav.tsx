@@ -1,120 +1,190 @@
 /**
- * The modules in the tray, and the three ways their points open: in place (`capsule`), on a shelf above the module
+ * The modules in the tray, and the three ways their points open: in place (`capsule`), on a shelf beside the module
  * (`popover`), or in a row across the panel (`strip`). The gestures are the same in all of them: a click on a module
  * switches all its points, holding it opens them, Alt+click leaves only it on, and the arrows up and down open it too.
+ * A vertical rail has room for neither a capsule nor a strip, so there they all open as a popover.
  */
-import { type ReactElement, type ReactNode, type RefObject, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { api } from "../core/global";
-import type { PointDef, PointId, RuntimeSnapshot } from "../core/types";
-import { CloseIcon, Key, type LampState, Word, WordDivider } from "./controls";
-import { useModel, usePresence, useView } from "./hooks";
-import type { DebugsyModuleNavStyle } from "./types";
+import { type ReactElement, type ReactNode, type RefObject, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import type { Side } from "../ui-dom/rect";
+import { usePresence } from "../ui-react/hooks";
+import { Popover } from "../ui-react/popover";
+import { CloseWord, type LampState, Word } from "./controls";
+import { useModel, useView } from "./hooks";
+import { isOn, isVertical, onIn, paneStyle, type PointGroup, pointGroups, solo, switchPoints } from "./points";
 
 /** As long as the stylesheet's `.dbg-charge` */
 const HOLD_MS = 350;
-/** As long as `dbg-k-unfade`: a capsule's points leaving */
-const CAPSULE_MS = 140;
-/** As long as `dbg-k-fold`: the strip and the popover leaving */
+/** As long as the capsule, the strip and the popover take to leave */
 const PANE_MS = 180;
-/** Between the popover and the window's edges */
-const GAP_PX = 8;
-const POPOVER_HEIGHT_PX = 320;
 
-type Led = Extract<LampState, "on" | "partial" | "off">;
+type Points = PointGroup["points"];
 
-const LED_TEXT: Readonly<Record<Led, string>> = { on: "all points on", partial: "some points on", off: "all points off" };
-const pressedOf = (led: Led): boolean | "mixed" => (led === "partial" ? "mixed" : led === "on");
-
-export interface PointGroup {
-  readonly id: string;
-  readonly label: string;
-  readonly description?: string;
-  readonly points: readonly (PointDef & { readonly id: PointId })[];
-}
-
-/** By what stands before the `:`. A point that was only logged to, or only switched on, has its name for a label. */
-export function pointGroups({ modules, events, activation }: RuntimeSnapshot): PointGroup[] {
-  const groups = new Map(
-    Object.entries(modules).map(([id, { label, description, points }]) => [
-      id,
-      { id, label, description, points: Object.entries(points).map(([name, point]) => ({ ...point, id: `${id}:${name}` as PointId })) },
-    ]),
-  );
-  const known = new Set<string>([...groups.values()].flatMap(({ points }) => points.map(({ id }) => id)));
-  for (const point of [...events.map((event) => event.point), ...activation.patterns, ...activation.excluded]) {
-    if (known.has(point)) continue;
-    known.add(point);
-    const [, id, name] = /^([^:*]+):([^*]+)$/.exec(point) ?? [];
-    if (id === undefined || name === undefined) continue;
-    const group = groups.get(id) ?? { id, label: id, description: undefined, points: [] };
-    groups.set(id, group);
-    group.points.push({ id: point as PointId, label: name });
-  }
-  return [...groups.values()].filter(({ points }) => points.length > 0);
-}
-
-export const pointsOn = (groups: readonly PointGroup[]): number =>
-  groups.flatMap(({ points }) => points).filter(({ id }) => api.isEnabled(id)).length;
+const LED_TEXT = { led: "all points on", partial: "some points on", off: "all points off" } as const;
 
 /** Lit when all its points are on, half lit when some are */
-function ledOf(points: PointGroup["points"]): Led {
-  const on = points.filter(({ id }) => api.isEnabled(id)).length;
-  return on === 0 ? "off" : on === points.length ? "on" : "partial";
+function ledOf(points: Points): Extract<LampState, "led" | "partial" | "off"> {
+  const on = onIn(points);
+  return !on ? "off" : on === points.length ? "led" : "partial";
 }
+/** A word's lamp, what it says of itself, and its name for a screen reader */
+const lit = (label: string, points: Points) => {
+  const led = ledOf(points);
+  return { lamp: led, on: led === "partial" ? "mixed" : led === "led", label: `${label}, ${LED_TEXT[led]}`, topic: "modules" } as const;
+};
 
 /** The word of a module in the tray */
 const chipOf = (root: ParentNode, module: string): HTMLElement | undefined =>
   [...root.querySelectorAll<HTMLElement>("[data-dbg-module]")].find((chip) => chip.dataset.dbgModule === module);
 
+function useGroups(): readonly PointGroup[] {
+  const { live } = useView();
+  return useMemo(() => pointGroups(live), [live]);
+}
+
 /** Off when any of them is on, as the lamp says */
 function useToggleAll(): (group: PointGroup) => void {
   const model = useModel();
   return ({ id, label, points }) => {
-    const on = ledOf(points) === "off";
-    model.toggleModule(`${id}:*`, on);
+    const on = !onIn(points);
+    switchPoints(model, `${id}:*`, on);
     model.note(`All ${label} points ${on ? "enabled" : "disabled"}`);
   };
 }
 
-const PointCount = ({ points }: { readonly points: PointGroup["points"] }): ReactElement => (
-  // As wide with any count, so that nothing beside it moves
-  <span className="dbg-module-count" style={{ minWidth: `${String(points.length).length * 2 + 4}ch` }}>
-    {points.filter(({ id }) => api.isEnabled(id)).length}/{points.length} ON
-  </span>
-);
-
-interface PointSwitchProps {
-  readonly point: PointGroup["points"][number];
-  /** Says what the point is for, beside its name */
-  readonly described?: boolean;
-  readonly block?: boolean;
-}
-
-function PointSwitch({ point: { id, label, description }, described, block }: PointSwitchProps): ReactElement {
+/** How many of a module's points are on, and what closes them. As wide with any count, so that nothing beside it moves. */
+function CountAndClose({ group: { id, label, points }, children }: { readonly group: PointGroup; readonly children?: ReactNode }): ReactElement {
   const model = useModel();
-  const on = api.isEnabled(id);
   return (
-    <Word
-      block={block}
-      lamp={on ? "on" : "off"}
-      active={on}
-      pressed={on}
-      topic="modules"
-      title={`${id}: Alt+click for only this one`}
-      hint={`${id}${description ? `: ${description}` : ""}`}
-      onClick={(event) => {
-        if (event.altKey) return model.solo(id);
-        model.toggleModule(id, !on);
-        model.note(`${on ? "Disabled" : "Enabled"} ${label}`);
-      }}
-    >
-      {label}
-      {described && description ? <span className="dbg-module-desc">{description}</span> : null}
-    </Word>
+    <>
+      <span className="dbg-module-count dbg-label" style={{ minWidth: `${String(points.length).length * 2 + 5}ch` }}>
+        {onIn(points)}/{points.length} ON
+      </span>
+      {children}
+      <CloseWord
+        label={`Close ${label} points`}
+        onClick={() => {
+          chipOf(model.host.shadowRoot, id)?.focus();
+          model.set({ openModule: null });
+        }}
+      />
+    </>
   );
 }
 
-/** As wide as what's in it, and it gets there smoothly: the readout beside it moves along */
+/** Each says what it is for beside its name where there is room */
+const PointWords = ({ points, described }: { readonly points: Points; readonly described?: boolean }): ReactElement => {
+  const model = useModel();
+  return (
+    <div className="dbg-points">
+      {points.map(({ id, label, description }) => {
+        const on = isOn(id);
+        return (
+          <Word
+            key={id}
+            lamp={on ? "led" : "off"}
+            on={on}
+            topic="modules"
+            title={`${id}: Alt+click for only this one`}
+            hint={description ? `${id}: ${description}` : id}
+            onClick={(event) => {
+              if (event.altKey) return solo(model, id);
+              switchPoints(model, id, !on);
+              model.note(`${on ? "Disabled" : "Enabled"} ${label}`);
+            }}
+          >
+            {label}
+            {described && description ? <span className="dbg-module-desc">{description}</span> : null}
+          </Word>
+        );
+      })}
+    </div>
+  );
+};
+
+/** What closes with the focus in it gives that back to the module's word */
+function useReturnFocus(pane: RefObject<HTMLElement | null>, module: string, leaving: boolean): void {
+  const { shadowRoot } = useModel().host;
+  useLayoutEffect(() => {
+    const chip = leaving && chipOf(shadowRoot, module);
+    if (chip && chip !== shadowRoot.activeElement && pane.current?.contains(shadowRoot.activeElement)) chip.focus();
+  }, [shadowRoot, pane, module, leaving]);
+}
+
+interface CellProps {
+  readonly group: PointGroup;
+  /** Open as a capsule */
+  readonly isOpen: boolean;
+  /** Its word, which stays the same element whether it is open or not: so does the focus on it */
+  readonly children: ReactNode;
+}
+
+/** A module's place in the grid: its word, and around it, while it is open as a capsule, its points */
+function ModuleCell({ group, isOpen, children }: CellProps): ReactElement {
+  const [held, leaving] = usePresence(isOpen, false, PANE_MS);
+  const cell = useRef<HTMLDivElement>(null);
+  useReturnFocus(cell, group.id, leaving);
+  // Where the modules scroll sideways, the whole capsule comes into sight
+  useEffect(() => {
+    if (isOpen) cell.current?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
+  }, [isOpen]);
+  if (!held) {
+    return (
+      <div ref={cell} className="dbg-module">
+        {children}
+      </div>
+    );
+  }
+  return (
+    <div ref={cell} className="dbg-module" data-open="" data-leaving={leaving || undefined} role="group" aria-label={`${group.label} points`}>
+      {children}
+      <div className="dbg-module-side">
+        <CountAndClose group={group} />
+      </div>
+      <PointWords points={group.points} />
+    </div>
+  );
+}
+
+/** The press on a module's word: a short one is a click, a long one opens the module */
+function useHold(onHold: (module: string) => void) {
+  const [holding, setHolding] = useState<string | null>(null);
+  const hold = useRef<{ timer?: ReturnType<typeof setTimeout>; down?: boolean; fired?: boolean }>({});
+  useEffect(() => {
+    const { current } = hold;
+    return () => clearTimeout(current.timer);
+  }, []);
+  return {
+    holding,
+    press(module: string, button: number): void {
+      clearTimeout(hold.current.timer);
+      hold.current.fired = false;
+      hold.current.down = button === 0;
+      if (!hold.current.down) return;
+      setHolding(module);
+      hold.current.timer = setTimeout(() => {
+        hold.current.fired = true;
+        onHold(module);
+      }, HOLD_MS);
+    },
+    end(type: string): void {
+      clearTimeout(hold.current.timer);
+      setHolding(null);
+      // Left or cancelled while down, the press ends in no click. A finger leaves after it is up, before its click.
+      if (hold.current.down && type !== "pointerup") hold.current.fired = false;
+      hold.current.down = false;
+    },
+    /** Whether this click only ends a hold. The keyboard's has no detail, and is always meant. */
+    swallows(detail: number): boolean {
+      const held = !!hold.current.fired && detail !== 0;
+      hold.current.fired = false;
+      return held;
+    },
+    /** A new press: an earlier hold has no click left to end it */
+    forget: () => void (hold.current.fired = false),
+  };
+}
+
+/** As wide as what's in it, and it gets there smoothly: the display beside it moves along */
 function Frame({ children }: { readonly children: ReactNode }): ReactElement {
   const inside = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState<number>();
@@ -132,175 +202,60 @@ function Frame({ children }: { readonly children: ReactNode }): ReactElement {
   );
 }
 
-interface CellProps {
-  readonly group: PointGroup;
-  /** Open as a capsule */
-  readonly isOpen: boolean;
-  /** Its word, which stays the same element whether it is open or not: so does the focus on it */
-  readonly children: ReactNode;
-}
-
-/** A module's place in the grid: its word, and around it, while it is open as a capsule, its points */
-function ModuleCell({ group: { id, label, points }, isOpen, children }: CellProps): ReactElement {
-  const model = useModel();
-  const [held, leaving] = usePresence(isOpen, false, CAPSULE_MS);
-  const cell = useRef<HTMLDivElement>(null);
-
-  // What has the focus is about to go: it goes back to the module's word
-  useLayoutEffect(() => {
-    const element = cell.current;
-    if (!leaving || !element) return;
-    const focused = (element.getRootNode() as Document | ShadowRoot).activeElement;
-    const chip = chipOf(element, id);
-    if (focused !== chip && element.contains(focused)) chip?.focus();
-  }, [leaving, id]);
-  // Where the modules scroll sideways, the whole capsule comes into sight
-  useEffect(() => {
-    if (isOpen) cell.current?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
-  }, [isOpen]);
-
-  return (
-    <div
-      ref={cell}
-      className="dbg-module"
-      data-open={held || undefined}
-      data-leaving={leaving || undefined}
-      role={held ? "group" : undefined}
-      aria-label={held ? `${label} points` : undefined}
-    >
-      {children}
-      {held ? (
-        <>
-          <div className="dbg-module-side">
-            <PointCount points={points} />
-            <Key
-              label={`Close ${label} points`}
-              className="dbg-square"
-              onClick={() => {
-                if (cell.current) chipOf(cell.current, id)?.focus();
-                model.set({ openModule: null });
-              }}
-            >
-              <CloseIcon />
-            </Key>
-          </div>
-          <WordDivider />
-          <div className="dbg-module-points">
-            {points.map((point) => (
-              <PointSwitch key={point.id} point={point} block />
-            ))}
-          </div>
-        </>
-      ) : null}
-    </div>
-  );
-}
-
-/** The press on a module's word: a short one is a click, a long one opens the module */
-function useHold(onHold: (module: string) => void): {
-  readonly holding: string | null;
-  press(module: string, button: number): void;
-  end(type: string): void;
-  /** A new press: an earlier hold has no click left to end it */
-  forget(): void;
-  /** Whether this click only ends a hold. The keyboard's has no detail, and is always meant. */
-  swallows(detail: number): boolean;
-} {
-  const [holding, setHolding] = useState<string | null>(null);
-  const hold = useRef<{ timer?: ReturnType<typeof setTimeout>; down: boolean; fired: boolean }>({ down: false, fired: false });
-  useEffect(() => {
-    const { current } = hold;
-    return () => clearTimeout(current.timer);
-  }, []);
-  return {
-    holding,
-    press(module, button) {
-      clearTimeout(hold.current.timer);
-      hold.current.fired = false;
-      hold.current.down = button === 0;
-      if (!hold.current.down) return;
-      setHolding(module);
-      hold.current.timer = setTimeout(() => {
-        hold.current.fired = true;
-        onHold(module);
-      }, HOLD_MS);
-    },
-    end(type) {
-      clearTimeout(hold.current.timer);
-      setHolding(null);
-      // Left or cancelled while down, the press ends in no click. A finger leaves after it is up, before its click.
-      if (hold.current.down && type !== "pointerup") hold.current.fired = false;
-      hold.current.down = false;
-    },
-    forget() {
-      hold.current.fired = false;
-    },
-    swallows(detail) {
-      const held = hold.current.fired && detail !== 0;
-      hold.current.fired = false;
-      return held;
-    },
-  };
-}
-
 /** A word per module with a lamp, two rows high, and a word for every point there is */
-export function ModuleNav({ groups }: { readonly groups: readonly PointGroup[] }): ReactElement | null {
+export function ModuleNav(): ReactElement | null {
   const model = useModel();
-  const { openModule, moduleNav } = useView();
+  const view = useView();
+  const groups = useGroups();
+  const { openModule } = view;
+  const style = paneStyle(view);
   const toggleAll = useToggleAll();
-  const openOrClose = (module: string): void => {
-    model.touchControl("modules");
-    model.toggleOpen(module);
-  };
+  const openOrClose = (module: string): void =>
+    model.set({ lastControl: "modules", openModule: model.get().openModule === module ? null : module });
   const hold = useHold(openOrClose);
 
   const [first, ...rest] = groups;
   if (!first) return null;
-  const everyLed = ledOf(groups.flatMap(({ points }) => points));
+  const every = lit("All points", groups.flatMap(({ points }) => points));
   const moduleCell = (group: PointGroup): ReactElement => {
     const { id, label, description, points } = group;
-    const led = ledOf(points);
+    const end = (event: { readonly type: string }): void => hold.end(event.type);
     return (
-      <ModuleCell key={id} group={group} isOpen={moduleNav === "capsule" && openModule === id}>
+      <ModuleCell key={id} group={group} isOpen={style === "capsule" && openModule === id}>
         <Word
-          block
-          module={id}
-          lamp={led}
-          active={led !== "off"}
-          pressed={pressedOf(led)}
+          {...lit(label, points)}
+          data-dbg-module={id}
           expanded={openModule === id}
-          holding={hold.holding === id}
-          topic="modules"
-          label={`${label}, ${LED_TEXT[led]}`}
+          after={<span className="dbg-charge" data-on={hold.holding === id || undefined} />}
           title={`${label}: click to toggle all, hold or ↑ ↓ to open, Alt+click for only this one`}
           hint={`${label}${description ? `: ${description}` : ""} (hold to open)`}
           onPointerDown={(event) => hold.press(id, event.button)}
-          onPointerEnd={(event) => hold.end(event.type)}
+          onPointerUp={end}
+          onPointerCancel={end}
+          onPointerLeave={end}
           // A finger held down asks for a menu
           onContextMenu={(event) => event.preventDefault()}
           onKeyDown={(event) => {
-            if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return;
+            if (!/^Arrow(Up|Down)$/.test(event.key)) return;
             event.preventDefault();
             openOrClose(id);
           }}
-          onClick={(event) => {
-            if (event.altKey) model.solo(`${id}:*`);
-            else toggleAll(group);
-          }}
+          onClick={(event) => (event.altKey ? solo(model, `${id}:*`) : toggleAll(group))}
         >
           {label}
         </Word>
       </ModuleCell>
     );
   };
+  const turnsOn = every.lamp !== "led";
   return (
     <Frame>
       <div
         className="dbg-nav"
         role="group"
         aria-label="Modules"
-        data-style={moduleNav}
-        data-capsule={(moduleNav === "capsule" && groups.some(({ id }) => id === openModule)) || undefined}
+        data-style={style}
+        data-capsule={(style === "capsule" && groups.some(({ id }) => id === openModule)) || undefined}
         onPointerDownCapture={hold.forget}
         // The click that ends a hold, on whatever is under the pointer by then: a capsule opens under it
         onClickCapture={(event) => {
@@ -309,179 +264,129 @@ export function ModuleNav({ groups }: { readonly groups: readonly PointGroup[] }
           event.stopPropagation();
         }}
       >
-        <div className="dbg-grid">
+        <div className="dbg-set">
           {moduleCell(first)}
           <Word
-            block
-            lamp={everyLed}
-            pressed={pressedOf(everyLed)}
-            topic="modules"
-            label={`All points, ${LED_TEXT[everyLed]}`}
-            hint={`Turn every point ${everyLed === "on" ? "off" : "on"}`}
+            {...every}
+            hint={`Turn every point ${turnsOn ? "on" : "off"}`}
             onClick={() => {
-              model.toggleModule("*", everyLed !== "on");
-              model.note(`All points ${everyLed === "on" ? "disabled" : "enabled"}`);
+              switchPoints(model, "*", turnsOn);
+              model.note(`All points ${turnsOn ? "enabled" : "disabled"}`);
             }}
           >
             All
           </Word>
         </div>
-        <WordDivider />
-        <div className="dbg-grid">{rest.map(moduleCell)}</div>
+        <div className="dbg-set dbg-modules">{rest.map(moduleCell)}</div>
       </div>
     </Frame>
   );
 }
 
-/** The open module, for the popover and the strip, and past its closing while it animates out */
-function usePane(
-  style: DebugsyModuleNavStyle,
-  groups: readonly PointGroup[],
-): { readonly group: PointGroup; readonly leaving: boolean } | null {
-  const { openModule, moduleNav } = useView();
-  const id = moduleNav === style ? openModule : null;
-  const [held, leaving] = usePresence(id !== null, false, PANE_MS);
-  const [last, setLast] = useState(id);
-  if (id !== null && id !== last) setLast(id);
-  const group = held ? groups.find((each) => each.id === (id ?? last)) : undefined;
-  return group ? { group, leaving } : null;
-}
-
-/** A pane that closes with the focus in it gives it back to the module's word */
-function useReturnFocus(pane: RefObject<HTMLElement | null>, module: string, leaving: boolean): void {
-  useLayoutEffect(() => {
-    const element = pane.current;
-    if (!leaving || !element) return;
-    const root = element.getRootNode() as Document | ShadowRoot;
-    if (element.contains(root.activeElement)) chipOf(root, module)?.focus();
-  }, [pane, module, leaving]);
-}
-
-/** The module's name, its count, the word for all its points, and what closes the pane */
-function PaneHead({ group, children }: { readonly group: PointGroup; readonly children?: ReactNode }): ReactElement {
-  const model = useModel();
+/** Over a pane: the module's name, its count, the word for all its points, and what closes it */
+function PaneHead({ group }: { readonly group: PointGroup }): ReactElement {
   const toggleAll = useToggleAll();
   const { label, points } = group;
-  const led = ledOf(points);
+  const all = lit(`All ${label} points`, points);
   return (
-    <>
+    <header className="dbg-pane-head">
       <span className="dbg-label">{label}</span>
-      <PointCount points={points} />
-      <Word
-        size="sm"
-        lamp={led}
-        pressed={pressedOf(led)}
-        topic="modules"
-        label={`All ${label} points, ${LED_TEXT[led]}`}
-        hint={`Turn all ${label} points ${led === "off" ? "on" : "off"}`}
-        onClick={() => toggleAll(group)}
-      >
-        All
-      </Word>
-      {children}
-      <Key label={`Close ${label} points`} className="dbg-square dbg-pane-close" onClick={() => model.set({ openModule: null })}>
-        <CloseIcon />
-      </Key>
-    </>
+      <CountAndClose group={group}>
+        <Word {...all} hint={`Turn all ${label} points ${all.lamp === "off" ? "on" : "off"}`} onClick={() => toggleAll(group)}>
+          All
+        </Word>
+      </CountAndClose>
+    </header>
   );
 }
 
-interface PaneProps {
-  readonly group: PointGroup;
-  readonly leaving: boolean;
-}
+/** The side of its word the shelf stands on: into the page */
+const INTO: Readonly<Record<Side, Side>> = { bottom: "top", top: "bottom", right: "left", left: "right" };
 
-/**
- * A shelf above the module's word, its lower edge open over it. It stands outside the tray's row, so that nothing there
- * moves or clips it, and is placed by what the word measures.
- */
-function Popover({ group, leaving }: PaneProps): ReactElement {
+/** Beside the module's word, wherever that goes. Closes once the rail has scrolled the word out of view. */
+function Shelf({ group, isOpen }: { readonly group: PointGroup; readonly isOpen: boolean }): ReactElement {
   const model = useModel();
-  const shelf = useRef<HTMLDivElement>(null);
-  const neck = useRef<HTMLSpanElement>(null);
-  useReturnFocus(shelf, group.id, leaving);
-
-  const place = (): void => {
-    const element = shelf.current;
-    const within = element?.parentElement;
-    const chip = element && chipOf(element.getRootNode() as Document | ShadowRoot, group.id);
-    if (!element || !within || !chip) return;
-    const box = within.getBoundingClientRect();
-    const word = chip.getBoundingClientRect();
-    const at = word.left - box.left;
-    const left = Math.max(GAP_PX, Math.min(at, box.width - element.offsetWidth - GAP_PX));
-    element.style.left = `${left}px`;
-    // Over the word's top edge by a pixel, so the two are one outline
-    element.style.bottom = `${box.bottom - word.top - 1}px`;
-    element.style.maxHeight = `${Math.max(96, Math.min(POPOVER_HEIGHT_PX, word.top - GAP_PX))}px`;
-    if (neck.current) {
-      neck.current.style.left = `${at - left}px`;
-      neck.current.style.width = `${word.width}px`;
-    }
-  };
-  // Before every paint: a module may have come or gone beside it
-  useLayoutEffect(place);
+  const { edge } = useView();
+  const { host } = model;
+  const { shadowRoot } = host;
+  const { id, label, points } = group;
+  // Looked up each time: the word is another element after a move to another edge
+  const anchor = useMemo(() => Object.defineProperty({ current: null }, "current", { get: () => chipOf(shadowRoot, id) ?? null }), [shadowRoot, id]);
   useEffect(() => {
-    window.addEventListener("resize", place);
-    return () => window.removeEventListener("resize", place);
-  });
-
-  // A press anywhere else closes it; a module's word is the pane's own
-  useEffect(() => {
-    if (leaving) return;
-    const onPointerDown = (event: PointerEvent): void => {
-      const isOwn = event
-        .composedPath()
-        .some((target) => target === shelf.current || (target instanceof HTMLElement && target.dataset.dbgModule !== undefined));
-      if (!isOwn) model.set({ openModule: null });
+    const rail = shadowRoot.querySelector(".dbg-tray");
+    if (!isOpen || !rail || !isVertical(edge)) return;
+    const look = (): void => {
+      const chip = chipOf(shadowRoot, id);
+      const word = chip?.getBoundingClientRect();
+      const { top, bottom } = rail.getBoundingClientRect();
+      if (!word || bottom <= top || (word.bottom > top && word.top < bottom)) return;
+      // It would stand beside another module's word. The rail stays where the reader has scrolled it.
+      if (shadowRoot.activeElement?.closest(".dbg-popover")) chip!.focus({ preventScroll: true });
+      model.set({ openModule: null });
     };
-    window.addEventListener("pointerdown", onPointerDown, true);
-    return () => window.removeEventListener("pointerdown", onPointerDown, true);
-  }, [leaving, model]);
-
+    rail.addEventListener("scroll", look);
+    return () => rail.removeEventListener("scroll", look);
+  }, [shadowRoot, model, id, edge, isOpen]);
   return (
-    <div ref={shelf} className="dbg-popover" role="group" aria-label={`${group.label} points`} data-leaving={leaving || undefined} inert={leaving}>
-      <header className="dbg-popover-head">
-        <PaneHead group={group} />
-      </header>
-      <div className="dbg-popover-rows">
-        {group.points.map((point) => (
-          <PointSwitch key={point.id} point={point} described block />
-        ))}
-      </div>
-      <span ref={neck} className="dbg-popover-neck" aria-hidden="true" />
-    </div>
+    <Popover host={host} anchorRef={anchor} open={isOpen} side={INTO[edge]} label={`${label} points`} onClose={() => model.set({ openModule: null })}>
+      <PaneHead group={group} />
+      <PointWords points={points} described />
+    </Popover>
   );
 }
 
-export function ModulePopover({ groups }: { readonly groups: readonly PointGroup[] }): ReactElement | null {
-  const pane = usePane("popover", groups);
-  return pane ? <Popover key={pane.group.id} {...pane} /> : null;
-}
-
-function Strip({ group, leaving }: PaneProps): ReactElement {
+/** The open module as a popover or a strip, and past its closing while it animates out */
+export function OpenModule(): ReactElement | null {
+  const view = useView();
+  const groups = useGroups();
+  const style = paneStyle(view);
+  const id = style === "capsule" ? null : view.openModule;
+  const [held, leaving] = usePresence(id !== null, false, PANE_MS);
+  const [last, setLast] = useState({ id, style });
+  if (id !== null && (id !== last.id || style !== last.style)) setLast({ id, style });
   const strip = useRef<HTMLElement>(null);
-  useReturnFocus(strip, group.id, leaving);
+  useReturnFocus(strip, last.id ?? "", leaving);
+  const group = held && groups.find((each) => each.id === (id ?? last.id));
+  if (!group) return null;
+  if (last.style === "popover") return <Shelf key={group.id} group={group} isOpen={!leaving} />;
   return (
-    <section ref={strip} className="dbg-module-strip" aria-label={`${group.label} points`} data-leaving={leaving || undefined} inert={leaving}>
+    <section ref={strip} className="dbg-fold dbg-module-strip" aria-label={`${group.label} points`} data-leaving={leaving || undefined} inert={leaving}>
       <div>
-        <div className="dbg-module-strip-row">
-          <PaneHead group={group}>
-            <WordDivider />
-            <div className="dbg-module-strip-points">
-              {group.points.map((point) => (
-                <PointSwitch key={point.id} point={point} />
-              ))}
-            </div>
-          </PaneHead>
-        </div>
+        <PaneHead group={group} />
+        <PointWords points={group.points} />
       </div>
     </section>
   );
 }
 
-/** Above the tray, over the panel's whole width */
-export function ModuleStrip({ groups }: { readonly groups: readonly PointGroup[] }): ReactElement | null {
-  const pane = usePane("strip", groups);
-  return pane ? <Strip {...pane} /> : null;
-}
+export const NAV_CSS =
+  ".dbg-nav-frame{overflow:clip;overflow-clip-margin:3px;transition:width .18s}" +
+  ".dbg-nav-frame>div{width:max-content}" +
+  ".dbg-nav{display:flex;gap:9px;-webkit-touch-callout:none;user-select:none}" +
+  ".dbg-modules{position:relative}" +
+  ".dbg-modules::before{content:'';position:absolute;inset:2px auto 2px -5px;width:1px;background:var(--ui-line)}" +
+  ".dbg-charge{position:absolute;inset:auto auto 0 0;width:0;height:2px;background:var(--ui-accent)}" +
+  ".dbg-charge[data-on]{width:100%;transition:width .35s linear}" +
+  ".dbg-nav [aria-expanded=true]{color:var(--ui-accent)}" +
+  ".dbg-module>.dbg-word{width:100%}" +
+  ".dbg-module[data-open]{display:grid;grid:22px 22px/auto auto;grid-row:span 2;gap:2px 8px;border-radius:2px;background:var(--ui-canvas);box-shadow:0 0 0 1px var(--ui-accent)}" +
+  ".dbg-module-side{display:flex;align-items:center;justify-content:space-between;padding-left:6px}" +
+  ".dbg-module>.dbg-points{display:grid;grid:22px 22px/auto-flow;grid-area:1/2/3;gap:2px;max-width:min(30vw,480px);overflow:auto hidden;scrollbar-width:none}" +
+  ".dbg-module>:not(.dbg-word){animation:dbg-in .18s}" +
+  ".dbg-module[data-leaving]>:not(.dbg-word){animation:dbg-gone .18s forwards}" +
+  ".dbg-pane-head{display:flex;align-items:center;gap:8px;padding:3px 4px 3px 10px}" +
+  ".dbg-pane-head>:last-child{margin-left:auto}" +
+  ".dbg-popover .dbg-pane-head{min-width:200px;box-shadow:0 1px var(--ui-line)}" +
+  ".dbg-popover .dbg-points{padding:4px}" +
+  ".dbg-popover .dbg-points>*{width:100%;height:auto;min-height:24px;white-space:normal}" +
+  ".dbg-module-desc{display:block;padding:3px 0;font:11px/1.3 system-ui;letter-spacing:0;text-transform:none;color:var(--ui-dim)}" +
+  ".dbg-module-strip>div{display:flex;flex-wrap:wrap;max-height:40vh}" +
+  ".dbg-module-strip .dbg-points{display:flex;flex-wrap:wrap}" +
+  // Stood up along a rail
+  "[data-axis=x] .dbg-nav-frame,[data-axis=x] .dbg-nav-frame>div{width:auto!important}" +
+  "[data-axis=x] .dbg-nav{flex-direction:column}" +
+  "[data-axis=x] .dbg-modules::before{inset:-5px 0 auto;width:auto;height:1px}" +
+  // Too narrow for one row: the modules wrap, or an open capsule scrolls sideways, in a row above all the rest
+  "@media(width<720px){[data-axis=y] .dbg-lead{display:contents}[data-axis=y] .dbg-readout{flex-basis:225px}[data-axis=y] .dbg-nav-frame{width:100%!important}[data-axis=y] .dbg-nav-frame>div{width:auto}" +
+  "[data-axis=y] .dbg-nav:not([data-capsule])>.dbg-modules{display:flex;flex-wrap:wrap}" +
+  ".dbg-nav[data-capsule]{overflow:auto hidden;scrollbar-width:none}.dbg-module>.dbg-points{max-width:none}}";

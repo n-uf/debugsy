@@ -1,6 +1,6 @@
 {
   "name": "@n-uf/debugsy-mcp",
-  "version": "27.1.0-next.0",
+  "version": "27.1.0-next.1",
   "description": "Lets coding agents read the debug log of a React page that uses @n-uf/debugsy: an MCP server, a command line, a Playwright fixture and the local broker between them.",
   "keywords": [
     "react",

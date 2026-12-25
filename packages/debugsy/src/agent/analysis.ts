@@ -1,7 +1,10 @@
 /** What the log says, summed up. Reads stored events only, so everything here is redacted already. */
-import type { ChangeRecord, ChangeVerdict, DebugEvent, DebugsyStore, ErrorEvent, RenderEvent } from "../core/types";
-import { FILTERED_TAG } from "../react/state";
+import { FILTERED_TAG } from "../inspect/shared";
+import type { ChangeRecord, ChangeVerdict, DebugEvent, DebugsyStore, ErrorEvent, RenderEvent } from "../kernel/types";
 import { plain } from "./json";
+
+/** Ticks in which three or more components rendered together, as the panel's Renders view tells of them */
+export { type Fanout, fanoutsIn } from "../inspect/fanout";
 
 /** On render events that a watch recorded, to tell them from a hook's own in the same component */
 export const WATCH_TAG = "agent-watch";

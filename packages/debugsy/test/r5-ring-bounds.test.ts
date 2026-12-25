@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { breadcrumbsCollector } from "../collectors";
 import { createDebugsy, dsy } from "../index";
 import { captureBoundaryError, useRenderTracker, useWhyRendered } from "../react";
-import type { DebugsyStore } from "../src/core/types";
+import type { DebugsyStore } from "../src/kernel/types";
 import { freshPage, STORE_KEY } from "./helpers";
 
 const pageStore = (): DebugsyStore => (globalThis as unknown as Record<symbol, DebugsyStore>)[STORE_KEY]!;

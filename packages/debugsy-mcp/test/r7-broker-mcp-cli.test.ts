@@ -132,7 +132,8 @@ function realPage(options: AgentOptions, origin = ORIGIN): void {
   vi.spyOn(console, "info").mockImplementation(() => {});
   cleanups.push(() => {
     disableAgent();
-    Reflect.deleteProperty(globalThis, Symbol.for("@n-uf/debugsy.store.v2"));
+    // With the bridge goes the KILL of the page before
+    for (const key of ["@n-uf/debugsy.store.v2", "n-uf.page-agent.v1"]) Reflect.deleteProperty(globalThis, Symbol.for(key));
   });
   enableAgent(options);
 }

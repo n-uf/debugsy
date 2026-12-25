@@ -1,75 +1,35 @@
 /**
- * What leaves the panel: copied events, packets for an agent, trace files. Events were redacted as they came in; every
- * string goes through the redactor once more here, by the settings of now, which may name more keys than then.
+ * What leaves the panel: copied events, and packets for an agent. Events were redacted as they came in; every string
+ * goes through the redactor once more here, by the settings of now, which may name more keys than then.
  */
-import { isSecretKey, redactText } from "../core/redact";
-import { currentStore } from "../core/store";
-import type { ChangeRecord, DebugEvent, DebugsyConfig, DebugValue } from "../core/types";
+import type { ErrorGroup, RenderGroup } from "../inspect/groups";
+import { summarizeOverview } from "../inspect/groups";
+import { plainOf } from "../inspect/text";
+import { currentStore } from "../kernel/page";
+import { isSecretKey, redactText } from "../kernel/redact";
+import type { ChangeRecord, DebugEvent, DebugsyConfig, DebugValue } from "../kernel/types";
 import type { FiberInspection } from "../react/fiber";
-import { isTagged, labelOf } from "./format";
-import type { ErrorGroup, RenderGroup } from "./groups";
+import { counted } from "./format";
 
 const config = (): DebugsyConfig => currentStore().config;
 const clean = (text: string): string => redactText(text, config());
-
-/** A value as ordinary JSON, down to a depth; what JSON has no word for is a short text */
-export function plainOf(value: DebugValue, depth = 6): unknown {
-  if (typeof value === "string") return clean(value);
-  if (!isTagged(value)) return value;
-  const more = (shown: number, size: number): string[] => (size > shown ? [`… ${size - shown} more`] : []);
-  const under = (key: string, item: DebugValue): unknown =>
-    isSecretKey(key, config()) ? "‹redacted›" : plainOf(item, depth - 1);
-  switch (value.$t) {
-    case "string":
-      return clean(value.v);
-    case "error":
-      return {
-        name: clean(value.name),
-        message: clean(value.message),
-        ...(value.stack && { stack: clean(value.stack) }),
-        ...(value.cause !== undefined && { cause: depth > 0 ? plainOf(value.cause, depth - 1) : "…" }),
-      };
-    case "array":
-    case "set": {
-      if (depth <= 0) return labelOf(value);
-      const items = [...value.items.map((item) => plainOf(item, depth - 1)), ...more(value.items.length, value.size)];
-      return value.$t === "set" ? { "‹Set›": items } : items;
-    }
-    case "map":
-      if (depth <= 0) return labelOf(value);
-      return {
-        "‹Map›": [
-          ...value.entries.map(([key, item]) => [plainOf(key, depth - 1), typeof key === "string" ? under(key, item) : plainOf(item, depth - 1)]),
-          ...more(value.entries.length, value.size),
-        ],
-      };
-    case "object":
-      if (depth <= 0) return labelOf(value);
-      return Object.fromEntries([
-        ...(value.name ? [["‹class›", clean(value.name)]] : []),
-        ...value.entries.map(([key, item]) => [clean(key), under(key, item)]),
-        ...more(value.entries.length, value.size).map((text) => ["…", text]),
-      ]);
-    default:
-      return clean(labelOf(value));
-  }
-}
 
 /** One node of a value as JSON, all of it. `path`: the names it is under; a secret one hides everything below it. */
 export const nodeText = (value: DebugValue, path: readonly string[]): string =>
   JSON.stringify(path.some((name) => isSecretKey(name, config())) ? "‹redacted›" : plainOf(value, Infinity), null, 2);
 
-const plainChange = ({ key, verdict, from, to }: ChangeRecord, depth = 3): object => ({
-  key: clean(key),
-  verdict,
-  ...(from !== undefined && { from: isSecretKey(key, config()) ? "‹redacted›" : plainOf(from, depth) }),
-  ...(to !== undefined && { to: isSecretKey(key, config()) ? "‹redacted›" : plainOf(to, depth) }),
-});
+function plainChange({ key, verdict, from, to }: ChangeRecord, depth = 3): object {
+  const side = (value: DebugValue): unknown => (isSecretKey(key, config()) ? "‹redacted›" : plainOf(value, depth));
+  return { key: clean(key), verdict, ...(from !== undefined && { from: side(from) }), ...(to !== undefined && { to: side(to) }) };
+}
 
 /** The fields that hold snapshots; the others are debugsy's own words, numbers and texts */
 const VALUES = new Set(["data", "cause", "result"]);
 /** Ids and points: a secret by its shape goes, but `auth:token` is only a name */
 const NAMES = /^(point|kind|level|status|phase|source)$|Id$/;
+
+const plainCrumb = ({ ts, type, target }: ErrorGroup["breadcrumbs"][number]): string =>
+  `${new Date(ts).toISOString()} ${type} ${clean(target)}`;
 
 /** Without a `depth`, one that keeps a line readable */
 export function plainEvent(event: DebugEvent, depth?: number): Record<string, unknown> {
@@ -82,17 +42,13 @@ export function plainEvent(event: DebugEvent, depth?: number): Record<string, un
     else if (typeof value === "string") plain[key] = NAMES.test(key) ? redactText(value, config(), true) : clean(value);
     else if (key === "tags") plain[key] = (value as string[]).map(clean);
     else if (key === "breadcrumbs") plain[key] = (value as ErrorGroup["breadcrumbs"]).map(plainCrumb);
-    else plain[key] = value;
+    // An extension's own fields are snapshots
+    else plain[key] = event.kind.startsWith("ext:") && typeof value === "object" ? plainOf(value as DebugValue, depth) : value;
   }
   return plain;
 }
 
-const plainCrumb = ({ ts, type, target }: ErrorGroup["breadcrumbs"][number]): string =>
-  `${new Date(ts).toISOString()} ${type} ${clean(target)}`;
-
-export type CopyFormat = "ndjson" | "json";
-
-export const eventsText = (events: readonly DebugEvent[], format: CopyFormat, depth?: number): string =>
+export const eventsText = (events: readonly DebugEvent[], format: string, depth?: number): string =>
   format === "json"
     ? JSON.stringify(events.map((event) => plainEvent(event, depth)), null, 2)
     : events.map((event) => JSON.stringify(plainEvent(event, depth))).join("\n");
@@ -157,9 +113,18 @@ export const inspectionPacket = (element: string, found: FiberInspection | null)
       : ["- no React component found"]),
   ].join("\n");
 
-// =============================================================================
-// Out
-// =============================================================================
+/** The whole log in one packet. `shown` is what the filters leave of it, oldest first: the last lines are taken from there */
+export function agentSummary(events: readonly DebugEvent[], shown: readonly DebugEvent[]): string {
+  const { eventCount, errorKinds, componentCount, errors, renders, last } = summarizeOverview(events, { shown });
+  return [
+    "# debugsy log",
+    `${counted(eventCount, "event")}, ${errorKinds} kinds of errors and warnings, renders of ${componentCount} components.`,
+    ...errors.map(errorPacket),
+    ...renders.map(renderPacket),
+    `## Last ${counted(last.length, "event")}`,
+    fenced(eventsText(last, "ndjson"), "json"),
+  ].join("\n\n");
+}
 
 /** False where the browser won't: no permission, no focus, or a page that isn't secure */
 export async function copyText(text: string): Promise<boolean> {
@@ -169,22 +134,4 @@ export async function copyText(text: string): Promise<boolean> {
   } catch {
     return false;
   }
-}
-
-/** Hands the browser a file. Returns its name. */
-export function downloadTrace(trace: string): string {
-  const name = `${new Date().toISOString().slice(0, 19).replace(/:/g, "-")}.debugsy.json`;
-  const url = URL.createObjectURL(new Blob([trace], { type: "application/json" }));
-  const link = document.createElement("a");
-  link.href = url;
-  link.download = name;
-  // Some browsers follow a link only while it is in the page
-  try {
-    document.body.append(link);
-    link.click();
-  } finally {
-    link.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 10_000);
-  }
-  return name;
 }
