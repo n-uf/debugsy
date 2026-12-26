@@ -24,6 +24,13 @@ export function findPlaceholders(contentDir, needle = DEFAULT_NEEDLE) {
   if (!fs.existsSync(contentDir)) return [];
 
   const files = [];
+  const visitedDirs = new Set();
+  try {
+    visitedDirs.add(fs.realpathSync(contentDir));
+  } catch {
+    return [];
+  }
+
   const walk = (dir, relPrefix) => {
     const entries = fs
       .readdirSync(dir, { withFileTypes: true })
@@ -34,9 +41,33 @@ export function findPlaceholders(contentDir, needle = DEFAULT_NEEDLE) {
       const fullPath = path.join(dir, entry.name);
       const relPath = relPrefix ? `${relPrefix}/${entry.name}` : entry.name;
       if (entry.isDirectory()) {
+        let realDir;
+        try {
+          realDir = fs.realpathSync(fullPath);
+        } catch {
+          continue;
+        }
+        if (visitedDirs.has(realDir)) continue;
+        visitedDirs.add(realDir);
         walk(fullPath, relPath);
       } else if (entry.isFile() && MARKDOWN_EXT.test(entry.name)) {
         files.push({ fullPath, relPath });
+      } else if (entry.isSymbolicLink()) {
+        let realPath;
+        let stat;
+        try {
+          realPath = fs.realpathSync(fullPath);
+          stat = fs.statSync(realPath);
+        } catch {
+          continue;
+        }
+        if (stat.isDirectory()) {
+          if (visitedDirs.has(realPath)) continue;
+          visitedDirs.add(realPath);
+          walk(fullPath, relPath);
+        } else if (stat.isFile() && MARKDOWN_EXT.test(entry.name)) {
+          files.push({ fullPath: realPath, relPath });
+        }
       }
     }
   };
@@ -82,6 +113,14 @@ export function runCheck({
   error = console.error,
   needle = DEFAULT_NEEDLE,
 } = {}) {
+  if (!fs.existsSync(contentDir)) {
+    if (isStrictContext(env)) {
+      error(`[check-placeholders] Content directory not found: ${contentDir}`);
+      return 1;
+    }
+    return 0;
+  }
+
   const hits = findPlaceholders(contentDir, needle);
   if (hits.length === 0) return 0;
 
@@ -105,6 +144,15 @@ export function runCheck({
   return 0;
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
+function isMainEntry(argv1 = process.argv[1]) {
+  if (!argv1) return false;
+  try {
+    return import.meta.url === pathToFileURL(fs.realpathSync(argv1)).href;
+  } catch {
+    return false;
+  }
+}
+
+if (isMainEntry()) {
   process.exitCode = runCheck();
 }
